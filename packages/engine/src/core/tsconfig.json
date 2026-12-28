@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  // No browser or Node types: this code also runs in the native app.
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "include": ["./**/*.ts"],
+  "exclude": ["./**/*.test.ts"]
+}

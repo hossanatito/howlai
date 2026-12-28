@@ -1,0 +1,22 @@
+{
+  "name": "@howlsai/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/core/index.ts",
+    "./web": "./src/web/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p src/core",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.8"
+  },
+  "devDependencies": {
+    "@types/audioworklet": "^0.0.103"
+  }
+}

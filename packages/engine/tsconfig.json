@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowJs": true,
+    // Typed-array loops index within known bounds everywhere in this package.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src/web/*.ts", "src/testing/**/*.ts", "src/**/*.test.ts"]
+}

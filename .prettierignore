@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+.next/
+.turbo/
+.superpowers/
+docs/HowlsAI_product_requirements.md
+docs/superpowers/
