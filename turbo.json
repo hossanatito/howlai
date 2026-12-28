@@ -9,9 +9,11 @@
       "inputs": ["$TURBO_DEFAULT$", "!e2e/**"]
     },
     "dev": { "cache": false, "persistent": true },
-    "lint": {},
-    "typecheck": {},
-    "test": {},
+    // Runs nothing. It makes a change in one package count as a change in those that use it.
+    "transit": { "dependsOn": ["^transit"] },
+    "lint": { "dependsOn": ["transit"] },
+    "typecheck": { "dependsOn": ["transit"] },
+    "test": { "dependsOn": ["transit"] },
     "test:e2e": { "dependsOn": ["build"], "cache": false }
   }
 }
