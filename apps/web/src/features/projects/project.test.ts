@@ -7,6 +7,7 @@ import {
   withBeat,
   withTake,
   withUploadedVocal,
+  type Project,
 } from "./project";
 
 const asset = (id: string, frames: number, channels: 1 | 2 = 1) => ({
@@ -41,7 +42,7 @@ describe("project", () => {
   it("puts a take sung to a beat where it belongs, starting from the usual nudge", () => {
     const project = withTake(withBeat(blank, beat), vocal, -1_440, -20);
     expect(project).toMatchObject({ vocalOffsetFrames: -1_440, nudgeMs: -20, isSungToBeat: true });
-    expect(toRenderSession(project).mix.vocalOffsetFrames).toBe(-1_440 - 960);
+    expect(toRenderSession(project, true).mix.vocalOffsetFrames).toBe(-1_440 - 960);
     expect(lengthInFrames(project)).toBe(96_000);
   });
 
@@ -53,6 +54,19 @@ describe("project", () => {
     const recorded = withTake(withBeat(blank, beat), vocal, -1_440, -20);
     const uploaded = withUploadedVocal(recorded, asset("new", 10), "new.wav");
     expect(uploaded).toMatchObject({ vocalOffsetFrames: 0, nudgeMs: 0, isSungToBeat: false });
+  });
+
+  it("puts the key of the song into the preset", () => {
+    const project = { ...blank, vocal, presetId: "hard-tune" };
+    const inKey = { ...project, key: { root: 9, scale: "minor" as const } };
+    const params = (from: Project) => toRenderSession(from, true).modules[0].params;
+    expect(params(inKey)).toMatchObject({ speedMs: 0, root: "A", scale: "minor" });
+    expect(params(project)).toMatchObject({ speedMs: 0, root: "nearest" });
+  });
+
+  it("leaves out voice effects while the voice is not known", () => {
+    const project = { ...blank, vocal, presetId: "hard-tune" };
+    expect(toRenderSession(project, false).modules).toEqual([]);
   });
 
   it("is as long as whatever ends last", () => {

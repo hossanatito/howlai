@@ -1,4 +1,4 @@
-import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "@howlsai/engine";
+import { MAX_TAKE_FRAMES, SAMPLE_RATE, type SongKey } from "@howlsai/engine";
 import {
   EngineError,
   toEngineError,
@@ -6,6 +6,7 @@ import {
   type EngineClient,
   type ExportMode,
   type ImportOptions,
+  type RenderSession,
   type Take,
   type TrackKind,
 } from "@howlsai/engine/web";
@@ -17,6 +18,7 @@ import {
   lengthInFrames,
   titleOf,
   toRenderSession,
+  usesVoiceEffects,
   withBeat,
   withTake,
   withUploadedVocal,
@@ -61,6 +63,11 @@ export type StudioPhase =
   | "saving"
   | "exporting";
 
+/** Whether the voice in the vocal is known, which voice effects need. */
+export type VoiceState =
+  /** There is no vocal. */
+  "none" | "studying" | "ready" | "failed";
+
 export interface StudioMessage {
   readonly tone: "error" | "info";
   readonly text: string;
@@ -79,6 +86,10 @@ export interface StudioState {
   /** How far an import or export is, from 0 to 1. */
   readonly progress: number | null;
   readonly countdown: number | null;
+  /** Until the voice is known, the original plays in place of the preset. */
+  readonly voice: VoiceState;
+  /** How far the study of the voice is, from 0 to 1. It stays at 0 if there is little to do. */
+  readonly voiceProgress: number;
   readonly message: StudioMessage | null;
   /** A take that was cut off while another one exists. The user has to choose. */
   readonly recoveredTake: NewTake | null;
@@ -103,6 +114,10 @@ export interface StudioState {
   readonly setBeatGain: (decibels: number) => void;
   readonly setBeatMuted: (muted: boolean) => void;
   readonly setNudge: (milliseconds: number) => void;
+  readonly setPreset: (id: string) => void;
+  readonly setKey: (key: SongKey | null) => void;
+  /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
+  readonly studyVoice: () => Promise<void>;
   readonly rename: (name: string) => void;
   readonly exportWav: (mode: ExportMode) => Promise<void>;
   readonly dismissMessage: () => void;
@@ -135,6 +150,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     let unlock: (() => void) | null = null;
     /** The latest write to the project database. */
     let writing: Promise<unknown> = Promise.resolve();
+    /** The vocal that `voice` is about. */
+    let studiedId: string | undefined;
 
     player.onStopped((position) => {
       const isAtEnd = position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
@@ -162,6 +179,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         .catch(report)
         .finally(() => {
           set({ phase: "idle", progress: null, countdown: null });
+          resumeStudy();
         });
       await task;
     }
@@ -199,9 +217,55 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     /** Shows a change at once and saves it once the user pauses. */
     function edit(change: Partial<Project>): void {
       set(({ project }) => ({ project: { ...project, ...change }, isSaved: false }));
-      player.update(toRenderSession(get().project)).catch(report);
+      updatePlayback();
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(() => void save(), AUTOSAVE_MS);
+    }
+
+    /** What to play right now. */
+    function currentSession(): RenderSession {
+      const { project, voice } = get();
+      return toRenderSession(project, voice === "ready");
+    }
+
+    function updatePlayback(): void {
+      player.update(currentSession()).catch(report);
+    }
+
+    async function studyVoice(): Promise<void> {
+      const { vocal } = get().project;
+      const isNew = vocal?.id !== studiedId;
+      studiedId = vocal?.id;
+      if (!vocal) {
+        set({ voice: "none" });
+        return;
+      }
+      // A voice that is known stays usable. The engine only has to find its notes again.
+      if (isNew || get().voice !== "ready") set({ voice: "studying", voiceProgress: 0 });
+      const settle = (voice: VoiceState) => {
+        if (studiedId !== vocal.id) return;
+        set({ voice });
+        updatePlayback();
+      };
+      try {
+        await engine.prepareVoice(vocal, {
+          onProgress: (voiceProgress) => {
+            if (studiedId === vocal.id) set({ voice: "studying", voiceProgress });
+          },
+        });
+        settle("ready");
+      } catch (reason) {
+        // It made way for a recording or an import, and goes on after that.
+        if (toEngineError(reason).code === "cancelled") return;
+        console.error(reason);
+        settle("failed");
+      }
+    }
+
+    /** Tasks can interrupt a study or replace the vocal. After a failure, the user has to ask. */
+    function resumeStudy(): void {
+      const { project, voice } = get();
+      if (voice !== "failed" || project.vocal?.id !== studiedId) void studyVoice();
     }
 
     function save(): Promise<void> {
@@ -299,6 +363,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         set({ project, isStored: true });
         if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
         set({ phase: "idle" });
+        resumeStudy();
       } catch (reason) {
         report(reason);
         set({ phase: "missing" });
@@ -365,6 +430,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       isSaved: true,
       progress: null,
       countdown: null,
+      voice: "none",
+      voiceProgress: 0,
       message: null,
       recoveredTake: null,
       playing: false,
@@ -424,7 +491,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         if (phase !== "idle" || lengthInFrames(project) === 0) return;
         set({ playing: true, message: null });
         try {
-          await player.play(toRenderSession(project), position);
+          await player.play(currentSession(), position);
         } catch (reason) {
           set({ playing: false });
           report(reason);
@@ -450,25 +517,38 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         if (get().project.isSungToBeat) deviceSettings.lastNudgeMs = nudgeMs;
         edit({ nudgeMs });
       },
+      setPreset: (presetId) => {
+        edit({ presetId });
+      },
+      setKey: (key) => {
+        edit({ key });
+      },
+      studyVoice,
       rename: (name) => {
         if (name.trim()) edit({ name: name.trim() });
       },
 
       exportWav: (mode) =>
         runWhenSettled("exporting", async () => {
-          const { project } = get();
-          const { file, clipped } = await engine.exportWav(toRenderSession(project), mode, {
+          const { project, voice } = get();
+          // The engine waits for a study that is still under way.
+          const session = toRenderSession(project, voice !== "failed");
+          const { file, clipped } = await engine.exportWav(session, mode, {
             signal: taskControl.signal,
             onProgress: (progress) => {
               set({ progress });
             },
           });
           deps.saveFile(file, exportName(project.name, mode));
-          inform(
-            clipped && project.beat && mode === "mix"
-              ? "Your WAV is saved, but the loudest parts are distorted. Lower the beat and export again."
-              : "Your WAV is saved. Look in your downloads.",
-          );
+          if (clipped && project.beat && mode === "mix") {
+            inform(
+              "Your WAV is saved, but the loudest parts are distorted. Lower the beat and export again.",
+            );
+          } else if (voice === "failed" && usesVoiceEffects(project)) {
+            inform("Your WAV is saved with your original voice. Look in your downloads.");
+          } else {
+            inform("Your WAV is saved. Look in your downloads.");
+          }
         }),
       dismissMessage: () => {
         set({ message: null });

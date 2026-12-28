@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Project } from "./project";
+import { completeProject, type Project } from "./project";
 
 interface Schema extends DBSchema {
   projects: { key: string; value: Project };
@@ -29,9 +29,12 @@ export function openProjectRepository(): ProjectRepository {
   return {
     list: async () => {
       const projects = await (await database()).getAll("projects");
-      return projects.sort((a, b) => b.updatedAt - a.updatedAt);
+      return projects.map(completeProject).sort((a, b) => b.updatedAt - a.updatedAt);
     },
-    get: async (id) => (await (await database()).get("projects", id)) ?? null,
+    get: async (id) => {
+      const project = await (await database()).get("projects", id);
+      return project ? completeProject(project) : null;
+    },
     save: async (project) => {
       await (await database()).put("projects", project);
     },

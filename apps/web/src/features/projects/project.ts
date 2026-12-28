@@ -1,4 +1,11 @@
-import { MAX_NUDGE_MS, SAMPLE_RATE } from "@howlsai/engine";
+import {
+  effects,
+  MAX_NUDGE_MS,
+  SAMPLE_RATE,
+  withSongKey,
+  type PresetModule,
+  type SongKey,
+} from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
 
@@ -35,6 +42,8 @@ export interface Project {
   readonly beatGainDb: number;
   readonly beatMuted: boolean;
   readonly presetId: string;
+  /** The key to tune to, or null for the nearest note, whichever that is. */
+  readonly key: SongKey | null;
   readonly pendingTake: PendingTake | null;
 }
 
@@ -52,8 +61,14 @@ export function createProject(now = Date.now()): Project {
     beatGainDb: 0,
     beatMuted: false,
     presetId: presets[0].id,
+    key: null,
     pendingTake: null,
   };
+}
+
+/** Fills in what a project from an older version does not have. */
+export function completeProject(stored: Project): Project {
+  return { ...stored, key: (stored as Partial<Project>).key ?? null };
 }
 
 /** Puts in a new take, placed by the given offset and nudge if it was sung to the beat. */
@@ -98,14 +113,28 @@ function nameAfter({ name }: Project, title: string): string {
   return name === DEFAULT_NAME && title ? title : name;
 }
 
-export function toRenderSession(project: Project): RenderSession {
-  const { vocal, beat, beatGainDb, beatMuted, presetId } = project;
+/** Voice effects are left out while the voice is not known, as they would have to wait for it. */
+export function toRenderSession(project: Project, isVoiceKnown: boolean): RenderSession {
+  const { vocal, beat, beatGainDb, beatMuted, key } = project;
+  const modules = withSongKey(presetModules(project), key);
   return {
     vocal,
     beat,
     mix: { vocalOffsetFrames: vocalStart(project), beatGainDb, beatMuted },
-    modules: presets.find(({ id }) => id === presetId)?.modules ?? [],
+    modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };
+}
+
+export function usesVoiceEffects(project: Project): boolean {
+  return presetModules(project).some(isVoiceEffect);
+}
+
+function presetModules({ presetId }: Project): readonly PresetModule[] {
+  return presets.find(({ id }) => id === presetId)?.modules ?? [];
+}
+
+function isVoiceEffect({ type }: PresetModule): boolean {
+  return effects.get(type)?.stage === "voice";
 }
 
 /** Where the vocal starts, counted from the start of the project. */

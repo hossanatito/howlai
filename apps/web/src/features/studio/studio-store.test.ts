@@ -546,6 +546,125 @@ describe("playback", () => {
   });
 });
 
+describe("sound", () => {
+  const tuned = { modules: [expect.objectContaining({ type: "pitch" })] };
+  const untuned = { modules: [] };
+
+  /** Keeps every study waiting until the test settles it. */
+  function holdStudies() {
+    const studies: { vocal: string; finish(): void; fail(reason: unknown): void }[] = [];
+    fakes.engine.prepareVoice.mockImplementation(({ id }) => {
+      const study = deferred<undefined>();
+      const finish = () => {
+        study.resolve(undefined);
+      };
+      studies.push({ vocal: id, finish, fail: study.reject });
+      return study.promise;
+    });
+    return studies;
+  }
+
+  it("plays the original until the voice is known, then the preset, without losing its place", async () => {
+    const studies = holdStudies();
+    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    expect(state()).toMatchObject({ phase: "idle", voice: "studying" });
+    await state().play();
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.objectContaining(untuned), 0);
+
+    studies[0].finish();
+    await vi.waitUntil(() => state().voice === "ready");
+    expect(fakes.player.update).toHaveBeenLastCalledWith(expect.objectContaining(tuned));
+    expect(fakes.player.play).toHaveBeenCalledOnce();
+    expect(state().playing).toBe(true);
+  });
+
+  it("shows how far the study is", async () => {
+    fakes.engine.prepareVoice.mockImplementation((_, options) => {
+      options?.onProgress?.(0.4);
+      return new Promise(() => undefined);
+    });
+    await open({ vocal: oldVocal });
+    expect(state()).toMatchObject({ voice: "studying", voiceProgress: 0.4 });
+  });
+
+  it("studies a new vocal, and has nothing to study without one", async () => {
+    await open({ beat });
+    expect(state().voice).toBe("none");
+    expect(fakes.engine.prepareVoice).not.toHaveBeenCalled();
+    await state().importVocal(file());
+    await vi.waitUntil(() => state().voice === "ready");
+    expect(fakes.engine.prepareVoice.mock.lastCall?.[0]).toMatchObject({ id: "vocal-1" });
+  });
+
+  it("ignores the study of a vocal that was replaced", async () => {
+    const studies = holdStudies();
+    await open({ vocal: oldVocal });
+    await state().importVocal(file());
+    expect(studies.map(({ vocal }) => vocal)).toEqual(["old-vocal", "vocal-1"]);
+    studies[0].finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().voice).toBe("studying");
+    studies[1].fail(new EngineError("internal", "Out of memory"));
+    vi.spyOn(console, "error").mockReturnValue();
+    await vi.waitUntil(() => state().voice === "failed");
+  });
+
+  it("studies the old vocal again when a new recording fails", async () => {
+    const studies = holdStudies();
+    await open({ vocal: oldVocal });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    // The engine makes way for the singer.
+    studies[0].fail(new EngineError("cancelled"));
+    fakes.failTake(new EngineError("empty-file"));
+    await done;
+    expect(state().voice).toBe("studying");
+    studies[1].finish();
+    await vi.waitUntil(() => state().voice === "ready");
+    expect(studies.map(({ vocal }) => vocal)).toEqual(["old-vocal", "old-vocal"]);
+  });
+
+  it("exports with the preset while the study is still running", async () => {
+    holdStudies();
+    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    await state().exportWav("mix");
+    expect(fakes.engine.exportWav.mock.lastCall?.[0]).toMatchObject(tuned);
+  });
+
+  it("says when a vocal could not be studied, and can try again", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.prepareVoice.mockRejectedValueOnce(new EngineError("internal", "Out of memory"));
+    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    await vi.waitUntil(() => state().voice === "failed");
+
+    await state().exportWav("mix");
+    expect(fakes.engine.exportWav.mock.lastCall?.[0]).toMatchObject(untuned);
+    expect(state().message?.text).toContain("original");
+    expect(state().voice).toBe("failed");
+    expect(fakes.engine.prepareVoice).toHaveBeenCalledOnce();
+
+    await state().studyVoice();
+    expect(state().voice).toBe("ready");
+  });
+
+  it("saves the preset and the key with the project", async () => {
+    const { id } = await open({ vocal: oldVocal });
+    const key = { root: 9, scale: "minor" } as const;
+    state().setPreset("soft-tune");
+    state().setKey(key);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fakes.saved.get(id)).toMatchObject({ presetId: "soft-tune", key });
+  });
+
+  it("is heard at once when changed", async () => {
+    await open({ vocal: oldVocal });
+    await vi.waitUntil(() => state().voice === "ready");
+    await state().play();
+    state().setPreset("hard-tune");
+    expect(fakes.player.update).toHaveBeenLastCalledWith(expect.objectContaining(tuned));
+  });
+});
+
 describe("mixing", () => {
   it("is heard at once and saved shortly after", async () => {
     await open({ vocal: oldVocal, beat });

@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { openDB } from "idb";
 import { expect, it } from "vitest";
 import { createProject } from "./project";
 import { openProjectRepository } from "./project-repository";
@@ -21,4 +22,17 @@ it("stores, lists and removes projects", async () => {
 
   await projects.remove(older.id);
   expect(await projects.get(older.id)).toBeNull();
+});
+
+it("opens a project from before keys existed", async () => {
+  const projects = openProjectRepository();
+  const project = { ...createProject(1_000), id: "old" };
+  await projects.save(project);
+  const stored = Object.fromEntries(Object.entries(project).filter(([name]) => name !== "key"));
+  const database = await openDB("howlsai");
+  await database.put("projects", stored);
+  database.close();
+
+  expect(await projects.get("old")).toEqual(project);
+  expect(await projects.list()).toContainEqual(project);
 });

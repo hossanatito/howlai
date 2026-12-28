@@ -65,6 +65,7 @@ export function createFakes() {
     exportWav: vi.fn<EngineClient["exportWav"]>(() =>
       Promise.resolve({ file: new File([], "export"), clipped: false }),
     ),
+    prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),
     recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),
     deleteAssets: vi.fn<EngineClient["deleteAssets"]>((deleted) => {
       log.push(...deleted.map((id) => `delete ${id}`));
