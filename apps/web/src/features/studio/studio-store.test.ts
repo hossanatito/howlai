@@ -624,6 +624,37 @@ describe("sound", () => {
     expect(studies.map(({ vocal }) => vocal)).toEqual(["old-vocal", "old-vocal"]);
   });
 
+  it("leaves the engine to the next studio once it is closed", async () => {
+    const studies = holdStudies();
+    const loading = deferred<ReturnType<typeof asset>>();
+    fakes.engine.importFile.mockReturnValue(loading.promise);
+    await open({ vocal: oldVocal });
+    const importing = state().importBeat(file("Long.m4a"));
+    const closing = state().close();
+
+    studio = createStudioStore(fakes.deps);
+    await open({ vocal: asset("next-vocal") });
+    loading.resolve(asset("beat-1"));
+    await Promise.all([importing, closing]);
+    expect(studies.map(({ vocal }) => vocal)).toEqual(["old-vocal", "next-vocal"]);
+  });
+
+  it("goes on when something that another studio left behind interrupts it", async () => {
+    const studies = holdStudies();
+    await open({ vocal: oldVocal });
+    studies[0].fail(new EngineError("cancelled"));
+    await vi.waitUntil(() => studies.length === 2);
+    studies[1].finish();
+    await vi.waitUntil(() => state().voice === "ready");
+  });
+
+  it("studies the first vocal of a blank studio that was closed and used again", async () => {
+    // In development, React does this to every studio.
+    await state().close();
+    await state().importVocal(file());
+    await vi.waitUntil(() => state().voice === "ready");
+  });
+
   it("exports with the preset while the study is still running", async () => {
     holdStudies();
     await open({ vocal: oldVocal, presetId: "hard-tune" });

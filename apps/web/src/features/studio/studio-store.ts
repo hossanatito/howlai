@@ -152,6 +152,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     let writing: Promise<unknown> = Promise.resolve();
     /** The vocal that `voice` is about. */
     let studiedId: string | undefined;
+    /** Whether the user has left. The engine then belongs to the next studio. */
+    let isClosed = false;
 
     player.onStopped((position) => {
       const isAtEnd = position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
@@ -172,6 +174,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     /** Runs `work` unless something else is going on, and explains whatever goes wrong. */
     async function run(phase: StudioPhase, work: () => Promise<void>): Promise<void> {
       if (get().phase !== "idle") return;
+      isClosed = false;
       get().pause();
       set({ phase, message: null });
       taskControl = new AbortController();
@@ -255,8 +258,12 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         });
         settle("ready");
       } catch (reason) {
-        // It made way for a recording or an import, and goes on after that.
-        if (toEngineError(reason).code === "cancelled") return;
+        if (toEngineError(reason).code === "cancelled") {
+          // It made way for a recording or an import. If that is one of ours, the study goes on
+          // after it. If another studio left it behind, nobody else would see to that.
+          if (get().phase === "idle" && studiedId === vocal.id) resumeStudy();
+          return;
+        }
         console.error(reason);
         settle("failed");
       }
@@ -264,6 +271,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 
     /** Tasks can interrupt a study or replace the vocal. After a failure, the user has to ask. */
     function resumeStudy(): void {
+      if (isClosed) return;
       const { project, voice } = get();
       if (voice !== "failed" || project.vocal?.id !== studiedId) void studyVoice();
     }
@@ -437,7 +445,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       playing: false,
       position: 0,
 
-      open: (id) => (task = openProject(id)),
+      open: (id) => {
+        isClosed = false;
+        return (task = openProject(id));
+      },
 
       importVocal: (file) =>
         runWhenSettled("importing", () =>
@@ -556,6 +567,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 
       save,
       close: async () => {
+        isClosed = true;
         get().stopRecording();
         get().pause();
         await task;
