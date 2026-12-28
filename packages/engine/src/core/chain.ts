@@ -4,6 +4,7 @@ import type { ModuleDefinition, ModuleProcessor, ModuleRegistry, ProcessContext 
 import { resolveParams, type ParamValues } from "./params";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
+import type { VoiceAnalysis } from "./voice/analysis";
 
 const BYPASS_FADE_SECONDS = 0.01;
 
@@ -17,19 +18,21 @@ export interface Chain {
   process(input: AudioBlock, output: AudioBlock, frames: number): void;
   /** Applies new settings. Returns false, changing nothing, if the chain must be rebuilt instead. */
   update(modules: readonly PresetModule[]): boolean;
-  reset(): void;
+  /** Starts afresh. The next input frame is `frame` of the take. */
+  reset(frame: number): void;
 }
 
 export interface ChainOptions {
   readonly sampleRate: number;
   readonly maxFrames: number;
   readonly inputChannels: number;
+  readonly voice: VoiceAnalysis;
 }
 
 export async function createChain(
   modules: readonly PresetModule[],
   registry: ModuleRegistry,
-  { sampleRate, maxFrames, inputChannels }: ChainOptions,
+  { inputChannels, ...options }: ChainOptions,
 ): Promise<Chain> {
   const slots: ChainSlot[] = [];
   let channels = inputChannels;
@@ -37,11 +40,11 @@ export async function createChain(
     const definition = registry.get(module.type);
     if (!definition) throw new Error(`There is no effect called "${module.type}".`);
     const outputChannels = definition.output === "stereo" ? 2 : channels;
-    const context = { sampleRate, maxFrames, inputChannels: channels, outputChannels };
+    const context = { ...options, inputChannels: channels, outputChannels };
     slots.push(new ChainSlot(definition, await definition.create(context), module, context));
     channels = outputChannels;
   }
-  return new SlotChain(slots, channels, maxFrames);
+  return new SlotChain(slots, channels, options.maxFrames);
 }
 
 class SlotChain implements Chain {
@@ -60,6 +63,7 @@ class SlotChain implements Chain {
     this.between = slots
       .slice(0, -1)
       .map((slot, index) => buffers[index % 2].slice(0, slot.outputChannels));
+    this.reset(0);
   }
 
   get latencyFrames(): number {
@@ -94,8 +98,13 @@ class SlotChain implements Chain {
     return fits;
   }
 
-  reset(): void {
-    for (const slot of this.slots) slot.reset();
+  reset(frame: number): void {
+    // What reaches an effect has been held up by all the effects before it.
+    let position = frame;
+    for (const slot of this.slots) {
+      slot.reset(position);
+      position -= slot.latencyFrames;
+    }
   }
 }
 
@@ -108,6 +117,8 @@ class ChainSlot {
   private readonly wet: SmoothedValue;
   /** Frames an effect needs after being switched back on before it has anything to play. */
   private warmupFrames = 0;
+  /** The frame of the take that comes in next. */
+  private position = 0;
   private values: ParamValues;
   private bypass: boolean;
 
@@ -127,7 +138,6 @@ class ChainSlot {
       Math.round(BYPASS_FADE_SECONDS * context.sampleRate),
     );
     processor.setParams(this.values);
-    processor.reset();
   }
 
   get outputChannels(): number {
@@ -148,7 +158,7 @@ class ChainSlot {
     this.values = resolveParams(this.definition.params, settings.params);
     this.processor.setParams(this.values);
     if (this.bypass && !settings.bypass && this.isIdle) {
-      this.processor.reset();
+      this.processor.reset(this.position);
       this.warmupFrames = this.latencyFrames;
     }
     this.bypass = settings.bypass;
@@ -156,6 +166,7 @@ class ChainSlot {
   }
 
   process(input: AudioBlock, output: AudioBlock, frames: number): void {
+    this.position += frames;
     this.dryPath.process(input, this.dry, frames);
     if (this.isIdle) {
       copyBlock(this.dry, output, frames);
@@ -165,11 +176,12 @@ class ChainSlot {
     if (!this.wet.settled) this.crossfade(output, frames);
   }
 
-  reset(): void {
+  reset(frame: number): void {
+    this.position = frame;
     this.dryPath.reset();
     this.wet.snap();
     this.warmupFrames = 0;
-    this.processor.reset();
+    this.processor.reset(frame);
   }
 
   private get isIdle(): boolean {

@@ -28,12 +28,29 @@ export function parsePreset(raw: unknown, registry: ModuleRegistry): Preset {
   }
   if (!Array.isArray(raw.modules)) throw new PresetError("The preset has no list of modules.");
 
+  const modules = raw.modules.map((module, index) => parseModule(module, index, registry));
+  checkVoiceEffects(modules, registry);
   return {
     version: 1,
     id: requireText(raw, "id"),
     name: requireText(raw, "name"),
-    modules: raw.modules.map((module, index) => parseModule(module, index, registry)),
+    modules,
   };
+}
+
+/** Voice effects come first, once each, in the order they are registered. */
+function checkVoiceEffects(modules: readonly PresetModule[], registry: ModuleRegistry): void {
+  const order = [...registry.values()]
+    .filter(({ stage }) => stage === "voice")
+    .map(({ type }) => type);
+  modules.slice(1).forEach(({ type }, index) => {
+    const before = modules[index].type;
+    if (!order.includes(type)) return;
+    if (type === before) throw new PresetError(`The preset uses "${type}" twice.`);
+    if (!order.includes(before) || order.indexOf(type) < order.indexOf(before)) {
+      throw new PresetError(`In the preset, "${type}" must come before "${before}".`);
+    }
+  });
 }
 
 function parseModule(raw: unknown, index: number, registry: ModuleRegistry): PresetModule {

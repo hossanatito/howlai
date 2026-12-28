@@ -1,5 +1,6 @@
 import { effects } from "../../core/effects";
 import { createRenderer, type Renderer, type RenderMode } from "../../core/renderer";
+import { NO_VOICE } from "../../core/voice/analysis";
 import type { RenderSession } from "../protocol";
 import type { AssetPool, OpenAsset } from "./asset-pool";
 
@@ -24,6 +25,7 @@ export async function openSession(
     if (beat) opened.push((sources.beat = await pool.open(beat)));
     const renderer = await createRenderer({
       vocal: sources.vocal?.source ?? null,
+      voice: NO_VOICE,
       beat: sources.beat?.source ?? null,
       mix,
       modules,

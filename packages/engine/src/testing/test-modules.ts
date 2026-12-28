@@ -19,6 +19,7 @@ export const use = (type: string, params: ParamValues = {}, bypass = false): Pre
 /** Changes the level. The simplest possible effect. */
 export const testGain: ModuleDefinition = {
   type: "test-gain",
+  stage: "sound",
   params: { gainDb: { kind: "number", label: "Gain", min: -60, max: 24, default: 0, unit: "dB" } },
   output: "same",
   latencyFrames: () => 0,
@@ -45,6 +46,7 @@ export const testGain: ModuleDefinition = {
 /** Does nothing but arrive late, and says so. */
 export const testDelay: ModuleDefinition = {
   type: "test-delay",
+  stage: "sound",
   params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 480 } },
   output: "same",
   latencyFrames: (values) => numberOf(values, "frames"),
@@ -71,6 +73,7 @@ export const testDelay: ModuleDefinition = {
 /** Repeats the input every 100 ms, so it rings on after the input stops. */
 export const testEcho: ModuleDefinition = {
   type: "test-echo",
+  stage: "sound",
   params: { feedback: { kind: "number", label: "Feedback", min: 0, max: 0.9, default: 0.5 } },
   output: "same",
   latencyFrames: () => 0,
@@ -98,6 +101,34 @@ export const testEcho: ModuleDefinition = {
       reset: () => {
         for (const channel of history) channel.fill(0);
         position = 0;
+      },
+    };
+  },
+};
+
+/** Instead of audio, puts out the frame of the take that each sample should belong to. */
+export const testPosition: ModuleDefinition = {
+  type: "test-position",
+  stage: "voice",
+  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 0 } },
+  output: "same",
+  latencyFrames: (values) => numberOf(values, "frames"),
+  tailFrames: () => 0,
+  create: () => {
+    let delay = 0;
+    let position = 0;
+    return {
+      setParams: (values) => {
+        delay = numberOf(values, "frames");
+      },
+      process: (_, output, frames) => {
+        for (const channel of output) {
+          for (let i = 0; i < frames; i++) channel[i] = position + i - delay;
+        }
+        position += frames;
+      },
+      reset: (frame) => {
+        position = frame;
       },
     };
   },

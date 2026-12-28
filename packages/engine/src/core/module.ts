@@ -1,5 +1,6 @@
 import type { AudioBlock } from "./audio";
 import type { ParamSchema, ParamValues } from "./params";
+import type { VoiceAnalysis } from "./voice/analysis";
 
 export interface ProcessContext {
   readonly sampleRate: number;
@@ -7,6 +8,8 @@ export interface ProcessContext {
   readonly maxFrames: number;
   readonly inputChannels: number;
   readonly outputChannels: number;
+  /** What is known about the take. Only voice effects get it; for others it is empty. */
+  readonly voice: VoiceAnalysis;
 }
 
 /** One running copy of an effect. */
@@ -18,13 +21,21 @@ export interface ModuleProcessor {
    * audio is cut into blocks, and nothing here may allocate.
    */
   process(input: AudioBlock, output: AudioBlock, frames: number): void;
-  /** Forgets all earlier audio and jumps to the current values. */
-  reset(): void;
+  /**
+   * Forgets all earlier audio and jumps to the current values. The next input frame is `frame` of the
+   * take, which can lie before its start or after its end.
+   */
+  reset(frame: number): void;
 }
 
 /** Describes an effect. Presets refer to it by `type`. */
 export interface ModuleDefinition {
   readonly type: string;
+  /**
+   * "voice" effects work on the untouched vocal and always come first, in the order they are
+   * registered. "sound" effects can come in any order after them.
+   */
+  readonly stage: "voice" | "sound";
   readonly params: ParamSchema;
   /** "stereo" turns a mono input into two channels; "same" keeps the channel count. */
   readonly output: "same" | "stereo";

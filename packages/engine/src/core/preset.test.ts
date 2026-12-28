@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testDelay, testGain } from "../testing/test-modules";
-import { createRegistry } from "./module";
+import { createRegistry, type ModuleDefinition } from "./module";
 import { parsePreset, PresetError } from "./preset";
 
 const registry = createRegistry([testGain, testDelay]);
@@ -45,5 +45,20 @@ describe("parsePreset", () => {
   ])("rejects %s", (_, raw, message) => {
     expect(() => parsePreset(raw, registry)).toThrow(PresetError);
     expect(() => parsePreset(raw, registry)).toThrow(message);
+  });
+
+  it.each([
+    ["after a sound effect", ["test-gain", "gate"], /"gate" must come before "test-gain"/],
+    ["in the wrong order", ["pitch", "gate"], /"gate" must come before "pitch"/],
+    ["twice", ["gate", "gate"], /"gate" twice/],
+  ])("rejects voice effects that come %s", (_, types, message) => {
+    const voice = (type: string): ModuleDefinition => ({ ...testGain, type, stage: "voice" });
+    const withVoice = createRegistry([voice("gate"), voice("pitch"), testGain, testDelay]);
+    const parse = (...order: string[]) =>
+      parsePreset(preset({ modules: order.map((type) => ({ type })) }), withVoice);
+    expect(() => parse(...types)).toThrow(PresetError);
+    expect(() => parse(...types)).toThrow(message);
+    expect(parse("gate", "pitch", "test-gain", "test-gain").modules).toHaveLength(4);
+    expect(parse("pitch", "test-delay").modules).toHaveLength(2);
   });
 });

@@ -7,6 +7,7 @@ import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
 import { createRegistry } from "./module";
 import { createRenderer, type RendererOptions } from "./renderer";
+import { NO_VOICE } from "./voice/analysis";
 
 const golden = (name: string) =>
   fileURLToPath(new URL(`./__golden__/${name}.wav`, import.meta.url));
@@ -32,6 +33,7 @@ const cases: Record<string, Pick<RendererOptions, "beat" | "mix" | "modules">> =
 it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
   const renderer = await createRenderer({
     vocal,
+    voice: NO_VOICE,
     ...cases[name],
     registry: createRegistry([testGain, testDelay, testEcho]),
     mode: "mix",

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { impulse, noise, sine } from "../testing/signals";
-import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
+import { testDelay, testEcho, testGain, testPosition, use } from "../testing/test-modules";
 import type { AudioBlock } from "./audio";
 import { createChain, type Chain } from "./chain";
 import { createRegistry, type ModuleDefinition } from "./module";
 import type { PresetModule } from "./preset";
+import { NO_VOICE } from "./voice/analysis";
 
 const clip: ModuleDefinition = {
   type: "clip",
+  stage: "sound",
   params: {},
   output: "same",
   latencyFrames: () => 0,
@@ -23,6 +25,7 @@ const clip: ModuleDefinition = {
 
 const spread: ModuleDefinition = {
   type: "spread",
+  stage: "sound",
   params: {},
   output: "stereo",
   latencyFrames: () => 0,
@@ -39,11 +42,16 @@ const spread: ModuleDefinition = {
   }),
 };
 
-const registry = createRegistry([testGain, testDelay, testEcho, clip, spread]);
+const registry = createRegistry([testGain, testDelay, testEcho, testPosition, clip, spread]);
 const MAX_FRAMES = 512;
 
 const build = (...modules: PresetModule[]) =>
-  createChain(modules, registry, { sampleRate: 48_000, maxFrames: MAX_FRAMES, inputChannels: 1 });
+  createChain(modules, registry, {
+    sampleRate: 48_000,
+    maxFrames: MAX_FRAMES,
+    inputChannels: 1,
+    voice: NO_VOICE,
+  });
 
 /** Runs a mono signal through the chain; `before` runs ahead of each block. */
 function run(chain: Chain, input: Float32Array, before?: (frame: number) => void): Float32Array[] {
@@ -59,6 +67,9 @@ function run(chain: Chain, input: Float32Array, before?: (frame: number) => void
   }
   return result;
 }
+
+const countingFrom = (first: number, frames: number) =>
+  Float32Array.from({ length: frames }, (_, i) => first + i);
 
 const largestStep = (signal: Float32Array) =>
   signal.reduce((max, value, i) => (i ? Math.max(max, Math.abs(value - signal[i - 1])) : 0), 0);
@@ -104,6 +115,16 @@ describe("createChain", () => {
     expect(run(await build(use("spread", {}, true)), input)).toEqual([input, input]);
   });
 
+  it("tells every effect where it is in the take", async () => {
+    const chain = await build(
+      use("test-delay", { frames: 256 }),
+      use("test-position", { frames: 100 }),
+    );
+    expect(run(chain, new Float32Array(2_000))[0]).toEqual(countingFrom(-356, 2_000));
+    chain.reset(5_000);
+    expect(run(chain, new Float32Array(2_000))[0]).toEqual(countingFrom(4_644, 2_000));
+  });
+
   it("fails clearly when an effect is not registered", async () => {
     await expect(build(use("flanger"))).rejects.toThrow(/flanger/);
   });
@@ -143,6 +164,18 @@ describe("chain updates", () => {
     for (let frame = 1_000; frame < 23_000; frame += 480) expect(peak(frame)).toBeGreaterThan(0.24);
   });
 
+  it("puts an effect that is switched back on in the right place", async () => {
+    const position = use("test-position", { frames: 100 });
+    const delay = use("test-delay", { frames: 256 });
+    const chain = await build(delay, { ...position, bypass: true });
+    chain.reset(1_000);
+    const [output] = run(chain, new Float32Array(6_000), (frame) => {
+      chain.update([delay, { ...position, bypass: frame < 3_072 }]);
+    });
+    expect(output.subarray(0, 3_072).every((value) => value === 0)).toBe(true);
+    expect(output.slice(5_000)).toEqual(countingFrom(5_644, 1_000));
+  });
+
   it("forgets earlier audio on reset", async () => {
     const chain = await build(
       use("test-echo", { feedback: 0.7 }),
@@ -150,7 +183,7 @@ describe("chain updates", () => {
     );
     const input = noise(6_000);
     const first = run(chain, input);
-    chain.reset();
+    chain.reset(0);
     expect(run(chain, input)).toEqual(first);
   });
 });

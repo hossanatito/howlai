@@ -4,6 +4,8 @@ import { SAMPLE_RATE } from "./constants";
 import type { ModuleRegistry } from "./module";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
+import { VocalTrack } from "./vocal-track";
+import { NO_VOICE, type VoiceAnalysis } from "./voice/analysis";
 
 const MAX_BLOCK_FRAMES = 512;
 const LEVEL_RAMP_FRAMES = SAMPLE_RATE / 100;
@@ -20,6 +22,8 @@ export type RenderMode = "mix" | "vocal" | "beat";
 
 export interface RendererOptions {
   readonly vocal: FrameSource | null;
+  /** What is known about the vocal. Voice effects need it. */
+  readonly voice: VoiceAnalysis;
   readonly beat: FrameSource | null;
   readonly mix: MixSettings;
   readonly modules: readonly PresetModule[];
@@ -44,62 +48,73 @@ export interface Renderer {
 }
 
 export async function createRenderer(options: RendererOptions): Promise<Renderer> {
-  const chain = await createChain(options.modules, options.registry, {
-    sampleRate: SAMPLE_RATE,
-    maxFrames: MAX_BLOCK_FRAMES,
+  const { registry, voice } = options;
+  const { voiceModules, soundModules } = splitByStage(options.modules, registry);
+  const limits = { sampleRate: SAMPLE_RATE, maxFrames: MAX_BLOCK_FRAMES };
+  const voiceEffects = await createChain(voiceModules, registry, {
+    ...limits,
     inputChannels: options.vocal?.channels ?? 1,
+    voice,
   });
-  return new TrackRenderer(options, chain);
+  const soundEffects = await createChain(soundModules, registry, {
+    ...limits,
+    inputChannels: voiceEffects.outputChannels,
+    voice: NO_VOICE,
+  });
+  return new TrackRenderer(options, voiceEffects, soundEffects);
+}
+
+function splitByStage(modules: readonly PresetModule[], registry: ModuleRegistry) {
+  const isVoiceEffect = ({ type }: PresetModule) => registry.get(type)?.stage === "voice";
+  return {
+    voiceModules: modules.filter(isVoiceEffect),
+    soundModules: modules.filter((module) => !isVoiceEffect(module)),
+  };
 }
 
 class TrackRenderer implements Renderer {
   readonly channels: number;
-  private readonly vocal: FrameSource | null;
+  private readonly registry: ModuleRegistry;
+  private readonly vocal: VocalTrack | null;
   private readonly beat: FrameSource | null;
   /** Whether the vocal has to keep time with a beat, heard or not. */
   private readonly hasBeat: boolean;
   private readonly vocalIn: AudioBlock;
   private readonly vocalOut: AudioBlock;
-  private readonly fadeIn: AudioBlock;
   private readonly beatOut: AudioBlock;
   private readonly beatLevel: SmoothedValue;
-  private vocalStart: number;
-  private nextVocalStart: number;
   private position = 0;
 
   constructor(
     options: RendererOptions,
-    private readonly chain: Chain,
+    private readonly voiceEffects: Chain,
+    private readonly soundEffects: Chain,
   ) {
-    this.vocal = options.mode === "beat" ? null : options.vocal;
+    const vocal = options.mode === "beat" ? null : options.vocal;
+    this.registry = options.registry;
     this.beat = options.mode === "vocal" ? null : options.beat;
     this.hasBeat = options.beat !== null;
-    this.channels = Math.max(this.vocal ? chain.outputChannels : 1, this.beat?.channels ?? 1);
+    this.channels = Math.max(vocal ? soundEffects.outputChannels : 1, this.beat?.channels ?? 1);
 
-    const vocalChannels = this.vocal?.channels ?? 1;
-    this.vocalIn = createBlock(vocalChannels, MAX_BLOCK_FRAMES);
-    this.fadeIn = createBlock(vocalChannels, MAX_BLOCK_FRAMES);
-    this.vocalOut = createBlock(chain.outputChannels, MAX_BLOCK_FRAMES);
+    const start = this.hasBeat ? options.mix.vocalOffsetFrames : 0;
+    this.vocal = vocal && new VocalTrack(vocal, voiceEffects, start, MAX_BLOCK_FRAMES);
+    this.vocalIn = createBlock(voiceEffects.outputChannels, MAX_BLOCK_FRAMES);
+    this.vocalOut = createBlock(soundEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.beatOut = createBlock(this.beat?.channels ?? 1, MAX_BLOCK_FRAMES);
     this.beatLevel = new SmoothedValue(beatGain(options.mix), LEVEL_RAMP_FRAMES);
-    this.vocalStart = this.hasBeat ? options.mix.vocalOffsetFrames : 0;
-    this.nextVocalStart = this.vocalStart;
     this.seek(0);
   }
 
   get totalFrames(): number {
-    const vocalFrames = this.vocal
-      ? Math.max(0, this.nextVocalStart + this.vocal.frames) + this.chain.tailFrames
-      : 0;
+    const tailFrames = this.voiceEffects.tailFrames + this.soundEffects.tailFrames;
+    const vocalFrames = this.vocal ? Math.max(0, this.vocal.end) + tailFrames : 0;
     return Math.max(vocalFrames, this.beat?.frames ?? 0);
   }
 
   seek(frame: number): void {
     this.position = frame;
-    this.vocalStart = this.nextVocalStart;
     this.beatLevel.snap();
-    this.chain.reset();
-    if (this.vocal) this.primeChain(this.vocal);
+    if (this.vocal) this.cueVocal(this.vocal);
   }
 
   render(output: AudioBlock, frames: number): void {
@@ -115,32 +130,31 @@ class TrackRenderer implements Renderer {
 
   updateMix(mix: MixSettings): void {
     this.beatLevel.setTarget(beatGain(mix));
-    if (this.hasBeat) this.nextVocalStart = mix.vocalOffsetFrames;
+    if (this.hasBeat) this.vocal?.moveTo(mix.vocalOffsetFrames);
   }
 
   updateModules(modules: readonly PresetModule[]): boolean {
-    return this.chain.update(modules);
+    const { voiceModules, soundModules } = splitByStage(modules, this.registry);
+    return this.voiceEffects.update(voiceModules) && this.soundEffects.update(soundModules);
   }
 
-  /** Runs the chain ahead by its own delay, so that what comes out next belongs to `position`. */
-  private primeChain(vocal: FrameSource): void {
-    const { latencyFrames } = this.chain;
+  /** Runs the sound effects ahead by their delay, so that what comes out next is for `position`. */
+  private cueVocal(vocal: VocalTrack): void {
+    vocal.cue(this.position);
+    this.soundEffects.reset(vocal.takeFrameAt(this.position));
+    const { latencyFrames } = this.soundEffects;
     for (let done = 0; done < latencyFrames; done += MAX_BLOCK_FRAMES) {
-      const count = Math.min(MAX_BLOCK_FRAMES, latencyFrames - done);
-      vocal.read(this.position + done - this.vocalStart, this.vocalIn, count);
-      this.chain.process(this.vocalIn, this.vocalOut, count);
+      this.playVocal(vocal, Math.min(MAX_BLOCK_FRAMES, latencyFrames - done));
     }
   }
 
-  private addVocal(vocal: FrameSource, output: AudioBlock, frames: number): void {
-    const position = this.position + this.chain.latencyFrames;
-    vocal.read(position - this.vocalStart, this.vocalIn, frames);
-    if (this.nextVocalStart !== this.vocalStart) {
-      vocal.read(position - this.nextVocalStart, this.fadeIn, frames);
-      crossfade(this.vocalIn, this.fadeIn, frames);
-      this.vocalStart = this.nextVocalStart;
-    }
-    this.chain.process(this.vocalIn, this.vocalOut, frames);
+  private playVocal(vocal: VocalTrack, frames: number): void {
+    vocal.read(this.vocalIn, frames);
+    this.soundEffects.process(this.vocalIn, this.vocalOut, frames);
+  }
+
+  private addVocal(vocal: VocalTrack, output: AudioBlock, frames: number): void {
+    this.playVocal(vocal, frames);
     output.forEach((channel, index) => {
       const source = this.vocalOut[Math.min(index, this.vocalOut.length - 1)];
       for (let i = 0; i < frames; i++) channel[i] += source[i];
@@ -160,13 +174,4 @@ class TrackRenderer implements Renderer {
 
 function beatGain({ beatGainDb, beatMuted }: MixSettings): number {
   return beatMuted ? 0 : 10 ** (beatGainDb / 20);
-}
-
-/** Fades from `target` to `next` over the block, leaving the result in `target`. */
-function crossfade(target: AudioBlock, next: AudioBlock, frames: number): void {
-  target.forEach((channel, index) => {
-    for (let i = 0; i < frames; i++) {
-      channel[i] += (next[index][i] - channel[i]) * ((i + 1) / frames);
-    }
-  });
 }

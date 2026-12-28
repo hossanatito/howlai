@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { loudest, noise, sine } from "../testing/signals";
 import { arraySource } from "../testing/sources";
-import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
+import { testDelay, testEcho, testGain, testPosition, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
-import { createRegistry } from "./module";
+import { createRegistry, type ModuleDefinition } from "./module";
 import { createRenderer, type MixSettings, type Renderer, type RendererOptions } from "./renderer";
+import { NO_VOICE } from "./voice/analysis";
 
-const registry = createRegistry([testGain, testDelay, testEcho]);
+/** Passes the voice on, a little later. */
+const voiceDelay: ModuleDefinition = { ...testDelay, type: "voice-delay", stage: "voice" };
+const registry = createRegistry([testGain, testDelay, testEcho, testPosition, voiceDelay]);
 const unity: MixSettings = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
 
 const build = (options: Partial<RendererOptions>) =>
@@ -17,6 +20,7 @@ const build = (options: Partial<RendererOptions>) =>
     modules: [],
     registry,
     mode: "mix",
+    voice: NO_VOICE,
     ...options,
   });
 
@@ -167,5 +171,78 @@ describe("rendering in pieces", () => {
     const [whole] = renderAll(await build(options));
     const [part] = renderAll(await build(options), 4_096, 9_001);
     expect(part).toEqual(whole.slice(9_001));
+  });
+});
+
+describe("voice effects", () => {
+  const vocal = arraySource(noise(20_000));
+  const beat = arraySource(silence(24_000));
+  const modules = [use("test-position", { frames: 300 }), use("test-delay", { frames: 480 })];
+  const placed = (vocalOffsetFrames: number) => ({ ...unity, vocalOffsetFrames });
+
+  /** What `test-position` puts out if it knows its place: the frame of the take. */
+  const takeFrames = (from: number, offset: number, frames: number) =>
+    Float32Array.from({ length: frames }, (_, i) => from + i - offset);
+
+  it.each([1_200, -1_200])("stay in place after a seek, with an offset of %i", async (offset) => {
+    const renderer = await build({ vocal, beat, modules, mix: placed(offset) });
+    for (const from of [0, 5_000, 100]) {
+      const output = createBlock(1, 3_000);
+      renderer.seek(from);
+      renderer.render(output, 3_000);
+      expect(output[0]).toEqual(takeFrames(from, offset, 3_000));
+    }
+  });
+
+  it("stay in place after a nudge", async () => {
+    const position = [use("test-position", { frames: 300 })];
+    const renderer = await build({ vocal, beat, modules: position, mix: placed(0) });
+    const output = createBlock(1, 512);
+    renderer.render(output, 512);
+    renderer.updateMix(placed(700));
+    renderer.render(output, 512);
+    expect(output[0][511]).toBe(1_023 - 700);
+    renderer.render(output, 512);
+    expect(output[0]).toEqual(takeFrames(1_024, 700, 512));
+  });
+
+  it("run before sound effects, and add to the delay and the tail", async () => {
+    const delays = [use("test-delay", { frames: 900 }), use("voice-delay", { frames: 700 })];
+    const take = noise(9_000);
+    expect(renderAll(await build({ vocal: arraySource(take), modules: delays }))).toEqual([take]);
+  });
+
+  it("let an echo ring on through a nudge", async () => {
+    const take = noise(6_000);
+    const echo = [use("voice-delay", { frames: 700 }), use("test-echo", { feedback: 0.9 })];
+    const renderer = await build({ vocal: arraySource(take), beat, modules: echo });
+    const output = createBlock(1, 20_000);
+    for (let from = 0; from < 20_000; from += 500) {
+      // Long after the vocal has ended, so all that is left is the echo.
+      if (from === 14_000) renderer.updateMix(placed(-400));
+      renderer.render([output[0].subarray(from, from + 500)], 500);
+      expect(loudest(output[0].subarray(from, from + 500))).toBeGreaterThan(0.2);
+    }
+  });
+
+  it("are given what is known about the voice", async () => {
+    const voice = { pitch: Float32Array.of(220), pulses: Int32Array.of(-240, 0, 240) };
+    const seen: unknown[] = [];
+    const spy = (stage: "voice" | "sound"): ModuleDefinition => ({
+      ...testGain,
+      type: stage,
+      stage,
+      create: (context) => {
+        seen.push(stage, context.voice);
+        return testGain.create(context);
+      },
+    });
+    await build({
+      vocal,
+      voice,
+      modules: [use("voice"), use("sound")],
+      registry: createRegistry([spy("voice"), spy("sound")]),
+    });
+    expect(seen).toEqual(["voice", voice, "sound", NO_VOICE]);
   });
 });
