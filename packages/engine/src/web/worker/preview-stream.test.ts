@@ -1,18 +1,21 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createResampler } from "../../core/resampler";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
+import { use } from "../../testing/test-modules";
 import { InstantPort } from "../../testing/worklet-harness";
 import type { PlayerChunk } from "../player-protocol";
 import type { AudioAsset, RenderSession, StartPreviewParams } from "../protocol";
 import { AssetPool } from "./asset-pool";
 import { writeAsset } from "./asset-writer";
 import { PreviewHost } from "./preview-stream";
+import { VoiceLibrary } from "./voice-library";
 
 const vocal = noise(48_000);
 const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
 
 let host: PreviewHost;
+let voices: VoiceLibrary;
 let session: RenderSession;
 let asset: AudioAsset;
 let port: InstantPort;
@@ -23,7 +26,9 @@ beforeEach(async () => {
     writer.write([vocal], vocal.length, 48_000);
     return Promise.resolve();
   });
-  host = new PreviewHost(new AssetPool(store));
+  const pool = new AssetPool(store);
+  voices = new VoiceLibrary(pool, new MemoryAudioStore());
+  host = new PreviewHost({ pool, voices });
   session = { vocal: asset, beat: null, mix, modules: [] };
   port = new InstantPort();
 });
@@ -108,6 +113,22 @@ describe("PreviewHost", () => {
         .slice(before + 480)
         .every((value) => value === 0),
     ).toBe(true);
+  });
+
+  it("knows the voice even while a voice effect is off, so it can be switched on", async () => {
+    const prepare = vi.spyOn(voices, "prepare");
+    session = { ...session, modules: [use("pitch", {}, true)] };
+    await start();
+    expect(prepare).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["no voice effect is used", { mode: "mix", modules: [] }],
+    ["only the beat plays", { mode: "beat", modules: [use("pitch")] }],
+  ] as const)("does not wait for a study when %s", async (_, { mode, modules }) => {
+    const prepare = vi.spyOn(voices, "prepare");
+    await start({ mode, session: { ...session, beat: asset, modules } });
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it("says when nothing is playing to update", () => {

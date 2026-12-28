@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWavHeader, WAV_HEADER_BYTES } from "../../core/wav";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
+import { studyVoice } from "../../core/voice/study";
+import { drain } from "../../testing/drain";
 import { decodePcm24 } from "../../testing/pcm24";
+import { sing } from "../../testing/singer";
+import { arraySource } from "../../testing/sources";
+import { use } from "../../testing/test-modules";
 import type { RenderSession } from "../protocol";
 import { AssetPool } from "./asset-pool";
 import { writeAsset } from "./asset-writer";
 import { exportWav } from "./export-wav";
+import { VoiceLibrary } from "./voice-library";
 
 /** Values a 24-bit file can hold exactly. */
 const pcm24 = (frames: number, scale = 0.5) =>
@@ -13,13 +19,16 @@ const pcm24 = (frames: number, scale = 0.5) =>
     Math.fround(Math.round(Math.sin(i * 0.05) * scale * 2 ** 23) / 2 ** 23),
   );
 
-const vocal = pcm24(50_001);
+const tone = pcm24(50_001);
 const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
 
-async function setUp({
-  beat,
-  exportCapacity,
-}: { beat?: Float32Array; exportCapacity?: number } = {}) {
+interface SetUp {
+  vocal?: Float32Array;
+  beat?: Float32Array;
+  exportCapacity?: number;
+}
+
+async function setUp({ vocal = tone, beat, exportCapacity }: SetUp = {}) {
   const store = new MemoryAudioStore();
   const add = (id: "vocal" | "beat", samples: Float32Array) =>
     writeAsset(store, id, id, (writer) => {
@@ -34,7 +43,9 @@ async function setUp({
   };
   const exports = new MemoryAudioStore(exportCapacity);
   const context = { signal: new AbortController().signal, onProgress: vi.fn() };
-  return { deps: { pool: new AssetPool(store), exports }, session, exports, context };
+  const pool = new AssetPool(store);
+  const voices = new VoiceLibrary(pool, new MemoryAudioStore());
+  return { deps: { pool, voices, exports }, voices, session, exports, context };
 }
 
 function markAsRecent(store: MemoryAudioStore, recentId: string) {
@@ -51,10 +62,10 @@ describe("exportWav", () => {
     const { deps, session, exports, context } = await setUp();
     const { id, clipped } = await exportWav(deps, { session, mode: "mix" }, context);
     const bytes = exports.files.get(id) ?? new Uint8Array();
-    const header = createWavHeader({ sampleRate: 48_000, channels: 1, frames: vocal.length });
+    const header = createWavHeader({ sampleRate: 48_000, channels: 1, frames: tone.length });
     expect(bytes.slice(0, WAV_HEADER_BYTES)).toEqual(header);
-    expect(bytes).toHaveLength(WAV_HEADER_BYTES + vocal.length * 3 + 1);
-    expect(decodePcm24(bytes.subarray(WAV_HEADER_BYTES), 1)).toEqual([vocal]);
+    expect(bytes).toHaveLength(WAV_HEADER_BYTES + tone.length * 3 + 1);
+    expect(decodePcm24(bytes.subarray(WAV_HEADER_BYTES), 1)).toEqual([tone]);
     expect(clipped).toBe(false);
   });
 
@@ -72,6 +83,46 @@ describe("exportWav", () => {
     const fractions = context.onProgress.mock.calls.map(([fraction]) => fraction as number);
     expect(fractions.length).toBeGreaterThan(2);
     expect(fractions.at(-1)).toBe(1);
+  });
+
+  describe("with a voice effect", () => {
+    const flat = sing(new Float32Array(400).fill(440 * 2 ** ((60.4 - 69) / 12)));
+    const hardTune = [use("pitch", { speedMs: 0 })];
+
+    it("tunes an export that starts before the study is done", async () => {
+      const { deps, session, exports, context } = await setUp({ vocal: flat });
+      const tuned = { ...session, modules: hardTune };
+      const { id } = await exportWav(deps, { session: tuned, mode: "mix" }, context);
+      const bytes = (exports.files.get(id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
+      const [audio] = decodePcm24(bytes, 1);
+      const { pitch } = drain(studyVoice(arraySource(audio)));
+      expect(pitch[200]).toBeCloseTo(261.63, 0);
+
+      const fractions = context.onProgress.mock.calls.map(([fraction]) => fraction as number);
+      expect(fractions).toEqual(fractions.toSorted((a, b) => a - b));
+      expect(fractions.at(-1)).toBe(1);
+    });
+
+    it("can be cancelled while it waits for the study, which goes on", async () => {
+      const { deps, voices, session, exports, context } = await setUp({ vocal: flat });
+      if (!session.vocal) throw new Error("There is no vocal");
+      const control = new AbortController();
+      const isStudied = vi.fn();
+      const study = voices.prepare(session.vocal, () => {
+        control.abort();
+      });
+      void study.then(isStudied);
+      const tuned = { ...session, modules: hardTune };
+      const attempt = exportWav(
+        deps,
+        { session: tuned, mode: "mix" },
+        { ...context, signal: control.signal },
+      );
+      await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
+      expect(isStudied).not.toHaveBeenCalled();
+      expect(exports.files.size).toBe(0);
+      expect((await study).pitch.length).toBeGreaterThan(0);
+    });
   });
 
   it("removes old exports, but not one the browser may still be downloading", async () => {

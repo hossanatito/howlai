@@ -2,6 +2,7 @@ import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
 import { EnginePlayer, type Player } from "./player";
 import type {
+  AssetRef,
   AudioAsset,
   EngineApi,
   ExportedWav,
@@ -28,6 +29,11 @@ export interface ImportOptions extends TaskOptions {
 export interface EngineClient {
   /** Decodes an audio file and stores it on the device. */
   importFile(file: File, kind: TrackKind, options?: ImportOptions): Promise<AudioAsset>;
+  /**
+   * Gets to know a vocal, so that voice effects can start at once. Fails with "cancelled" when
+   * another vocal comes first.
+   */
+  prepareVoice(vocal: AssetRef, options?: Pick<TaskOptions, "onProgress">): Promise<void>;
   createPlayer(): Player;
   createRecorder(): Recorder;
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
@@ -47,6 +53,7 @@ export function createEngineClient(): EngineClient {
   const rpc = startWorker();
   return {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
+    prepareVoice: (vocal, options) => rpc.call("prepareVoice", vocal, options),
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),
     exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),

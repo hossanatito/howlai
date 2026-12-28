@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { createWavHeader } from "../../core/wav";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { InstantPort } from "../../testing/worklet-harness";
 import type { PcmMessage } from "../pcm-stream";
+import type { StoredListener } from "./asset-writer";
 import { importFile, importPcm } from "./import-audio";
 
 const context = () => ({ signal: new AbortController().signal, onProgress: () => undefined });
+
+const countFrames = (listener: Mock<StoredListener>) =>
+  listener.mock.calls.reduce((total, [, frames]) => total + frames, 0);
 
 const HEADER_BYTES = 44;
 const CHANNELS_AT = 22;
@@ -37,6 +41,13 @@ describe("importFile", () => {
     const params = { id: "a", kind: "vocal", file: wavFile() } as const;
     const result = await importFile(store, params, context());
     expect(result).toMatchObject({ status: "imported", asset: { frames: 48_000 } });
+  });
+
+  it("lets others listen to what it stores", async () => {
+    const onStored = vi.fn<StoredListener>();
+    const params = { id: "a", kind: "vocal", file: wavFile() } as const;
+    await importFile(new MemoryAudioStore(), params, context(), onStored);
+    expect(countFrames(onStored)).toBe(48_000);
   });
 
   it.each(Object.entries(damaged))("blames a file with %s, not the app", async (_, file) => {
@@ -77,6 +88,22 @@ describe("importPcm", () => {
     { type: "audio", channels: [new Float32Array(20_000)] },
     { type: "end", reason: "stopped" },
   ];
+
+  it("lets others listen to what it stores", async () => {
+    const port = new InstantPort();
+    const onStored = vi.fn<StoredListener>();
+    const params = { id: "a", kind: "vocal", sampleRate: 48_000 } as const;
+    const importing = importPcm(
+      new MemoryAudioStore(),
+      { ...params, port: port as unknown as MessagePort },
+      context(),
+      onStored,
+    );
+    await vi.waitUntil(() => port.onmessage);
+    for (const message of messages) port.deliver(message);
+    await importing;
+    expect(countFrames(onStored)).toBe(40_000);
+  });
 
   it.each([0, 1, 2])("leaves nothing behind when cancelled after %i messages", async (count) => {
     const store = new MemoryAudioStore();

@@ -71,6 +71,11 @@ export interface EngineApi {
   }): AudioAsset;
   /** Resolves when the recording has ended and is stored. */
   captureTake(params: { id: string; sampleRate: number; port: MessagePort }): CapturedTake;
+  /**
+   * Gets to know a vocal, so that voice effects can start at once. Whatever needs that does it by
+   * itself, but then has to wait. Fails with "cancelled" when another vocal comes first.
+   */
+  prepareVoice(vocal: AssetRef): void;
   /** Resolves once enough is rendered to start playing. */
   startPreview(params: StartPreviewParams): void;
   /** Returns false if playback has to be restarted for the change to take effect. */

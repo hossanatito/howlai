@@ -4,8 +4,7 @@ import { createResampler, type Resampler } from "../../core/resampler";
 import { EngineError } from "../errors";
 import type { PlayerChunk, PlayerFeedback } from "../player-protocol";
 import type { PreviewSettings, StartPreviewParams } from "../protocol";
-import type { AssetPool } from "./asset-pool";
-import { openSession, type OpenSession } from "./open-session";
+import { openSession, type OpenSession, type SessionDeps } from "./open-session";
 
 const FRAMES_PER_CHUNK = 2_048;
 
@@ -14,14 +13,14 @@ export class PreviewHost {
   private current: PreviewStream | null = null;
   private starts = 0;
 
-  constructor(private readonly pool: AssetPool) {}
+  constructor(private readonly deps: SessionDeps) {}
 
   /** Resolves once enough is rendered to start playing. */
   async start(params: StartPreviewParams): Promise<void> {
     const start = ++this.starts;
     this.current?.close();
     this.current = null;
-    const session = await openSession(this.pool, params.session, params.mode);
+    const session = await openSession(this.deps, params.session, { mode: params.mode });
     if (start !== this.starts) {
       session.close();
       throw new EngineError("cancelled");

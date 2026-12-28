@@ -3,18 +3,20 @@ import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
 import { InstantPort } from "../../testing/worklet-harness";
 import type { PcmEndReason } from "../pcm-stream";
+import type { StoredListener } from "./asset-writer";
 import { captureTake } from "./capture-take";
 
 const voice = noise(200_000);
 const FRAMES_PER_MESSAGE = 2_048;
 
-function record(store: MemoryAudioStore, { frames, end }: { frames: number; end?: PcmEndReason }) {
+function record(
+  store: MemoryAudioStore,
+  { frames, end }: { frames: number; end?: PcmEndReason },
+  onStored?: StoredListener,
+) {
   const port = new InstantPort();
-  const take = captureTake(store, {
-    id: "take",
-    sampleRate: 48_000,
-    port: port as unknown as MessagePort,
-  });
+  const params = { id: "take", sampleRate: 48_000, port: port as unknown as MessagePort };
+  const take = captureTake(store, params, onStored);
   const send = async () => {
     // The port is listened to once the file is open.
     await vi.waitUntil(() => port.onmessage);
@@ -79,6 +81,27 @@ describe("captureTake", () => {
     expect(asset.frames).toBeGreaterThan(30_000);
     const [stored] = store.samples("take", 1);
     expect(stored.slice(0, asset.frames)).toEqual(voice.slice(0, asset.frames));
+  });
+
+  it("lets others listen to what is safely stored", async () => {
+    const store = new MemoryAudioStore(60_000 * 4);
+    const heard: number[] = [];
+    const listener: StoredListener = ([channel], frames) => {
+      heard.push(...channel.subarray(0, frames));
+    };
+    const { asset } = await record(store, { frames: 100_000 }, listener);
+    expect(Float32Array.from(heard)).toEqual(voice.slice(0, asset.frames));
+  });
+
+  it("keeps the whole take when a listener fails", async () => {
+    const store = new MemoryAudioStore();
+    const listener = vi.fn(() => {
+      throw new Error("Out of memory");
+    });
+    const take = await record(store, { frames: 100_000, end: "stopped" }, listener);
+    expect(take).toMatchObject({ reason: "stopped", asset: { frames: 100_000 } });
+    expect(store.samples("take", 1)).toEqual([voice.slice(0, 100_000)]);
+    expect(listener).toHaveBeenCalledOnce();
   });
 
   it("fails when not even the start fitted", async () => {

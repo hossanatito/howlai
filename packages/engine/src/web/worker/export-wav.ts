@@ -4,9 +4,8 @@ import { createWavHeader, encodePcm24, PCM24_BYTES, WAV_HEADER_BYTES } from "../
 import { toEngineError } from "../errors";
 import type { EngineApi } from "../protocol";
 import type { CallContext } from "../rpc";
-import type { AssetPool } from "./asset-pool";
 import { requireSpace, writeFully, type AudioStore } from "./audio-store";
-import { openSession } from "./open-session";
+import { openSession, type SessionDeps } from "./open-session";
 import { sweep } from "./sweep";
 import { yieldToEvents } from "./yield-to-events";
 
@@ -14,19 +13,26 @@ const FRAMES_PER_STEP = 16_384;
 /** Ample time for the browser to copy an export to the person's downloads. */
 export const DOWNLOAD_MS = 2 * 60 * 1_000;
 
-interface ExportDeps {
-  readonly pool: AssetPool;
+/** How much of the progress goes to studying the vocal, if that is not done yet. */
+const STUDY_SHARE = 0.5;
+
+interface ExportDeps extends SessionDeps {
   readonly exports: AudioStore;
 }
 
 /** Renders to a file step by step, so memory use does not grow with the length of the song. */
 export async function exportWav(
-  { pool, exports }: ExportDeps,
+  { exports, ...deps }: ExportDeps,
   { session, mode }: Parameters<EngineApi["exportWav"]>[0],
   { signal, onProgress }: CallContext,
 ): Promise<{ id: string; clipped: boolean }> {
   await sweep(exports, { olderThanMs: DOWNLOAD_MS });
-  const { renderer, close } = await openSession(pool, session, mode);
+  let studied = 0;
+  const onStudyProgress = (progress: number) => {
+    studied = STUDY_SHARE * progress;
+    if (!signal.aborted) onProgress(studied);
+  };
+  const { renderer, close } = await openSession(deps, session, { mode, signal, onStudyProgress });
   try {
     const { channels, totalFrames } = renderer;
     const dataBytes = totalFrames * channels * PCM24_BYTES;
@@ -52,7 +58,7 @@ export async function exportWav(
         renderer.render(block, frames);
         clippedSamples += encodePcm24(block, frames, bytes);
         append(bytes.subarray(0, frames * channels * PCM24_BYTES));
-        onProgress((from + frames) / totalFrames);
+        onProgress(studied + ((1 - studied) * (from + frames)) / totalFrames);
         await yieldToEvents();
         signal.throwIfAborted();
       }

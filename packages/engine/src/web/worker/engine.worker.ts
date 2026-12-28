@@ -1,4 +1,4 @@
-import type { EngineApi } from "../protocol";
+import type { EngineApi, TrackKind } from "../protocol";
 import { serveRpc } from "../rpc";
 import { AssetPool } from "./asset-pool";
 import { captureTake } from "./capture-take";
@@ -8,30 +8,44 @@ import { OpfsAudioStore } from "./opfs-audio-store";
 import { PreviewHost } from "./preview-stream";
 import { recoverTake } from "./recover-take";
 import { sweep } from "./sweep";
+import { VoiceLibrary } from "./voice-library";
 
 /** Long enough for an import to finish and be saved to its project. */
 const UNUSED_ASSET_MS = 60 * 60 * 1_000;
 
 const audio = new OpfsAudioStore("audio");
 const exports = new OpfsAudioStore("exports");
+const voiceFiles = new OpfsAudioStore("voices");
 const pool = new AssetPool(audio);
-const preview = new PreviewHost(pool);
+const voices = new VoiceLibrary(pool, voiceFiles);
+const preview = new PreviewHost({ pool, voices });
+
+const listenTo = ({ id, kind }: { id: string; kind: TrackKind }) =>
+  kind === "vocal" ? voices.listen(id) : undefined;
 
 serveRpc<EngineApi>(self, {
-  importFile: (params, context) => importFile(audio, params, context),
-  importPcm: (params, context) => importPcm(audio, params, context),
-  captureTake: (params) => captureTake(audio, params),
+  importFile: (params, context) => importFile(audio, params, context, listenTo(params)),
+  importPcm: (params, context) => importPcm(audio, params, context, listenTo(params)),
+  captureTake: (params) => captureTake(audio, params, voices.listen(params.id)),
+  prepareVoice: async (vocal, { onProgress }) => {
+    await voices.prepare(vocal, onProgress);
+  },
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
   exportWav: async (params, context) => {
-    const { id, clipped } = await exportWav({ pool, exports }, params, context);
+    const { id, clipped } = await exportWav({ pool, voices, exports }, params, context);
     return { file: await exports.toFile(id), clipped };
   },
   recoverTake: (id) => recoverTake(audio, id),
   deleteAssets: async (ids) => {
+    // First, because a vocal that is being studied is open.
+    await voices.remove(ids);
     await Promise.all(ids.map((id) => audio.remove(id)));
   },
-  sweepAssets: (keep) => sweep(audio, { keep, olderThanMs: UNUSED_ASSET_MS }),
+  sweepAssets: async (keep) => {
+    const options = { keep, olderThanMs: UNUSED_ASSET_MS };
+    await Promise.all([sweep(audio, options), sweep(voiceFiles, options)]);
+  },
   deleteExports: () => sweep(exports, { olderThanMs: 0 }),
   freeBytes: () => audio.freeBytes(),
 });

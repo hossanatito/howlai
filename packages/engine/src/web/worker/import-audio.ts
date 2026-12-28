@@ -11,7 +11,12 @@ import { EngineError } from "../errors";
 import { readPcm } from "../pcm-stream";
 import type { AudioAsset, EngineApi, ImportResult } from "../protocol";
 import type { CallContext } from "../rpc";
-import { BYTES_PER_SAMPLE, writeAsset } from "./asset-writer";
+import {
+  BYTES_PER_SAMPLE,
+  writeAsset,
+  type AssetWriter,
+  type StoredListener,
+} from "./asset-writer";
 import { requireSpace, type AudioStore } from "./audio-store";
 
 const MAX_SECONDS = MAX_TAKE_FRAMES / SAMPLE_RATE;
@@ -29,6 +34,7 @@ export async function importFile(
   store: AudioStore,
   { id, kind, file }: ImportFileParams,
   { signal, onProgress }: CallContext,
+  onStored?: StoredListener,
 ): Promise<ImportResult> {
   const input = new Input({
     formats: ALL_FORMATS,
@@ -40,7 +46,7 @@ export async function importFile(
     await requireSpace(store, seconds * SAMPLE_RATE * (kind === "beat" ? 2 : 1) * BYTES_PER_SAMPLE);
     if (!canDecode) return { status: "needs-fallback", seconds };
 
-    const asset = await writeAsset(store, id, kind, async (writer) => {
+    const fill = async (writer: AssetWriter) => {
       const reader = new SampleReader();
       for await (const sample of decode(track)) {
         const channels = reader.read(sample);
@@ -51,8 +57,8 @@ export async function importFile(
         onProgress(Math.min(1, (timestamp + duration) / seconds));
         if (writer.isFull) break;
       }
-    });
-    return { status: "imported", asset };
+    };
+    return { status: "imported", asset: await writeAsset(store, id, kind, fill, onStored) };
   } finally {
     input.dispose();
   }
@@ -63,14 +69,16 @@ export function importPcm(
   store: AudioStore,
   { id, kind, sampleRate, port }: ImportPcmParams,
   { signal }: CallContext,
+  onStored?: StoredListener,
 ): Promise<AudioAsset> {
-  return writeAsset(store, id, kind, async (writer) => {
+  const fill = async (writer: AssetWriter) => {
     for await (const channels of readPcm(port)) {
       signal.throwIfAborted();
       writer.write(channels, channels[0].length, sampleRate);
     }
     signal.throwIfAborted();
-  });
+  };
+  return writeAsset(store, id, kind, fill, onStored);
 }
 
 interface Inspection {

@@ -14,6 +14,9 @@ export const BYTES_PER_SAMPLE = Float32Array.BYTES_PER_ELEMENT;
 /** About a third of a second: also the most that is lost when the device fills up. */
 const FRAMES_PER_WRITE = 16_384;
 
+/** Called with every stretch of audio once it is in the file. The block is reused afterwards. */
+export type StoredListener = (block: AudioBlock, frames: number) => void;
+
 /**
  * Stores new audio under `id`. `fill` writes it; if that fails, or nothing was written, the file is
  * removed again.
@@ -23,10 +26,11 @@ export async function writeAsset(
   id: string,
   kind: TrackKind,
   fill: (writer: AssetWriter) => Promise<void>,
+  onStored?: StoredListener,
 ): Promise<AudioAsset> {
   const file = await store.create(id);
   try {
-    const writer = new AssetWriter(file, kind);
+    const writer = new AssetWriter(file, kind, onStored);
     await fill(writer);
     writer.end();
     if (writer.storedFrames === 0) {
@@ -59,6 +63,7 @@ export class AssetWriter {
   constructor(
     private readonly file: AudioFile,
     kind: TrackKind,
+    private onStored?: StoredListener,
   ) {
     this.channels = CHANNELS_BY_KIND[kind];
     this.pending = createBlock(this.channels, FRAMES_PER_WRITE);
@@ -145,6 +150,16 @@ export class AssetWriter {
     }
     this.peaks.add(this.pending, frames);
     this.stored += frames;
+    this.tellListener(frames);
+  }
+
+  /** Nothing a listener does may cost the singer their take, so one that fails is let go. */
+  private tellListener(frames: number): void {
+    try {
+      this.onStored?.(this.pending, frames);
+    } catch {
+      this.onStored = undefined;
+    }
   }
 }
 

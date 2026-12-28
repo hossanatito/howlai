@@ -2,7 +2,7 @@ import { SAMPLE_RATE } from "../../core/constants";
 import { EngineError, toEngineError } from "../errors";
 import { readPcm, type PcmEndReason } from "../pcm-stream";
 import type { CapturedTake, EngineApi, TakeEndReason } from "../protocol";
-import { AssetWriter } from "./asset-writer";
+import { AssetWriter, type StoredListener } from "./asset-writer";
 import type { AudioStore } from "./audio-store";
 
 /**
@@ -13,9 +13,10 @@ import type { AudioStore } from "./audio-store";
 export async function captureTake(
   store: AudioStore,
   { id, sampleRate, port }: Parameters<EngineApi["captureTake"]>[0],
+  onStored?: StoredListener,
 ): Promise<CapturedTake> {
   const file = await store.create(id);
-  const writer = new AssetWriter(file, "vocal");
+  const writer = new AssetWriter(file, "vocal", onStored);
   let reason: TakeEndReason;
   let failure = new EngineError("empty-file", "Nothing was recorded");
   try {
