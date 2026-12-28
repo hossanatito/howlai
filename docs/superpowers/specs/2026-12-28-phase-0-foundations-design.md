@@ -1,8 +1,8 @@
 # Phase 0: Foundations — design
 
-Date: 2026-12-28 · Status: awaiting approval
+Date: 2026-12-28 · Status: approved 2026-12-28
 
-Source: the HowlsAI product requirements (PRD). This document covers Phase 0 only. Phase 1 gets its
+Source: the [HowlsAI product requirements](../../HowlsAI_product_requirements.md) (PRD). This document covers Phase 0 only. Phase 1 gets its
 own design once Phase 0 works and its open questions are answered (listed at the end).
 
 ## Intent
