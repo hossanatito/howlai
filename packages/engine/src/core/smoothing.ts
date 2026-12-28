@@ -1,0 +1,45 @@
+/** A value that glides to its target in a straight line, one step per sample. */
+export class SmoothedValue {
+  private current: number;
+  private target: number;
+  private step = 0;
+  private remaining = 0;
+
+  constructor(
+    initial: number,
+    private readonly rampFrames: number,
+  ) {
+    this.current = initial;
+    this.target = initial;
+  }
+
+  get value(): number {
+    return this.current;
+  }
+
+  get settled(): boolean {
+    return this.remaining === 0;
+  }
+
+  setTarget(target: number): void {
+    if (target === this.target) return;
+    this.target = target;
+    this.remaining = this.rampFrames;
+    this.step = (target - this.current) / this.rampFrames;
+  }
+
+  next(): number {
+    if (this.remaining > 0) {
+      this.remaining--;
+      // Landing exactly on the target stops rounding errors from building up.
+      this.current = this.remaining === 0 ? this.target : this.current + this.step;
+    }
+    return this.current;
+  }
+
+  /** Jumps straight to the target. */
+  snap(): void {
+    this.current = this.target;
+    this.remaining = 0;
+  }
+}

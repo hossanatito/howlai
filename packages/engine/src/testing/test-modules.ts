@@ -1,0 +1,96 @@
+import { DelayLine } from "../core/delay-line";
+import type { ModuleDefinition } from "../core/module";
+import type { ParamValues } from "../core/params";
+import { SmoothedValue } from "../core/smoothing";
+
+const ECHO_FRAMES = 4_800;
+const SILENCE = 1e-4;
+
+const numberOf = (values: ParamValues, name: string) => Number(values[name]);
+
+/** Changes the level. The simplest possible effect. */
+export const testGain: ModuleDefinition = {
+  type: "test-gain",
+  params: { gainDb: { kind: "number", label: "Gain", min: -60, max: 24, default: 0, unit: "dB" } },
+  output: "same",
+  latencyFrames: () => 0,
+  tailFrames: () => 0,
+  create: ({ sampleRate }) => {
+    const gain = new SmoothedValue(1, sampleRate / 100);
+    return {
+      setParams: (values) => {
+        gain.setTarget(10 ** (numberOf(values, "gainDb") / 20));
+      },
+      process: (input, output, frames) => {
+        for (let i = 0; i < frames; i++) {
+          const level = gain.next();
+          for (let c = 0; c < input.length; c++) output[c][i] = input[c][i] * level;
+        }
+      },
+      reset: () => {
+        gain.snap();
+      },
+    };
+  },
+};
+
+/** Does nothing but arrive late, and says so. */
+export const testDelay: ModuleDefinition = {
+  type: "test-delay",
+  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 480 } },
+  output: "same",
+  latencyFrames: (values) => numberOf(values, "frames"),
+  tailFrames: () => 0,
+  create: ({ inputChannels }) => {
+    let frames = 0;
+    let line = new DelayLine(inputChannels, frames);
+    return {
+      setParams: (values) => {
+        if (numberOf(values, "frames") === frames) return;
+        frames = numberOf(values, "frames");
+        line = new DelayLine(inputChannels, frames);
+      },
+      process: (input, output, blockFrames) => {
+        line.process(input, output, blockFrames);
+      },
+      reset: () => {
+        line.reset();
+      },
+    };
+  },
+};
+
+/** Repeats the input every 100 ms, so it rings on after the input stops. */
+export const testEcho: ModuleDefinition = {
+  type: "test-echo",
+  params: { feedback: { kind: "number", label: "Feedback", min: 0, max: 0.9, default: 0.5 } },
+  output: "same",
+  latencyFrames: () => 0,
+  tailFrames: (values) => {
+    const feedback = numberOf(values, "feedback");
+    return feedback === 0 ? 0 : ECHO_FRAMES * Math.ceil(Math.log(SILENCE) / Math.log(feedback));
+  },
+  create: ({ inputChannels }) => {
+    const history = Array.from({ length: inputChannels }, () => new Float32Array(ECHO_FRAMES));
+    let feedback = 0;
+    let position = 0;
+    return {
+      setParams: (values) => {
+        feedback = numberOf(values, "feedback");
+      },
+      process: (input, output, frames) => {
+        for (let i = 0; i < frames; i++) {
+          for (let c = 0; c < inputChannels; c++) {
+            output[c][i] = input[c][i] + feedback * history[c][position];
+            history[c][position] = output[c][i];
+          }
+          position = (position + 1) % ECHO_FRAMES;
+        }
+      },
+      reset: () => {
+        for (const channel of history) channel.fill(0);
+        position = 0;
+      },
+    };
+  },
+};

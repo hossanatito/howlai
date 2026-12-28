@@ -10,8 +10,8 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "tsc -p src/core",
-    "test": "vitest run --passWithNoTests"
+    "typecheck": "tsc -p src/core && tsc -p .",
+    "test": "vitest run"
   },
   "dependencies": {
     "mediabunny": "^1.66.8"

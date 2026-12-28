@@ -1,0 +1,49 @@
+import type { AudioBlock } from "./audio";
+import type { ParamSchema, ParamValues } from "./params";
+
+export interface ProcessContext {
+  readonly sampleRate: number;
+  /** The most frames a single `process` call will ask for. */
+  readonly maxFrames: number;
+  readonly inputChannels: number;
+  readonly outputChannels: number;
+}
+
+/** One running copy of an effect. */
+export interface ModuleProcessor {
+  /** Applies new values, gliding to them so the change does not click. */
+  setParams(values: ParamValues): void;
+  /**
+   * Fills `output` from `input`. The two never share memory. The result must not depend on how the
+   * audio is cut into blocks, and nothing here may allocate.
+   */
+  process(input: AudioBlock, output: AudioBlock, frames: number): void;
+  /** Forgets all earlier audio and jumps to the current values. */
+  reset(): void;
+}
+
+/** Describes an effect. Presets refer to it by `type`. */
+export interface ModuleDefinition {
+  readonly type: string;
+  readonly params: ParamSchema;
+  /** "stereo" turns a mono input into two channels; "same" keeps the channel count. */
+  readonly output: "same" | "stereo";
+  /** How many frames late the effect's output is. */
+  latencyFrames(values: ParamValues, sampleRate: number): number;
+  /** How long the effect rings on after its input stops, as reverb and delay do. */
+  tailFrames(values: ParamValues, sampleRate: number): number;
+  create(context: ProcessContext): ModuleProcessor | Promise<ModuleProcessor>;
+}
+
+export type ModuleRegistry = ReadonlyMap<string, ModuleDefinition>;
+
+export function createRegistry(definitions: readonly ModuleDefinition[]): ModuleRegistry {
+  const registry = new Map<string, ModuleDefinition>();
+  for (const definition of definitions) {
+    if (registry.has(definition.type)) {
+      throw new Error(`Two effects are both called "${definition.type}".`);
+    }
+    registry.set(definition.type, definition);
+  }
+  return registry;
+}
