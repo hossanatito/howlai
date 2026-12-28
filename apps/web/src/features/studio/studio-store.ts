@@ -21,6 +21,7 @@ import {
   type PendingTake,
   type Project,
 } from "../projects/project";
+import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
 import { describeError, describeTakeEnd } from "./error-messages";
 
@@ -33,8 +34,7 @@ const END_TOLERANCE_FRAMES = SAMPLE_RATE / 2;
 export interface StudioDeps {
   readonly engine: EngineClient;
   readonly projects: ProjectRepository;
-  /** Keeps other tabs out of a project until the returned function is called. Null if one is in. */
-  lockProject(id: string): Promise<(() => void) | null>;
+  readonly lockProject: LockProject;
   /** What was learned about this device, kept between visits. */
   readonly deviceSettings: { lastNudgeMs: number };
   saveFile(file: File, name: string): void;
@@ -78,28 +78,30 @@ export interface StudioState {
   /** Where playback starts next, in frames. */
   readonly position: number;
 
-  open(id: string): Promise<void>;
-  importVocal(file: File): Promise<void>;
-  importBeat(file: File): Promise<void>;
-  removeBeat(): Promise<void>;
+  readonly open: (id: string) => Promise<void>;
+  readonly importVocal: (file: File) => Promise<void>;
+  readonly importBeat: (file: File) => Promise<void>;
+  readonly removeBeat: () => Promise<void>;
   /** Calls off the import or export that is under way. */
-  cancelTask(): void;
+  readonly cancelTask: () => void;
   /** Resolves once the take is saved, or recording was given up. */
-  record(): Promise<void>;
+  readonly record: () => Promise<void>;
   /** Ends the take, or calls it off if it has not begun. */
-  stopRecording(): void;
-  chooseTake(choice: "old" | "new"): Promise<void>;
-  play(): Promise<void>;
-  pause(): void;
-  seek(frame: number): void;
-  setBeatGain(decibels: number): void;
-  setBeatMuted(muted: boolean): void;
-  setNudge(milliseconds: number): void;
-  rename(name: string): void;
-  exportWav(mode: ExportMode): Promise<void>;
-  dismissMessage(): void;
+  readonly stopRecording: () => void;
+  readonly chooseTake: (choice: "old" | "new") => Promise<void>;
+  readonly play: () => Promise<void>;
+  readonly pause: () => void;
+  readonly seek: (frame: number) => void;
+  readonly setBeatGain: (decibels: number) => void;
+  readonly setBeatMuted: (muted: boolean) => void;
+  readonly setNudge: (milliseconds: number) => void;
+  readonly rename: (name: string) => void;
+  readonly exportWav: (mode: ExportMode) => Promise<void>;
+  readonly dismissMessage: () => void;
+  /** Saves recent edits now instead of in a moment. */
+  readonly save: () => Promise<void>;
   /** Finishes and saves what is under way, then lets go of everything. */
-  close(): Promise<void>;
+  readonly close: () => Promise<void>;
 
   /** Values that change all the time, to be read while drawing. */
   readonly live: {
@@ -175,10 +177,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       set(({ project }) => ({ project: { ...project, ...change }, isSaved: false }));
       player.update(toRenderSession(get().project)).catch(report);
       clearTimeout(autosaveTimer);
-      autosaveTimer = setTimeout(() => void autosave(), AUTOSAVE_MS);
+      autosaveTimer = setTimeout(() => void save(), AUTOSAVE_MS);
     }
 
-    async function autosave(): Promise<void> {
+    async function save(): Promise<void> {
       clearTimeout(autosaveTimer);
       const { project, isStored, isSaved } = get();
       if (!isStored || isSaved) return;
@@ -245,6 +247,24 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       }
     }
 
+    async function openProject(id: string): Promise<void> {
+      set({ phase: "loading" });
+      try {
+        unlock = await deps.lockProject(id);
+        const project = unlock && (await projects.get(id));
+        if (!project) {
+          set({ phase: unlock ? "missing" : "busy" });
+          return;
+        }
+        set({ project, isStored: true });
+        if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
+        set({ phase: "idle" });
+      } catch (reason) {
+        report(reason);
+        set({ phase: "missing" });
+      }
+    }
+
     async function recordTake(): Promise<void> {
       const { signal } = taskControl;
       await recorder.open();
@@ -289,27 +309,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       playing: false,
       position: 0,
 
-      open: async (id) => {
-        set({ phase: "loading" });
-        try {
-          unlock = await deps.lockProject(id);
-          if (!unlock) {
-            set({ phase: "busy" });
-            return;
-          }
-          const project = await projects.get(id);
-          if (!project) {
-            set({ phase: "missing" });
-            return;
-          }
-          set({ project, isStored: true });
-          if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
-          set({ phase: "idle" });
-        } catch (reason) {
-          report(reason);
-          set({ phase: "missing" });
-        }
-      },
+      open: (id) => (task = openProject(id)),
 
       importVocal: (file) =>
         runWhenSettled("importing", () =>
@@ -413,11 +413,12 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         set({ message: null });
       },
 
+      save,
       close: async () => {
         get().stopRecording();
         get().pause();
         await task;
-        await autosave();
+        await save();
         await player.dispose();
         unlock?.();
         unlock = null;

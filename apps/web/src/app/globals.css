@@ -1,1 +1,80 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* The room is dark petrol. One neon colour stands for the voice, and nothing else may use it. */
+:root {
+  --background: #08232b;
+  --foreground: #eaf6f4;
+  --surface: #0e303a;
+  --border: #24505b;
+  --muted-foreground: #9bbdc0;
+  --primary: #eaf6f4;
+  --primary-foreground: #08232b;
+  --voice: #ff6fa3;
+  --voice-foreground: #2b0415;
+  --beat: #4fa3a5;
+  --warning: #ffcb66;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-voice: var(--voice);
+  --color-voice-foreground: var(--voice-foreground);
+  --color-beat: var(--beat);
+  --color-warning: var(--warning);
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --font-display: "Anybody Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-3 outline-foreground;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility neon {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--voice) 70%, transparent))
+    drop-shadow(0 0 22px color-mix(in srgb, var(--voice) 45%, transparent));
+}
+
+.howl {
+  stroke-dasharray: 1;
+  animation: howl 1.6s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+
+@keyframes howl {
+  from {
+    fill-opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  60% {
+    fill-opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}

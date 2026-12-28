@@ -1,0 +1,114 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useStore } from "zustand";
+import { MessageBar } from "@/components/message-bar";
+import { Notice } from "@/components/notice";
+import { createBrowserDeps } from "./browser-deps";
+import { ChooseTakeDialog } from "./choose-take-dialog";
+import { MixControls } from "./mix-controls";
+import { RecordingStage } from "./recording-stage";
+import { StudioContext, useStudio } from "./studio-context";
+import { StudioHeader } from "./studio-header";
+import { createStudioStore } from "./studio-store";
+import { TakeControls } from "./take-controls";
+import { Transport } from "./transport";
+import { WaveformStage } from "./waveform-stage";
+
+interface StudioProps {
+  /** The project to open, or null to start a blank one. */
+  readonly projectId: string | null;
+  /** Called once a blank project is stored. */
+  readonly onCreated: (id: string) => void;
+}
+
+export function Studio({ projectId, onCreated }: StudioProps) {
+  const [store] = useState(() => createStudioStore(createBrowserDeps()));
+  const isStored = useStore(store, (state) => state.isStored);
+  const announceCreation = useEffectEvent(() => {
+    onCreated(store.getState().project.id);
+  });
+
+  useEffect(() => {
+    if (projectId) void store.getState().open(projectId);
+    return () => {
+      void store.getState().close();
+    };
+  }, [store, projectId]);
+
+  useEffect(() => {
+    if (!isStored) return;
+    if (!projectId) announceCreation();
+    // Without this, a browser that runs low on space may delete the project.
+    void navigator.storage.persist();
+  }, [isStored, projectId]);
+
+  useEffect(() => {
+    const saveWhenHidden = () => {
+      if (document.visibilityState === "hidden") void store.getState().save();
+    };
+    document.addEventListener("visibilitychange", saveWhenHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", saveWhenHidden);
+    };
+  }, [store]);
+
+  return (
+    <StudioContext value={store}>
+      <StudioScreen />
+    </StudioContext>
+  );
+}
+
+function StudioScreen() {
+  const phase = useStudio((state) => state.phase);
+  const message = useStudio((state) => state.message);
+  const dismissMessage = useStudio((state) => state.dismissMessage);
+
+  if (phase === "missing") {
+    return (
+      <Notice title={message ? "We couldn't open this project" : "This project isn't here"}>
+        <p>{message?.text ?? "It may have been deleted, or it was made in another browser."}</p>
+        <ProjectsLink />
+      </Notice>
+    );
+  }
+  if (phase === "busy") {
+    return (
+      <Notice title="This project is open in another tab">
+        <p>Close it there, then try again.</p>
+        <ProjectsLink />
+      </Notice>
+    );
+  }
+
+  const isRecording = phase === "preparing" || phase === "countdown" || phase === "recording";
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <StudioHeader />
+      <main className="flex flex-1 flex-col">
+        {isRecording ? <RecordingStage /> : <WaveformStage />}
+        <div className="flex flex-col gap-8 px-5 py-6 sm:px-10">
+          {message && <MessageBar {...message} onDismiss={dismissMessage} />}
+          {!isRecording && (
+            <>
+              <Transport />
+              <TakeControls />
+              <MixControls />
+            </>
+          )}
+        </div>
+      </main>
+      <ChooseTakeDialog />
+    </div>
+  );
+}
+
+function ProjectsLink() {
+  return (
+    <Link href="/projects" className="mt-6 inline-block text-foreground underline">
+      See your projects
+    </Link>
+  );
+}

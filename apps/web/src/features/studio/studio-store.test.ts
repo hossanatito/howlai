@@ -317,6 +317,20 @@ describe("reopening", () => {
     expect(fakes.recorder.open).not.toHaveBeenCalled();
   });
 
+  it("does not keep the project locked when it is closed while still opening", async () => {
+    const lock = deferred<() => void>();
+    const release = vi.fn();
+    fakes.deps.lockProject.mockReturnValue(lock.promise);
+    const project = { ...createProject(0), vocal: oldVocal };
+    fakes.saved.set(project.id, project);
+    const opening = state().open(project.id);
+    const closing = state().close();
+    await vi.advanceTimersByTimeAsync(0);
+    lock.resolve(release);
+    await Promise.all([opening, closing]);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("lets other tabs in once it is closed", async () => {
     const release = vi.fn();
     fakes.deps.lockProject.mockResolvedValue(release);
@@ -453,6 +467,13 @@ describe("mixing", () => {
     state().rename("  Final mix ");
     await state().close();
     expect(fakes.saved.get(state().project.id)?.name).toBe("Final mix");
+  });
+
+  it("can save at once, for when the page is about to go away", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().setBeatGain(-6);
+    await state().save();
+    expect(fakes.saved.get(state().project.id)?.beatGainDb).toBe(-6);
   });
 
   it("does not accept an empty name", async () => {
