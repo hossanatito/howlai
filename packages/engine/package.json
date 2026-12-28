@@ -10,7 +10,7 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "tsc -p src/core && tsc -p .",
+    "typecheck": "tsc -p src/core && tsc -p src/web/worker && tsc -p .",
     "test": "vitest run"
   },
   "dependencies": {

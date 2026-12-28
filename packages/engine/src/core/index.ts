@@ -2,6 +2,7 @@ export * from "./alignment";
 export * from "./audio";
 export * from "./chain";
 export * from "./constants";
+export * from "./effects";
 export * from "./module";
 export * from "./params";
 export * from "./peaks";

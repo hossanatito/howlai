@@ -1,0 +1,60 @@
+import { EngineError } from "./errors";
+import { decodeWholeFile, sendPcm } from "./fallback-decoder";
+import type { AudioAsset, EngineApi, TrackKind } from "./protocol";
+import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
+
+export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
+
+/** The engine as the app sees it. Everything heavy happens in a worker. */
+export interface EngineClient {
+  /** Decodes an audio file and stores it on the device. */
+  importFile(file: File, kind: TrackKind, options?: TaskOptions): Promise<AudioAsset>;
+  /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
+  recoverTake(assetId: string): Promise<AudioAsset | null>;
+  deleteAssets(ids: readonly string[]): Promise<void>;
+  /** Removes stored audio that is not in `keep` and has not been touched for an hour. */
+  sweepAssets(keep: readonly string[]): Promise<void>;
+}
+
+export function createEngineClient(): EngineClient {
+  const rpc = startWorker();
+  return {
+    importFile: (file, kind, options) => importFile(rpc, file, kind, options),
+    recoverTake: (id) => rpc.call("recoverTake", id),
+    deleteAssets: (ids) => rpc.call("deleteAssets", ids),
+    sweepAssets: (keep) => rpc.call("sweepAssets", keep),
+  };
+}
+
+function startWorker(): RpcClient<EngineApi> {
+  const worker = new Worker(new URL("./worker/engine.worker.ts", import.meta.url), {
+    type: "module",
+    name: "howlsai-engine",
+  });
+  const rpc = createRpcClient<EngineApi>(worker);
+  worker.addEventListener("error", ({ message }) => {
+    rpc.fail(new EngineError("internal", message || "The audio engine could not start"));
+  });
+  return rpc;
+}
+
+async function importFile(
+  rpc: RpcClient<EngineApi>,
+  file: File,
+  kind: TrackKind,
+  options?: TaskOptions,
+): Promise<AudioAsset> {
+  const id = crypto.randomUUID();
+  const result = await rpc.call("importFile", { id, kind, file }, options);
+  if (result.status === "imported") return result.asset;
+
+  const buffer = await decodeWholeFile(file);
+  options?.signal?.throwIfAborted();
+  const { port1, port2 } = new MessageChannel();
+  const params = { id, kind, sampleRate: buffer.sampleRate, port: port2 };
+  const [asset] = await Promise.all([
+    rpc.call("importPcm", params, { transfer: [port2] }),
+    sendPcm(buffer, port1),
+  ]);
+  return asset;
+}
