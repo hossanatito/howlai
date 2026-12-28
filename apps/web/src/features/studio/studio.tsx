@@ -9,6 +9,7 @@ import { createBrowserDeps } from "./browser-deps";
 import { ChooseTakeDialog } from "./choose-take-dialog";
 import { MixControls } from "./mix-controls";
 import { RecordingStage } from "./recording-stage";
+import { SoundControls } from "./sound-controls";
 import { StudioContext, useStudio } from "./studio-context";
 import { StudioHeader } from "./studio-header";
 import { createStudioStore } from "./studio-store";
@@ -95,6 +96,7 @@ function StudioScreen() {
             <>
               <Transport />
               <TakeControls />
+              <SoundControls />
               <MixControls />
             </>
           )}

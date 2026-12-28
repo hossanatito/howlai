@@ -12,7 +12,14 @@ export class Studio {
 
   readonly button = (name: string) => this.page.getByRole("button", { name, exact: true });
   readonly slider = (name: string) => this.page.getByRole("slider", { name });
-  readonly message = () => this.page.getByRole("main").locator("[role=alert], [role=status]");
+  readonly message = () =>
+    this.page
+      .getByRole("main")
+      .locator("[role=alert], [role=status]")
+      .filter({ has: this.button("Dismiss") });
+  readonly sound = (name: string) => this.page.getByRole("radio", { name, exact: true });
+  readonly menu = (name: string) => this.page.getByRole("combobox", { name, exact: true });
+  readonly voiceStatus = () => this.page.getByText("Getting to know your voice");
 
   async open(): Promise<void> {
     await this.page.goto("/studio");

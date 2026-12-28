@@ -1,6 +1,7 @@
 import {
   effects,
   MAX_NUDGE_MS,
+  pitchEffect,
   SAMPLE_RATE,
   withSongKey,
   type PresetModule,
@@ -127,6 +128,11 @@ export function toRenderSession(project: Project, isVoiceKnown: boolean): Render
 
 export function usesVoiceEffects(project: Project): boolean {
   return presetModules(project).some(isVoiceEffect);
+}
+
+/** Whether the key of the song makes a difference to how it sounds. */
+export function usesKey(project: Project): boolean {
+  return presetModules(project).some(({ type }) => type === pitchEffect.type);
 }
 
 function presetModules({ presetId }: Project): readonly PresetModule[] {
