@@ -1,6 +1,6 @@
 # Spike: is RNNoise safe for singing?
 
-Date: 2026-12-28 · Status: recommendation ready, waiting for the founder's approval
+Date: 2026-12-28 · Status: approved 2026-12-28, build our own
 
 ## Question
 

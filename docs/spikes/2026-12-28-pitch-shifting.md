@@ -1,6 +1,6 @@
 # Spike: which pitch shifter for Tune?
 
-Date: 2026-12-28 · Status: recommendation ready, waiting for the founder to confirm by ear
+Date: 2026-12-28 · Status: approved 2026-12-28, build our own
 
 ## Question
 

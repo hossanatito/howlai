@@ -1,6 +1,6 @@
 # Phase 1: Core studio — design
 
-Date: 2026-12-28 · Status: proposed, waiting for the founder's approval
+Date: 2026-12-28 · Status: approved 2026-12-28
 
 Source: the [HowlsAI product requirements](../../HowlsAI_product_requirements.md) (PRD), on top of the
 [Phase 0 design](2026-12-28-phase-0-foundations-design.md).
@@ -261,8 +261,9 @@ Voice shift and Harmony use Signalsmith, and Tune keeps ours.
 
 For each moment the tracker lists several likely pitches between 60 and 1,100 Hz, then picks the most
 plausible path through the whole take. A sudden octave jump is unlikely, so it loses to a steady path.
-Tune then chooses the target note: the nearest one in the key, with a little reluctance to leave the
-current note so that it does not flutter between two.
+Tune then chooses the notes the same way, for a whole phrase at once: close to what was sung, with a
+price for every change of note. A nearest-note rule flips back and forth when a singer's vibrato is
+wide; this does not.
 
 ### What a project stores
 
