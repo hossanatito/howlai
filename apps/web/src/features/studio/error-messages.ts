@@ -17,6 +17,7 @@ const ERROR_MESSAGES: Readonly<Record<EngineErrorCode, string | null>> = {
   "mic-busy": "Another app is using the microphone. Close it, then try again.",
   "mic-unsupported":
     "This browser can't record. If you opened HowlsAI inside another app, open it in Safari or Chrome.",
+  "mic-lost": "We lost the microphone before the take began. Check it, then try again.",
   cancelled: null,
   internal: "Something went wrong on our side. Reload the page and try again.",
 };
@@ -32,6 +33,8 @@ const TAKE_END_MESSAGES: Readonly<Record<TakeEndReason, string | null>> = {
   "mic-lost": "We lost the microphone, so we stopped there. Everything up to that point is saved.",
   "storage-full":
     "This device ran out of space, so we stopped there. Everything up to that point is saved.",
+  "storage-failed":
+    "This device stopped saving audio, so we stopped there. Everything up to that point is saved.",
 };
 
 /** Explains why a take ended, or null if the singer stopped it. */

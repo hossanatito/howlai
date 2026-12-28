@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
-import { sweepAssets } from "./sweep-assets";
+import { sweep as sweepStore } from "./sweep";
 
 const NOW = 10 * 60 * 60 * 1_000;
 
@@ -15,7 +15,7 @@ async function sweep(files: Record<string, number>, keep: string[], busy: string
     removed.push(id);
     return Promise.resolve();
   };
-  await sweepAssets(store, keep, NOW);
+  await sweepStore(store, { keep, olderThanMs: 60 * 60 * 1_000 }, NOW);
   return removed;
 }
 

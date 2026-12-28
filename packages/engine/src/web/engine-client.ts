@@ -14,6 +14,8 @@ import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
 
 /** Songs above this length are heavy to decode in one go: 5 minutes of stereo take 115 MB. */
 const HEAVY_SECONDS = 5 * 60;
+/** Takes are stored in mono. */
+const BYTES_PER_FRAME = Float32Array.BYTES_PER_ELEMENT;
 
 export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
 
@@ -35,6 +37,10 @@ export interface EngineClient {
   deleteAssets(ids: readonly string[]): Promise<void>;
   /** Removes stored audio that is not in `keep` and has not been touched for an hour. */
   sweepAssets(keep: readonly string[]): Promise<void>;
+  /** Removes every export. They are copies, but private ones. */
+  deleteExports(): Promise<void>;
+  /** How many frames of a take still fit on this device, by the browser's estimate. */
+  freeTakeFrames(): Promise<number>;
 }
 
 export function createEngineClient(): EngineClient {
@@ -47,6 +53,8 @@ export function createEngineClient(): EngineClient {
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),
     sweepAssets: (keep) => rpc.call("sweepAssets", keep),
+    deleteExports: () => rpc.call("deleteExports", undefined),
+    freeTakeFrames: async () => (await rpc.call("freeBytes", undefined)) / BYTES_PER_FRAME,
   };
 }
 
@@ -73,13 +81,14 @@ async function importFile(
   if (result.status === "imported") return result.asset;
 
   if (result.seconds > HEAVY_SECONDS) options?.onHeavyFile?.();
+  const signal = options?.signal;
   const buffer = await decodeWholeFile(file);
-  options?.signal?.throwIfAborted();
+  signal?.throwIfAborted();
   const { port1, port2 } = new MessageChannel();
   const params = { id, kind, sampleRate: buffer.sampleRate, port: port2 };
   const [asset] = await Promise.all([
-    rpc.call("importPcm", params, { transfer: [port2] }),
-    sendPcm(buffer, port1),
+    rpc.call("importPcm", params, { signal, transfer: [port2] }),
+    sendPcm(buffer, port1, signal),
   ]);
   return asset;
 }

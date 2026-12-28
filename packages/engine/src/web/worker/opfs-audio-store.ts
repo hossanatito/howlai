@@ -1,5 +1,6 @@
 import { EngineError, toEngineError } from "../errors";
 import type { AudioFile, AudioStore } from "./audio-store";
+import { freeBytes } from "./free-bytes";
 
 /** Keeps files in a folder of the browser's private file system. Only one tab can open a file. */
 export class OpfsAudioStore implements AudioStore {
@@ -27,15 +28,15 @@ export class OpfsAudioStore implements AudioStore {
     const files: { id: string; modifiedAt: number }[] = [];
     for await (const [id, handle] of (await this.folder()).entries()) {
       if (handle.kind !== "file") continue;
-      const { lastModified } = await handle.getFile();
-      files.push({ id, modifiedAt: lastModified });
+      // Another tab may have removed it since the listing began.
+      const file = await handle.getFile().catch(() => null);
+      if (file) files.push({ id, modifiedAt: file.lastModified });
     }
     return files;
   }
 
-  async freeBytes(): Promise<number> {
-    const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-    return quota - usage;
+  freeBytes(): Promise<number> {
+    return freeBytes(navigator.storage);
   }
 
   /** A stored file for the page to download. It stays on disk; nothing is read into memory. */

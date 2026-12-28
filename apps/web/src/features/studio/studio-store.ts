@@ -1,10 +1,12 @@
-import { SAMPLE_RATE } from "@howlsai/engine";
+import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "@howlsai/engine";
 import {
+  EngineError,
   toEngineError,
   type AudioAsset,
   type EngineClient,
   type ExportMode,
   type ImportOptions,
+  type Take,
   type TrackKind,
 } from "@howlsai/engine/web";
 import { createStore, type StoreApi } from "zustand";
@@ -24,10 +26,13 @@ import {
 import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
 import { describeError, describeTakeEnd } from "./error-messages";
+import { formatTime } from "./format";
 
 const COUNT_IN = [3, 2, 1];
 const COUNT_IN_STEP_MS = 1_000;
 const AUTOSAVE_MS = 1_000;
+/** With less room than this, recording is not worth starting. */
+const MIN_TAKE_FRAMES = 30 * SAMPLE_RATE;
 /** Playback that stops this close to the end has finished; the rest is the device's own delay. */
 const END_TOLERANCE_FRAMES = SAMPLE_RATE / 2;
 
@@ -61,6 +66,9 @@ export interface StudioMessage {
   readonly text: string;
 }
 
+/** A take that is on the device but not in the project yet. */
+export type NewTake = Pick<Take, "asset" | "vocalOffsetFrames">;
+
 export interface StudioState {
   readonly phase: StudioPhase;
   readonly project: Project;
@@ -73,7 +81,7 @@ export interface StudioState {
   readonly countdown: number | null;
   readonly message: StudioMessage | null;
   /** A take that was cut off while another one exists. The user has to choose. */
-  readonly recoveredTake: AudioAsset | null;
+  readonly recoveredTake: NewTake | null;
   readonly playing: boolean;
   /** Where playback starts next, in frames. */
   readonly position: number;
@@ -125,6 +133,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     let taskControl = new AbortController();
     let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
     let unlock: (() => void) | null = null;
+    /** The latest write to the project database. */
+    let writing: Promise<unknown> = Promise.resolve();
 
     player.onStopped((position) => {
       const isAtEnd = position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
@@ -160,16 +170,30 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       return get().recoveredTake ? Promise.resolve() : run(phase, work);
     }
 
+    /** Writes one version after another, so that an older one can never end up on top. */
+    function writeInTurn(write: () => Promise<void>): Promise<void> {
+      const turn = writing.then(write);
+      writing = turn.catch(() => undefined);
+      return turn;
+    }
+
     /**
      * Saves a change and only then shows it, so that a failed save changes nothing. Edits made in
      * the meantime are kept.
      */
-    async function commit(change: (project: Project) => Project): Promise<void> {
-      const updatedAt = Date.now();
-      const next = { ...change(get().project), updatedAt };
-      unlock ??= await deps.lockProject(next.id);
-      await projects.save(next);
-      set(({ project }) => ({ project: { ...change(project), updatedAt }, isStored: true }));
+    function commit(change: (project: Project) => Project): Promise<void> {
+      return writeInTurn(async () => {
+        const before = get().project;
+        const updatedAt = Date.now();
+        const next = { ...change(before), updatedAt };
+        unlock ??= await deps.lockProject(next.id);
+        await projects.save(next);
+        set(({ project }) => ({
+          project: { ...change(project), updatedAt },
+          isStored: true,
+          isSaved: project === before,
+        }));
+      });
     }
 
     /** Shows a change at once and saves it once the user pauses. */
@@ -180,17 +204,15 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       autosaveTimer = setTimeout(() => void save(), AUTOSAVE_MS);
     }
 
-    async function save(): Promise<void> {
+    function save(): Promise<void> {
       clearTimeout(autosaveTimer);
-      const { project, isStored, isSaved } = get();
-      if (!isStored || isSaved) return;
-      const next = { ...project, updatedAt: Date.now() };
-      try {
+      return writeInTurn(async () => {
+        const { project, isStored, isSaved } = get();
+        if (!isStored || isSaved) return;
+        const next = { ...project, updatedAt: Date.now() };
         await projects.save(next);
         if (get().project === project) set({ project: next, isSaved: true });
-      } catch (reason) {
-        report(reason);
-      }
+      }).catch(report);
     }
 
     /** The project no longer uses this audio. If deleting fails, the next clean-up gets it. */
@@ -203,9 +225,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       kind: TrackKind,
       place: (project: Project, asset: AudioAsset) => Project,
     ): Promise<void> {
+      const { signal } = taskControl;
       const replaced = get().project[kind];
       const options: ImportOptions = {
-        signal: taskControl.signal,
+        signal,
         onProgress: (progress) => {
           set({ progress });
         },
@@ -216,35 +239,52 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         },
       };
       const asset = await engine.importFile(file, kind, options);
-      await commit((project) => place(project, asset));
+      try {
+        signal.throwIfAborted();
+        await commit((project) => place(project, asset));
+      } catch (reason) {
+        await discard(asset);
+        throw reason;
+      }
       set({ message: null });
       await discard(replaced);
     }
 
-    /** Puts a finished or recovered take in place of the current vocal. */
-    async function keepTake(take: AudioAsset, vocalOffsetFrames: number): Promise<void> {
+    /** Puts a take in place of the current vocal. */
+    async function keepTake({ asset, vocalOffsetFrames }: NewTake): Promise<void> {
       const replaced = get().project.vocal;
       const nudgeMs = deviceSettings.lastNudgeMs;
       await commit((project) => ({
-        ...withTake(project, take, vocalOffsetFrames, nudgeMs),
+        ...withTake(project, asset, vocalOffsetFrames, nudgeMs),
         pendingTake: null,
       }));
       set({ recoveredTake: null, position: 0 });
       await discard(replaced);
     }
 
+    /** A take that was cut off must not push out a finished one, so then the user decides. */
+    async function keepCutOffTake(take: NewTake): Promise<void> {
+      if (get().project.vocal) set({ recoveredTake: take });
+      else await keepTake(take);
+    }
+
     const forgetPendingTake = () => commit((project) => ({ ...project, pendingTake: null }));
 
-    async function recoverPendingTake({ assetId, vocalOffsetFrames }: PendingTake): Promise<void> {
-      const take = await engine.recoverTake(assetId);
-      if (!take) {
+    /** Looks for a take that never made it into the project. Returns whether there was one. */
+    async function recoverPendingTake({
+      assetId,
+      vocalOffsetFrames,
+    }: PendingTake): Promise<boolean> {
+      const asset = await engine.recoverTake(assetId);
+      if (!asset) {
         await forgetPendingTake();
-      } else if (get().project.vocal) {
-        set({ recoveredTake: take });
-      } else {
-        await keepTake(take, vocalOffsetFrames);
+        return false;
+      }
+      await keepCutOffTake({ asset, vocalOffsetFrames });
+      if (!get().recoveredTake) {
         inform("Your last recording was cut off. We saved everything up to that point.");
       }
+      return true;
     }
 
     async function openProject(id: string): Promise<void> {
@@ -265,15 +305,33 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       }
     }
 
-    async function recordTake(): Promise<void> {
-      const { signal } = taskControl;
-      await recorder.open();
+    /** Makes sure that there is room for a take, and mentions it if that room is tight. */
+    async function checkSpace(): Promise<void> {
+      const frames = await engine.freeTakeFrames();
+      if (frames < MIN_TAKE_FRAMES) throw new EngineError("storage-full");
+      if (frames < MAX_TAKE_FRAMES) {
+        inform(`This device is nearly full. There's room for about ${formatTime(frames)}.`);
+      }
+    }
+
+    async function countIn(signal: AbortSignal): Promise<void> {
       for (const countdown of COUNT_IN) {
         signal.throwIfAborted();
         set({ phase: "countdown", countdown });
         await deps.wait(COUNT_IN_STEP_MS);
       }
       signal.throwIfAborted();
+    }
+
+    async function recordTake(): Promise<void> {
+      const { signal } = taskControl;
+      // A new take would make the project forget this one.
+      const { pendingTake } = get().project;
+      if (pendingTake && (await recoverPendingTake(pendingTake))) return;
+
+      await checkSpace();
+      await recorder.open(signal);
+      await countIn(signal);
 
       const assetId = crypto.randomUUID();
       const { beat, beatGainDb, beatMuted } = get().project;
@@ -287,12 +345,15 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
           beat: beat && { asset: beat, gainDb: beatGainDb, muted: beatMuted },
         });
         set({ phase: "saving" });
-        await keepTake(take.asset, take.vocalOffsetFrames);
+        const isComplete = take.reason === "stopped" || take.reason === "limit";
+        await (isComplete ? keepTake(take) : keepCutOffTake(take));
         inform(describeTakeEnd(take.reason));
       } catch (reason) {
-        // Unless it is clear that nothing was kept, reopening the project will look for the take.
+        // Unless it is clear that nothing was kept, the next recording or visit looks for the take.
         const { code } = toEngineError(reason);
-        if (code === "empty-file" || code === "cancelled") await forgetPendingTake();
+        if (code === "empty-file" || code === "cancelled" || code === "mic-lost") {
+          await forgetPendingTake();
+        }
         throw reason;
       }
     }
@@ -347,14 +408,14 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       },
       chooseTake: (choice) =>
         run("saving", async () => {
-          const { recoveredTake, project } = get();
+          const { recoveredTake } = get();
           if (!recoveredTake) return;
           if (choice === "new") {
-            await keepTake(recoveredTake, project.pendingTake?.vocalOffsetFrames ?? 0);
+            await keepTake(recoveredTake);
           } else {
             await forgetPendingTake();
             set({ recoveredTake: null });
-            await discard(recoveredTake);
+            await discard(recoveredTake.asset);
           }
         }),
 

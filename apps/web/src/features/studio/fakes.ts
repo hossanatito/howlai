@@ -71,6 +71,8 @@ export function createFakes() {
       return Promise.resolve();
     }),
     sweepAssets: vi.fn<EngineClient["sweepAssets"]>(() => Promise.resolve()),
+    deleteExports: vi.fn<EngineClient["deleteExports"]>(() => Promise.resolve()),
+    freeTakeFrames: vi.fn<EngineClient["freeTakeFrames"]>(() => Promise.resolve(Infinity)),
     createPlayer: () => player,
     createRecorder: () => recorder,
   } satisfies EngineClient;

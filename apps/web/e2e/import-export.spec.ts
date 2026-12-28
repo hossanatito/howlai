@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { likeness, song, writeWav } from "./audio";
 import { expect, fixture, test, wavUpload } from "./studio";
 
@@ -83,9 +84,16 @@ test("the mix contains vocal and beat, and the vocal keeps its place", async ({ 
   expect(stem.channels[0].length).toBe(4_800 + original.length);
 });
 
+const wavWithoutRate = writeWav({ sampleRate: 0, bitDepth: 16, channels: [original] });
+const cutOffM4a = readFileSync(fixture("song.m4a")).subarray(0, 30_000);
+const damagedM4a = readFileSync(fixture("song.m4a")).fill("damage", 20_000, 25_000);
+
 for (const [what, file, text] of [
   ["a text file with the wrong name", fixture("lyrics.mp3"), /can't read audio/i],
   ["a video without sound", fixture("silent.mp4"), /can't read audio/i],
+  ["a WAV without a sample rate", wavUpload("odd.wav", wavWithoutRate), /can't read audio/i],
+  ["half an M4A", wavUpload("half.m4a", cutOffM4a), /can't read audio/i],
+  ["a damaged M4A", wavUpload("bad.m4a", damagedM4a), /can't read audio/i],
   ["an empty file", wavUpload("empty.wav", Buffer.alloc(0)), /can't read audio/i],
   [
     "a WAV with no audio in it",

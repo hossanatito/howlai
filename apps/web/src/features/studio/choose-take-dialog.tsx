@@ -30,7 +30,7 @@ export function ChooseTakeDialog() {
             Keep the old take ({formatTime(vocal?.frames ?? 0)})
           </AlertDialogAction>
           <AlertDialogAction onClick={() => void chooseTake("new")}>
-            Keep the new take ({formatTime(recoveredTake?.frames ?? 0)})
+            Keep the new take ({formatTime(recoveredTake?.asset.frames ?? 0)})
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

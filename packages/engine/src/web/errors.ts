@@ -10,6 +10,8 @@ export type EngineErrorCode =
   | "mic-missing"
   | "mic-busy"
   | "mic-unsupported"
+  /** The microphone went away before the take began. */
+  | "mic-lost"
   | "cancelled"
   | "internal";
 

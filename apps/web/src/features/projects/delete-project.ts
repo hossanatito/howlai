@@ -4,7 +4,7 @@ import type { LockProject } from "./project-lock";
 import type { ProjectRepository } from "./project-repository";
 
 interface Deps {
-  readonly engine: Pick<EngineClient, "deleteAssets">;
+  readonly engine: Pick<EngineClient, "deleteAssets" | "deleteExports">;
   readonly projects: ProjectRepository;
   readonly lockProject: LockProject;
 }
@@ -19,6 +19,7 @@ export async function deleteProject(
   try {
     await projects.remove(project.id);
     await engine.deleteAssets(assetIdsOf(project));
+    await engine.deleteExports();
   } finally {
     unlock();
   }

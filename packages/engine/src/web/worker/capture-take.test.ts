@@ -52,6 +52,35 @@ describe("captureTake", () => {
     expect(store.samples("take", 1)).toEqual([voice.slice(0, take.asset.frames)]);
   });
 
+  it.each(["write", "flush"])("keeps the take when a %s fails", async (operation) => {
+    const store = new MemoryAudioStore();
+    const create = store.create.bind(store);
+    store.create = async (id) => {
+      const file = await create(id);
+      let calls = 0;
+      const failInTheEnd = (current: string) => {
+        if (current === operation && ++calls > 2) {
+          throw new DOMException("Disk trouble", "InvalidStateError");
+        }
+      };
+      return {
+        ...file,
+        write: (buffer, options) => {
+          failInTheEnd("write");
+          return file.write(buffer, options);
+        },
+        flush: () => {
+          failInTheEnd("flush");
+        },
+      };
+    };
+    const { asset, reason } = await record(store, { frames: 200_000 });
+    expect(reason).toBe("storage-failed");
+    expect(asset.frames).toBeGreaterThan(30_000);
+    const [stored] = store.samples("take", 1);
+    expect(stored.slice(0, asset.frames)).toEqual(voice.slice(0, asset.frames));
+  });
+
   it("fails when not even the start fitted", async () => {
     const store = new MemoryAudioStore(100);
     await expect(record(store, { frames: 20_000 })).rejects.toMatchObject({ code: "storage-full" });

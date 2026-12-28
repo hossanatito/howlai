@@ -16,6 +16,7 @@ it("deletes the project before its audio, so that a project never points at noth
   });
   await deleteProject(deps, project);
   expect(engine.deleteAssets).toHaveBeenCalledWith(["vocal"]);
+  expect(engine.deleteExports).toHaveBeenCalledOnce();
   expect(release).toHaveBeenCalledOnce();
 });
 

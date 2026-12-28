@@ -81,6 +81,25 @@ describe("importing", () => {
     expect(state()).toMatchObject({ phase: "idle", progress: null, message: null });
   });
 
+  it("keeps the old vocal when cancelled at the last moment", async () => {
+    const project = await open({ vocal: oldVocal });
+    fakes.engine.importFile.mockImplementation(() => {
+      state().cancelTask();
+      return Promise.resolve(asset("too-late"));
+    });
+    await state().importVocal(file());
+    expect(state()).toMatchObject({ project, message: null });
+    expect(fakes.log).toEqual(["delete too-late"]);
+  });
+
+  it("does not leave audio behind that could not be saved to the project", async () => {
+    const project = await open({ vocal: oldVocal });
+    fakes.deps.projects.save.mockRejectedValueOnce(new DOMException("", "QuotaExceededError"));
+    await state().importVocal(file());
+    expect(state().project).toEqual(project);
+    expect(fakes.log).toEqual(["delete vocal-1"]);
+  });
+
   it("warns about a long song that this browser has to load whole", async () => {
     const decoding = deferred<ReturnType<typeof asset>>();
     fakes.engine.importFile.mockImplementation((_file, _kind, options) => {
@@ -238,6 +257,130 @@ describe("recording", () => {
     });
   });
 
+  it.each(["mic-lost", "storage-full", "storage-failed"] as const)(
+    "lets the singer choose when a retake ended by %s",
+    async (reason) => {
+      await open({ vocal: oldVocal, beat });
+      const done = startRecording();
+      await vi.waitUntil(() => state().phase === "recording");
+      const id = pendingId();
+      fakes.finishTake({ reason, vocalOffsetFrames: -2_000 });
+      await done;
+      expect(state().project).toMatchObject({ vocal: oldVocal, pendingTake: { assetId: id } });
+      expect(state().recoveredTake?.asset.id).toBe(id);
+      expect(fakes.log).not.toContain("delete old-vocal");
+      await state().chooseTake("new");
+      expect(state().project).toMatchObject({ vocal: { id }, vocalOffsetFrames: -2_000 });
+      expect(fakes.log.at(-1)).toBe("delete old-vocal");
+    },
+  );
+
+  it("replaces the old take when the new one reached the longest length", async () => {
+    await open({ vocal: oldVocal });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    fakes.finishTake({ reason: "limit" });
+    await done;
+    expect(state()).toMatchObject({ project: { vocal: { id } }, recoveredTake: null });
+  });
+
+  it("changes nothing when the microphone is lost during the count-in", async () => {
+    await open({ vocal: oldVocal });
+    fakes.recorder.start.mockRejectedValueOnce(new EngineError("mic-lost"));
+    await state().record();
+    expect(state()).toMatchObject({
+      phase: "idle",
+      project: { vocal: oldVocal, pendingTake: null },
+      message: { tone: "error", text: describeError("mic-lost") },
+    });
+  });
+
+  it("can be called off while the browser asks about the microphone", async () => {
+    fakes.recorder.open.mockImplementationOnce(
+      (signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new EngineError("cancelled"));
+          });
+        }),
+    );
+    const done = state().record();
+    await vi.waitUntil(() => fakes.recorder.open.mock.calls.length > 0);
+    state().stopRecording();
+    await done;
+    expect(state()).toMatchObject({ phase: "idle", message: null });
+  });
+
+  it("does not start without room for a take", async () => {
+    fakes.engine.freeTakeFrames.mockResolvedValue(10 * 48_000);
+    await state().record();
+    expect(fakes.recorder.open).not.toHaveBeenCalled();
+    expect(state().message).toEqual({ tone: "error", text: describeError("storage-full") });
+  });
+
+  it("says so beforehand when there is only room for a short take", async () => {
+    fakes.engine.freeTakeFrames.mockResolvedValue(200 * 48_000);
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    expect(state().message).toMatchObject({
+      tone: "info",
+      text: expect.stringMatching("3:20") as string,
+    });
+    fakes.finishTake();
+    await done;
+    expect(state().message).toBeNull();
+  });
+
+  describe("after a take that could not be saved", () => {
+    async function failToSave(changes: Partial<Project>) {
+      await open(changes);
+      const done = startRecording();
+      await vi.waitUntil(() => state().phase === "recording");
+      const id = pendingId();
+      fakes.deps.projects.save.mockRejectedValueOnce(new DOMException("", "QuotaExceededError"));
+      fakes.finishTake();
+      await done;
+      fakes.recorder.start.mockClear();
+      return id;
+    }
+
+    it("gets that take back instead of recording over it", async () => {
+      const id = await failToSave({});
+      await state().record();
+      expect(fakes.recorder.start).not.toHaveBeenCalled();
+      expect(state().project).toMatchObject({ vocal: { id }, pendingTake: null });
+      expect(state().message).toMatchObject({ tone: "info" });
+    });
+
+    it("asks which take to keep if there is an older one", async () => {
+      const id = await failToSave({ vocal: oldVocal });
+      await state().record();
+      expect(fakes.recorder.start).not.toHaveBeenCalled();
+      expect(state().recoveredTake?.asset.id).toBe(id);
+    });
+
+    it("does not record while that take cannot be read", async () => {
+      const id = await failToSave({});
+      fakes.engine.recoverTake.mockRejectedValueOnce(new EngineError("asset-busy"));
+      await state().record();
+      expect(fakes.recorder.start).not.toHaveBeenCalled();
+      expect(state().message?.text).toBe(describeError("asset-busy"));
+      expect(pendingId()).toBe(id);
+    });
+
+    it("records if nothing is left of it", async () => {
+      await failToSave({});
+      fakes.engine.recoverTake.mockResolvedValueOnce(null);
+      const done = startRecording();
+      await vi.waitUntil(() => state().phase === "recording");
+      const id = pendingId();
+      fakes.finishTake();
+      await done;
+      expect(state().project.vocal?.id).toBe(id);
+    });
+  });
+
   it("explains a blocked microphone and leaves the project alone", async () => {
     const project = await open({ vocal: oldVocal });
     fakes.recorder.open.mockRejectedValue(new EngineError("mic-blocked"));
@@ -304,7 +447,7 @@ describe("reopening", () => {
     ["old", "old-vocal", "delete cut-off"],
   ] as const)("asks which take to keep, and keeps the %s one", async (choice, kept, deleted) => {
     await open({ vocal: oldVocal, pendingTake });
-    expect(state().recoveredTake?.id).toBe("cut-off");
+    expect(state().recoveredTake?.asset.id).toBe("cut-off");
     await state().chooseTake(choice);
     expect(state().project).toMatchObject({ vocal: { id: kept }, pendingTake: null });
     expect(state().recoveredTake).toBeNull();
@@ -462,6 +605,36 @@ describe("mixing", () => {
     expect(fakes.saved.get(state().project.id)).toEqual(state().project);
   });
 
+  it("is all saved once a project that was named first gets its take", async () => {
+    state().rename("Hook");
+    expect(state().isSaved).toBe(false);
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    fakes.finishTake();
+    await done;
+    expect(fakes.saved.get(state().project.id)?.name).toBe("Hook");
+    expect(state().isSaved).toBe(true);
+  });
+
+  it("never lets an older version be written last", async () => {
+    await open({ vocal: oldVocal });
+    const slow = deferred<undefined>();
+    const save = fakes.deps.projects.save.getMockImplementation();
+    fakes.deps.projects.save.mockImplementationOnce(async (project) => {
+      await slow.promise;
+      await save?.(project);
+    });
+    state().rename("Final mix");
+    const saving = state().save();
+    await vi.waitUntil(() => fakes.deps.projects.save.mock.calls.length > 0);
+    const importing = state().importBeat(file("Slow.mp3"));
+    await vi.advanceTimersByTimeAsync(0);
+    slow.resolve(undefined);
+    await Promise.all([saving, importing]);
+    expect(fakes.saved.get(state().project.id)).toEqual(state().project);
+    expect(state().project.beat).not.toBeNull();
+  });
+
   it("does not lose the last change when the studio closes", async () => {
     await open({ vocal: oldVocal, beat });
     state().rename("  Final mix ");
@@ -518,6 +691,7 @@ describe("messages", () => {
     "mic-missing": true,
     "mic-busy": true,
     "mic-unsupported": true,
+    "mic-lost": true,
     cancelled: true,
     internal: true,
   };

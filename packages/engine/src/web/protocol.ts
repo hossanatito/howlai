@@ -27,13 +27,14 @@ export interface RenderSession {
 export type ExportMode = Extract<RenderMode, "mix" | "vocal">;
 
 export interface ExportedWav {
-  /** Lives on disk, so holding on to it costs no memory. The next export replaces it. */
+  /** Lives on disk, so holding on to it costs no memory. It is removed a few minutes later. */
   readonly file: File;
   /** Whether the mix was louder than a file can hold. */
   readonly clipped: boolean;
 }
 
-export type TakeEndReason = PcmEndReason | "storage-full";
+/** "storage-failed" is trouble with the disk other than lack of space. */
+export type TakeEndReason = PcmEndReason | "storage-full" | "storage-failed";
 
 export interface CapturedTake {
   readonly asset: AudioAsset;
@@ -78,4 +79,6 @@ export interface EngineApi {
   recoverTake(id: string): AudioAsset | null;
   deleteAssets(ids: readonly string[]): void;
   sweepAssets(keep: readonly string[]): void;
+  deleteExports(): void;
+  freeBytes(): number;
 }

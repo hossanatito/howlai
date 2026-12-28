@@ -18,8 +18,12 @@ export async function decodeWholeFile(file: File): Promise<AudioBuffer> {
 }
 
 /** Sends decoded audio through a port in pieces, letting the page breathe in between. */
-export async function sendPcm(buffer: AudioBuffer, port: MessagePort): Promise<void> {
-  for (let from = 0; from < buffer.length; from += FRAMES_PER_MESSAGE) {
+export async function sendPcm(
+  buffer: AudioBuffer,
+  port: MessagePort,
+  signal?: AbortSignal,
+): Promise<void> {
+  for (let from = 0; from < buffer.length && !signal?.aborted; from += FRAMES_PER_MESSAGE) {
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
       buffer.getChannelData(channel).slice(from, from + FRAMES_PER_MESSAGE),
     );

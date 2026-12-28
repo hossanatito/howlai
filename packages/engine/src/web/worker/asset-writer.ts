@@ -25,14 +25,15 @@ export async function writeAsset(
   fill: (writer: AssetWriter) => Promise<void>,
 ): Promise<AudioAsset> {
   const file = await store.create(id);
-  const channels = CHANNELS_BY_KIND[kind];
   try {
-    const writer = new AssetWriter(file, channels);
+    const writer = new AssetWriter(file, kind);
     await fill(writer);
-    const { frames, peaks } = writer.finish();
-    if (frames === 0) throw new EngineError("empty-file", "There is no audio in this file");
+    writer.end();
+    if (writer.storedFrames === 0) {
+      throw new EngineError("empty-file", "There is no audio in this file");
+    }
     file.close();
-    return { id, channels, frames, peaks };
+    return writer.toAsset(id);
   } catch (reason) {
     file.close();
     await store.remove(id);
@@ -49,29 +50,35 @@ export class AssetWriter {
   private readonly pending: AudioBlock;
   private readonly interleaved: Float32Array<ArrayBuffer>;
   private pendingFrames = 0;
-  private storedFrames = 0;
+  private stored = 0;
+  private readonly channels: 1 | 2;
   private resampler: Resampler | null = null;
   private sourceRate = 0;
-  private outOfSpace = false;
+  private hasFailed = false;
 
   constructor(
     private readonly file: AudioFile,
-    private readonly channels: 1 | 2,
+    kind: TrackKind,
   ) {
-    this.pending = createBlock(channels, FRAMES_PER_WRITE);
-    this.interleaved = new Float32Array(FRAMES_PER_WRITE * channels);
+    this.channels = CHANNELS_BY_KIND[kind];
+    this.pending = createBlock(this.channels, FRAMES_PER_WRITE);
+    this.interleaved = new Float32Array(FRAMES_PER_WRITE * this.channels);
   }
 
-  /** Whether the longest allowed length, or the end of the device's space, is reached. */
+  /** Whether the longest allowed length, or the end of what the device can store, is reached. */
   get isFull(): boolean {
-    return this.outOfSpace || this.framesWritten >= MAX_TAKE_FRAMES;
+    return this.hasFailed || this.framesWritten >= MAX_TAKE_FRAMES;
   }
 
   get framesWritten(): number {
-    return this.storedFrames + this.pendingFrames;
+    return this.stored + this.pendingFrames;
   }
 
-  /** Once this throws for lack of space, the writer is full and holds what did fit. */
+  /** How much is in the file. After a failed write, this is what can still be used. */
+  get storedFrames(): number {
+    return this.stored;
+  }
+
   write(input: AudioBlock, frames: number, sampleRate: number): void {
     if (this.isFull) return;
     if (!this.resampler || sampleRate !== this.sourceRate) {
@@ -92,15 +99,15 @@ export class AssetWriter {
     this.file.flush();
   }
 
-  /** Writes the end of the audio. `finish` does so too, but there running out of space is fatal. */
+  /** Writes whatever is still on its way. */
   end(): void {
     if (!this.isFull) this.endResampling();
     this.flush();
   }
 
-  finish(): { frames: number; peaks: Float32Array } {
-    this.end();
-    return { frames: this.storedFrames, peaks: this.peaks.finish() };
+  /** Describes the file as it is now. */
+  toAsset(id: string): AudioAsset {
+    return { id, channels: this.channels, frames: this.stored, peaks: this.peaks.finish() };
   }
 
   private endResampling(): void {
@@ -131,13 +138,13 @@ export class AssetWriter {
     });
     try {
       const samples = this.interleaved.subarray(0, frames * this.channels);
-      writeFully(this.file, samples, this.storedFrames * this.channels * BYTES_PER_SAMPLE);
+      writeFully(this.file, samples, this.stored * this.channels * BYTES_PER_SAMPLE);
     } catch (reason) {
-      this.outOfSpace = true;
+      this.hasFailed = true;
       throw toEngineError(reason);
     }
     this.peaks.add(this.pending, frames);
-    this.storedFrames += frames;
+    this.stored += frames;
   }
 }
 

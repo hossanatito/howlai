@@ -37,6 +37,15 @@ async function setUp({
   return { deps: { pool: new AssetPool(store), exports }, session, exports, context };
 }
 
+function markAsRecent(store: MemoryAudioStore, recentId: string) {
+  store.list = () => {
+    const modifiedAt = (id: string) => (id === recentId ? Date.now() - 1_000 : 0);
+    return Promise.resolve(
+      [...store.files.keys()].map((id) => ({ id, modifiedAt: modifiedAt(id) })),
+    );
+  };
+}
+
 describe("exportWav", () => {
   it("writes a mono WAV that matches the vocal sample for sample", async () => {
     const { deps, session, exports, context } = await setUp();
@@ -65,9 +74,20 @@ describe("exportWav", () => {
     expect(fractions.at(-1)).toBe(1);
   });
 
-  it("replaces the previous export", async () => {
+  it("removes old exports, but not one the browser may still be downloading", async () => {
     const { deps, session, exports, context } = await setUp();
-    await exportWav(deps, { session, mode: "mix" }, context);
+    const old = await exportWav(deps, { session, mode: "mix" }, context);
+    const recent = await exportWav(deps, { session, mode: "mix" }, context);
+    exports.files.set(old.id, new Uint8Array(1));
+    markAsRecent(exports, recent.id);
+    const { id } = await exportWav(deps, { session, mode: "mix" }, context);
+    expect([...exports.files.keys()]).toEqual([recent.id, id]);
+  });
+
+  it("removes even a recent export when space is short", async () => {
+    const { deps, session, exports, context } = await setUp({ exportCapacity: 200_000 });
+    const recent = await exportWav(deps, { session, mode: "mix" }, context);
+    markAsRecent(exports, recent.id);
     const { id } = await exportWav(deps, { session, mode: "mix" }, context);
     expect([...exports.files.keys()]).toEqual([id]);
   });

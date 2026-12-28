@@ -6,7 +6,11 @@ const RATE = 48_000;
 /** Longer than any test, because the browser breaks the tone each time it starts the file again. */
 const SECONDS = 60;
 
-export const MICROPHONE_HZ = 440;
+/**
+ * On a busy machine, the fake microphone pauses for 10 ms and then carries on. That is 5 full waves
+ * of this tone, so only audio that the app itself loses puts the tone out of step.
+ */
+export const MICROPHONE_HZ = 500;
 export const MICROPHONE_FILE = path.join(import.meta.dirname, ".generated/microphone.wav");
 
 /** Makes what the fake microphone hears: one unbroken tone, so that a lost sample shows. */

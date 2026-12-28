@@ -1,7 +1,7 @@
 import { vocalOffsetFrames } from "../core/alignment";
 import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "../core/constants";
 import type { CaptureCommand, CaptureEvent } from "./capture-protocol";
-import { EngineError } from "./errors";
+import { EngineError, toEngineError } from "./errors";
 import { inputLatencySeconds, outputLatencySeconds } from "./latency";
 import { openMicrophone } from "./microphone";
 import type { PcmEndReason, PcmMessage } from "./pcm-stream";
@@ -36,8 +36,11 @@ export interface Take {
 
 export interface Recorder {
   /** Asks for the microphone and starts reporting its level. */
-  open(): Promise<void>;
-  /** Records until `stop`, the length limit, or trouble. Resolves once the take is stored. */
+  open(signal: AbortSignal): Promise<void>;
+  /**
+   * Records until `stop`, the length limit, or trouble. Resolves once the take is stored. Fails
+   * with "mic-lost" if the microphone has gone since it was opened.
+   */
   start(options: RecordOptions): Promise<Take>;
   stop(): void;
   /** Where a take sung to a beat will start, by the delays this device reports. */
@@ -88,44 +91,62 @@ export class EngineRecorder implements Recorder {
     return Math.max(0, this.session.context.currentTime - this.recording.startsAt);
   }
 
-  async open(): Promise<void> {
+  async open(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     if (this.session) return;
+    // The browser's question cannot be withdrawn, so cancelling must not wait for the answer.
+    await Promise.race([this.openSession(signal), rejectOnAbort(signal)]);
+  }
+
+  private async openSession(signal: AbortSignal): Promise<void> {
     const stream = await openMicrophone(navigator.mediaDevices);
     const [track] = stream.getAudioTracks();
-    // Created only now, because opening the microphone can change the rate the device runs at.
-    const context = new AudioContext({ latencyHint: "interactive" });
+    let context: AudioContext | null = null;
     try {
-      await context.audioWorklet.addModule(
-        new URL("./worklets/capture.worklet.js", import.meta.url),
-      );
-      const playback = await PlaybackNode.create(context, this.rpc);
-      const capture = new AudioWorkletNode(context, "howlsai-capture");
-      capture.port.onmessage = ({ data }: MessageEvent<CaptureEvent>) => {
-        this.receive(data);
-      };
-      context.createMediaStreamSource(stream).connect(capture);
-      // Its output is silent, but some browsers only run nodes that lead somewhere.
-      capture.connect(context.destination);
-      await context.resume();
-
-      track.addEventListener("ended", () => {
-        this.stopEarly();
-      });
-      context.addEventListener("statechange", () => {
-        if (context.state !== "running") this.stopEarly();
-      });
-      this.session = { context, track, capture, playback };
+      signal.throwIfAborted();
+      // Created only now, because opening the microphone can change the rate the device runs at.
+      context = new AudioContext({ latencyHint: "interactive" });
+      const session = await this.connect(context, stream, track);
+      signal.throwIfAborted();
+      this.session = session;
     } catch (reason) {
       track.stop();
-      await context.close();
+      await context?.close();
       throw reason;
     }
+  }
+
+  /** Wires the microphone up to the audio thread. */
+  private async connect(
+    context: AudioContext,
+    stream: MediaStream,
+    track: MediaStreamTrack,
+  ): Promise<Session> {
+    await context.audioWorklet.addModule(new URL("./worklets/capture.worklet.js", import.meta.url));
+    const playback = await PlaybackNode.create(context, this.rpc);
+    const capture = new AudioWorkletNode(context, "howlsai-capture");
+    capture.port.onmessage = ({ data }: MessageEvent<CaptureEvent>) => {
+      this.receive(data);
+    };
+    context.createMediaStreamSource(stream).connect(capture);
+    // Its output is silent, but some browsers only run nodes that lead somewhere.
+    capture.connect(context.destination);
+    await context.resume();
+
+    track.addEventListener("ended", () => {
+      this.stopEarly();
+    });
+    context.addEventListener("statechange", () => {
+      if (context.state !== "running") this.stopEarly();
+    });
+    return { context, track, capture, playback };
   }
 
   async start({ assetId, beat }: RecordOptions): Promise<Take> {
     const { session } = this;
     if (!session || this.recording) throw new EngineError("internal", "Not ready to record");
     this.isStopRequested = false;
+    requireMicrophone(session);
     if (beat) {
       const mix = { vocalOffsetFrames: 0, beatGainDb: beat.gainDb, beatMuted: beat.muted };
       await session.playback.prepare({
@@ -134,6 +155,7 @@ export class EngineRecorder implements Recorder {
         fromFrame: 0,
         leadSeconds: BEAT_LEAD_SECONDS,
       });
+      requireMicrophone(session);
     }
     const wakeLock = await keepScreenOn();
     try {
@@ -224,6 +246,21 @@ export class EngineRecorder implements Recorder {
     setTimeout(() => {
       if (this.recording === recording) this.end("mic-lost");
     }, FINAL_AUDIO_MS);
+  }
+}
+
+function rejectOnAbort(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    signal.addEventListener("abort", () => {
+      reject(toEngineError(signal.reason));
+    });
+  });
+}
+
+/** A headset can come loose, or a call come in, while the singer is being counted in. */
+function requireMicrophone({ track, context }: Session): void {
+  if (track.readyState === "ended" || context.state !== "running") {
+    throw new EngineError("mic-lost");
   }
 }
 

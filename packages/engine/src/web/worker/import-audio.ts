@@ -1,4 +1,11 @@
-import { ALL_FORMATS, AudioSampleSink, BlobSource, Input, type AudioSample } from "mediabunny";
+import {
+  ALL_FORMATS,
+  AudioSampleSink,
+  BlobSource,
+  Input,
+  type AudioSample,
+  type InputAudioTrack,
+} from "mediabunny";
 import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "../../core/constants";
 import { EngineError } from "../errors";
 import { readPcm } from "../pcm-stream";
@@ -10,6 +17,9 @@ import { requireSpace, type AudioStore } from "./audio-store";
 const MAX_SECONDS = MAX_TAKE_FRAMES / SAMPLE_RATE;
 /** Encoders pad files, so one made from exactly ten minutes of audio runs slightly over. */
 const LENGTH_TOLERANCE_SECONDS = 1;
+/** Rates outside this range only occur in damaged files. */
+const MIN_SAMPLE_RATE = 4_000;
+const MAX_SAMPLE_RATE = 768_000;
 
 type ImportFileParams = Parameters<EngineApi["importFile"]>[0];
 type ImportPcmParams = Parameters<EngineApi["importPcm"]>[0];
@@ -20,19 +30,19 @@ export async function importFile(
   { id, kind, file }: ImportFileParams,
   { signal, onProgress }: CallContext,
 ): Promise<ImportResult> {
-  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: new BlobSource(file),
+  });
   try {
-    const track = (await input.canRead()) ? await input.getPrimaryAudioTrack() : null;
-    if (!track) throw new EngineError("unsupported-file", "No readable audio in this file");
-
-    const seconds = (await track.getDurationFromMetadata()) ?? (await track.computeDuration());
+    const { track, seconds, canDecode } = await inspect(input).catch(blameFile);
     if (seconds > MAX_SECONDS + LENGTH_TOLERANCE_SECONDS) throw new EngineError("too-long");
     await requireSpace(store, seconds * SAMPLE_RATE * (kind === "beat" ? 2 : 1) * BYTES_PER_SAMPLE);
-    if (!(await track.canDecode())) return { status: "needs-fallback", seconds };
+    if (!canDecode) return { status: "needs-fallback", seconds };
 
     const asset = await writeAsset(store, id, kind, async (writer) => {
       const reader = new SampleReader();
-      for await (const sample of new AudioSampleSink(track).samples()) {
+      for await (const sample of decode(track)) {
         const channels = reader.read(sample);
         const { sampleRate, timestamp, duration } = sample;
         sample.close();
@@ -52,12 +62,49 @@ export async function importFile(
 export function importPcm(
   store: AudioStore,
   { id, kind, sampleRate, port }: ImportPcmParams,
+  { signal }: CallContext,
 ): Promise<AudioAsset> {
   return writeAsset(store, id, kind, async (writer) => {
     for await (const channels of readPcm(port)) {
+      signal.throwIfAborted();
       writer.write(channels, channels[0].length, sampleRate);
     }
+    signal.throwIfAborted();
   });
+}
+
+interface Inspection {
+  readonly track: InputAudioTrack;
+  readonly seconds: number;
+  readonly canDecode: boolean;
+}
+
+async function inspect(input: Input): Promise<Inspection> {
+  const track = (await input.canRead()) ? await input.getPrimaryAudioTrack() : null;
+  if (!track) throw new Error("No readable audio in this file");
+  const sampleRate = await track.getSampleRate();
+  if (!(sampleRate >= MIN_SAMPLE_RATE && sampleRate <= MAX_SAMPLE_RATE)) {
+    throw new Error(`Unlikely sample rate: ${sampleRate}`);
+  }
+  if ((await track.getNumberOfChannels()) < 1) throw new Error("This file has no channels");
+  return {
+    track,
+    seconds: (await track.getDurationFromMetadata()) ?? (await track.computeDuration()),
+    canDecode: await track.canDecode(),
+  };
+}
+
+async function* decode(track: InputAudioTrack): AsyncGenerator<AudioSample, void, undefined> {
+  try {
+    yield* new AudioSampleSink(track).samples();
+  } catch (reason) {
+    blameFile(reason);
+  }
+}
+
+/** Parsers and decoders fail in many ways, and all of them mean that the file is no good. */
+function blameFile(reason: unknown): never {
+  throw new EngineError("unsupported-file", String(reason));
 }
 
 /** Copies decoded samples out, into the same memory each time: a song has thousands of them. */

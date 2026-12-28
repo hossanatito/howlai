@@ -7,9 +7,12 @@ import type { CallContext } from "../rpc";
 import type { AssetPool } from "./asset-pool";
 import { requireSpace, writeFully, type AudioStore } from "./audio-store";
 import { openSession } from "./open-session";
+import { sweep } from "./sweep";
 import { yieldToEvents } from "./yield-to-events";
 
 const FRAMES_PER_STEP = 16_384;
+/** Ample time for the browser to copy an export to the person's downloads. */
+export const DOWNLOAD_MS = 2 * 60 * 1_000;
 
 interface ExportDeps {
   readonly pool: AssetPool;
@@ -22,12 +25,14 @@ export async function exportWav(
   { session, mode }: Parameters<EngineApi["exportWav"]>[0],
   { signal, onProgress }: CallContext,
 ): Promise<{ id: string; clipped: boolean }> {
-  await removeAll(exports);
+  await sweep(exports, { olderThanMs: DOWNLOAD_MS });
   const { renderer, close } = await openSession(pool, session, mode);
   try {
     const { channels, totalFrames } = renderer;
     const dataBytes = totalFrames * channels * PCM24_BYTES;
-    await requireSpace(exports, WAV_HEADER_BYTES + dataBytes + 1);
+    const fileBytes = WAV_HEADER_BYTES + dataBytes + 1;
+    if ((await exports.freeBytes()) < fileBytes) await sweep(exports, { olderThanMs: 0 });
+    await requireSpace(exports, fileBytes);
 
     const id = crypto.randomUUID();
     const file = await exports.create(id);
@@ -62,9 +67,4 @@ export async function exportWav(
   } finally {
     close();
   }
-}
-
-async function removeAll(store: AudioStore): Promise<void> {
-  // An export that another tab is still writing stays; it is not ours to remove.
-  await Promise.allSettled((await store.list()).map(({ id }) => store.remove(id)));
 }

@@ -88,6 +88,7 @@ for (const [choice, kept] of [
 
 test("a project can only be open in one tab", async ({ studio, page }) => {
   await studio.upload("Upload vocal", vocal);
+  await studio.export();
   const second = await reopen(page, page.url());
   await expect(second.page.getByRole("heading", { name: /open in another tab/i })).toBeVisible();
 
@@ -101,9 +102,11 @@ test("a project can only be open in one tab", async ({ studio, page }) => {
   await second.button("Delete project").click();
   await expect(second.page.getByText(/nothing here yet/i)).toBeVisible();
   const files = await second.page.evaluate(async () => {
-    const audio = await (await navigator.storage.getDirectory()).getDirectoryHandle("audio");
+    const storage = await navigator.storage.getDirectory();
     const names: string[] = [];
-    for await (const name of audio.keys()) names.push(name);
+    for (const folder of ["audio", "exports"]) {
+      for await (const name of (await storage.getDirectoryHandle(folder)).keys()) names.push(name);
+    }
     return names;
   });
   expect(files).toEqual([]);
