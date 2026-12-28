@@ -1,12 +1,20 @@
 import { DelayLine } from "../core/delay-line";
 import type { ModuleDefinition } from "../core/module";
 import type { ParamValues } from "../core/params";
+import type { PresetModule } from "../core/preset";
 import { SmoothedValue } from "../core/smoothing";
 
 const ECHO_FRAMES = 4_800;
 const SILENCE = 1e-4;
 
 const numberOf = (values: ParamValues, name: string) => Number(values[name]);
+
+/** An entry in a chain, as a preset would list it. */
+export const use = (type: string, params: ParamValues = {}, bypass = false): PresetModule => ({
+  type,
+  bypass,
+  params,
+});
 
 /** Changes the level. The simplest possible effect. */
 export const testGain: ModuleDefinition = {

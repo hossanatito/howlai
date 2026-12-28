@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { impulse, noise, sine } from "../testing/signals";
-import { testDelay, testEcho, testGain } from "../testing/test-modules";
+import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
 import type { AudioBlock } from "./audio";
 import { createChain, type Chain } from "./chain";
 import { createRegistry, type ModuleDefinition } from "./module";
@@ -41,12 +41,6 @@ const spread: ModuleDefinition = {
 
 const registry = createRegistry([testGain, testDelay, testEcho, clip, spread]);
 const MAX_FRAMES = 512;
-
-const use = (type: string, params: PresetModule["params"] = {}, bypass = false): PresetModule => ({
-  type,
-  bypass,
-  params,
-});
 
 const build = (...modules: PresetModule[]) =>
   createChain(modules, registry, { sampleRate: 48_000, maxFrames: MAX_FRAMES, inputChannels: 1 });

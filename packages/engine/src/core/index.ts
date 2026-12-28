@@ -6,6 +6,7 @@ export * from "./module";
 export * from "./params";
 export * from "./peaks";
 export * from "./preset";
+export * from "./renderer";
 export * from "./resampler";
 export * from "./smoothing";
 export * from "./wav";

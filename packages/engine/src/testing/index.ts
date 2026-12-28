@@ -1,3 +1,5 @@
+export * from "./golden";
 export * from "./module-contract";
 export * from "./signals";
+export * from "./sources";
 export * from "./test-modules";
