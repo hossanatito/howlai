@@ -81,6 +81,62 @@ export function song(seconds: number, sampleRate: number): Float32Array {
   });
 }
 
+/** The frequency of a MIDI note. Fractions are out of tune. */
+export function toHz(note: number): number {
+  return 440 * 2 ** ((note - 69) / 12);
+}
+
+/** Notes of equal length, sung one after another on one breath each. */
+export function sungNotes(
+  notes: readonly number[],
+  secondsPerNote: number,
+  sampleRate: number,
+): Float32Array {
+  const noteFrames = Math.round(secondsPerNote * sampleRate);
+  const fadeFrames = 0.02 * sampleRate;
+  return Float32Array.from({ length: notes.length * noteFrames }, (_, at) => {
+    const frame = at % noteFrames;
+    const turn = (2 * Math.PI * toHz(notes[Math.floor(at / noteFrames)]) * frame) / sampleRate;
+    let sample = 0;
+    for (let overtone = 1; overtone <= 12; overtone++) {
+      sample += Math.sin(overtone * turn + overtone) / overtone ** 1.5;
+    }
+    return 0.25 * sample * Math.min(1, frame / fadeFrames, (noteFrames - frame) / fadeFrames);
+  });
+}
+
+/** The pitch around one moment, as a MIDI note with a fraction. */
+export function noteAt(sound: Float32Array, seconds: number, sampleRate: number): number {
+  const length = Math.round(0.08 * sampleRate);
+  const start = Math.round(seconds * sampleRate) - length;
+  const match = (lag: number) => {
+    let ab = 0;
+    let aa = 0;
+    let bb = 0;
+    for (let i = start; i < start + length; i++) {
+      ab += sound[i] * sound[i + lag];
+      aa += sound[i] ** 2;
+      bb += sound[i + lag] ** 2;
+    }
+    return ab / Math.sqrt(aa * bb);
+  };
+  const bestLag = (from: number, to: number) => {
+    let best = Math.round(from);
+    for (let lag = best; lag <= to; lag++) if (match(lag) > match(best)) best = lag;
+    const [before, peak, after] = [match(best - 1), match(best), match(best + 1)];
+    return best + (before - after) / (2 * (before - 2 * peak + after));
+  };
+  // A sound also repeats after two of its periods, so this takes the first good match.
+  let lag = Math.floor(sampleRate / 1_000);
+  while (lag < sampleRate / 80 && match(lag) < 0.9) lag++;
+  let period = bestLag(lag, lag * 1.2);
+  // Over several periods, the same error in frames counts for less.
+  for (const periods of [2, 4, 8]) {
+    period = bestLag(periods * period - 4, periods * period + 4) / periods;
+  }
+  return 69 + 12 * Math.log2(sampleRate / period / 440);
+}
+
 /** How alike two sounds are, from 0 to 1, if `b` may start up to `slack` frames early or late. */
 export function likeness(a: Float32Array, b: Float32Array, slack = 0): number {
   let best = 0;

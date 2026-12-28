@@ -62,6 +62,16 @@ export class Studio {
     };
   }
 
+  /** The names of the files the app keeps in one of its folders. */
+  files(folder: "audio" | "exports" | "voices"): Promise<string[]> {
+    return this.page.evaluate(async (name) => {
+      const storage = await navigator.storage.getDirectory();
+      const names: string[] = [];
+      for await (const file of (await storage.getDirectoryHandle(name)).keys()) names.push(file);
+      return names;
+    }, folder);
+  }
+
   /** What is stored about the project in the address. */
   stored(): Promise<Project> {
     return this.page.evaluate(async () => {

@@ -101,15 +101,8 @@ test("a project can only be open in one tab", async ({ studio, page }) => {
   await second.button("Delete Hook").click();
   await second.button("Delete project").click();
   await expect(second.page.getByText(/nothing here yet/i)).toBeVisible();
-  const files = await second.page.evaluate(async () => {
-    const storage = await navigator.storage.getDirectory();
-    const names: string[] = [];
-    for (const folder of ["audio", "exports"]) {
-      for await (const name of (await storage.getDirectoryHandle(folder)).keys()) names.push(name);
-    }
-    return names;
-  });
-  expect(files).toEqual([]);
+  expect(await second.files("audio")).toEqual([]);
+  expect(await second.files("exports")).toEqual([]);
 });
 
 test("a deleted project says so", async ({ page }) => {
