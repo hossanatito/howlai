@@ -5,7 +5,7 @@ import { readPcm } from "../pcm-stream";
 import type { AudioAsset, EngineApi, ImportResult } from "../protocol";
 import type { CallContext } from "../rpc";
 import { BYTES_PER_SAMPLE, writeAsset } from "./asset-writer";
-import type { AudioStore } from "./audio-store";
+import { requireSpace, type AudioStore } from "./audio-store";
 
 const MAX_SECONDS = MAX_TAKE_FRAMES / SAMPLE_RATE;
 /** Encoders pad files, so one made from exactly ten minutes of audio runs slightly over. */
@@ -27,7 +27,7 @@ export async function importFile(
 
     const seconds = (await track.getDurationFromMetadata()) ?? (await track.computeDuration());
     if (seconds > MAX_SECONDS + LENGTH_TOLERANCE_SECONDS) throw new EngineError("too-long");
-    await requireSpace(seconds * SAMPLE_RATE * (kind === "beat" ? 2 : 1) * BYTES_PER_SAMPLE);
+    await requireSpace(store, seconds * SAMPLE_RATE * (kind === "beat" ? 2 : 1) * BYTES_PER_SAMPLE);
     if (!(await track.canDecode())) return { status: "needs-fallback" };
 
     const asset = await writeAsset(store, id, kind, async (writer) => {
@@ -69,9 +69,4 @@ function takeChannels(sample: AudioSample): Float32Array<ArrayBuffer>[] {
     if (frames > 0) sample.copyTo(channel, { planeIndex, format: "f32-planar", frameOffset });
     return channel;
   });
-}
-
-export async function requireSpace(bytes: number): Promise<void> {
-  const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-  if (quota - usage < bytes) throw new EngineError("storage-full");
 }

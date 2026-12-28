@@ -16,7 +16,11 @@ export interface WavFormat {
  * The header of a 24-bit PCM WAV file. An odd number of audio bytes must be followed by one padding
  * byte, which the header already counts.
  */
-export function createWavHeader({ sampleRate, channels, frames }: WavFormat): Uint8Array {
+export function createWavHeader({
+  sampleRate,
+  channels,
+  frames,
+}: WavFormat): Uint8Array<ArrayBuffer> {
   const bytesPerFrame = channels * PCM24_BYTES;
   const dataBytes = frames * bytesPerFrame;
   const header = new Uint8Array(WAV_HEADER_BYTES);

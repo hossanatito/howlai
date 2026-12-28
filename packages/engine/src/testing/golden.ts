@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import type { AudioBlock } from "../core/audio";
 import { SAMPLE_RATE } from "../core/constants";
 import { createWavHeader, encodePcm24, PCM24_BYTES, WAV_HEADER_BYTES } from "../core/wav";
+import { decodePcm24 } from "./pcm24";
 
 const TOLERANCE = 1e-6;
 
@@ -32,12 +33,6 @@ function encodeWav(audio: AudioBlock): Uint8Array {
   return Buffer.concat([header, data, new Uint8Array(data.length % 2)]);
 }
 
-function decodeWav(file: Buffer, channels: number): Float32Array[] {
-  const frames = file.readUInt32LE(WAV_HEADER_BYTES - 4) / (channels * PCM24_BYTES);
-  return Array.from({ length: channels }, (_, c) =>
-    Float32Array.from(
-      { length: frames },
-      (_, i) => file.readIntLE(WAV_HEADER_BYTES + (i * channels + c) * PCM24_BYTES, 3) / 2 ** 23,
-    ),
-  );
+function decodeWav(file: Uint8Array, channels: number): Float32Array[] {
+  return decodePcm24(file.subarray(WAV_HEADER_BYTES), channels);
 }

@@ -1,6 +1,13 @@
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
-import type { AudioAsset, EngineApi, TrackKind } from "./protocol";
+import type {
+  AudioAsset,
+  EngineApi,
+  ExportedWav,
+  ExportMode,
+  RenderSession,
+  TrackKind,
+} from "./protocol";
 import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
 
 export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
@@ -9,6 +16,8 @@ export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
 export interface EngineClient {
   /** Decodes an audio file and stores it on the device. */
   importFile(file: File, kind: TrackKind, options?: TaskOptions): Promise<AudioAsset>;
+  /** Renders the project to a 24-bit, 48 kHz WAV file. */
+  exportWav(session: RenderSession, mode: ExportMode, options?: TaskOptions): Promise<ExportedWav>;
   /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
   recoverTake(assetId: string): Promise<AudioAsset | null>;
   deleteAssets(ids: readonly string[]): Promise<void>;
@@ -20,6 +29,7 @@ export function createEngineClient(): EngineClient {
   const rpc = startWorker();
   return {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
+    exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),
     sweepAssets: (keep) => rpc.call("sweepAssets", keep),

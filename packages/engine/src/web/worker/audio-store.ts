@@ -1,3 +1,5 @@
+import { EngineError } from "../errors";
+
 /** The part of a `FileSystemSyncAccessHandle` the engine uses. */
 export interface AudioFile {
   read(buffer: ArrayBufferView<ArrayBuffer>, options: { at: number }): number;
@@ -15,4 +17,14 @@ export interface AudioStore {
   /** Does nothing if the file is already gone. */
   remove(id: string): Promise<void>;
   list(): Promise<{ id: string; modifiedAt: number }[]>;
+  /** The browser's estimate of how much more fits. */
+  freeBytes(): Promise<number>;
+}
+
+export async function requireSpace(store: AudioStore, bytes: number): Promise<void> {
+  if ((await store.freeBytes()) < bytes) throw new EngineError("storage-full");
+}
+
+export function writeFully(file: AudioFile, bytes: ArrayBufferView<ArrayBuffer>, at: number): void {
+  if (file.write(bytes, { at }) < bytes.byteLength) throw new EngineError("storage-full");
 }

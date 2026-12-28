@@ -1,3 +1,6 @@
+import type { PresetModule } from "../core/preset";
+import type { MixSettings, RenderMode } from "../core/renderer";
+
 export type TrackKind = "vocal" | "beat";
 
 /** A stored piece of audio: 48 kHz, 32-bit float. */
@@ -7,6 +10,26 @@ export interface AudioAsset {
   readonly frames: number;
   /** The loudest sample of every 1,024 frames, for drawing the waveform. */
   readonly peaks: Float32Array;
+}
+
+/** Points at a stored asset. */
+export type AssetRef = Pick<AudioAsset, "id" | "channels" | "frames">;
+
+/** Everything that decides how a project sounds. */
+export interface RenderSession {
+  readonly vocal: AssetRef | null;
+  readonly beat: AssetRef | null;
+  readonly mix: MixSettings;
+  readonly modules: readonly PresetModule[];
+}
+
+export type ExportMode = Extract<RenderMode, "mix" | "vocal">;
+
+export interface ExportedWav {
+  /** Lives on disk, so holding on to it costs no memory. The next export replaces it. */
+  readonly file: File;
+  /** Whether the mix was louder than a file can hold. */
+  readonly clipped: boolean;
 }
 
 export type ImportResult =
@@ -23,6 +46,7 @@ export interface EngineApi {
     sampleRate: number;
     port: MessagePort;
   }): AudioAsset;
+  exportWav(params: { session: RenderSession; mode: ExportMode }): ExportedWav;
   recoverTake(id: string): AudioAsset | null;
   deleteAssets(ids: readonly string[]): void;
   sweepAssets(keep: readonly string[]): void;

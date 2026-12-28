@@ -60,7 +60,7 @@ describe("writeAsset", () => {
     const store = new MemoryAudioStore();
     const minute = new Float32Array(48_000 * 60);
     let minutes = 0;
-    const asset = await writeAsset({ ...discard(store) }, "a", "vocal", (writer) => {
+    const asset = await writeAsset(discard(store), "a", "vocal", (writer) => {
       while (!writer.isFull) {
         writer.write([minute], minute.length, 48_000);
         minutes++;
@@ -113,5 +113,6 @@ function discard(store: MemoryAudioStore) {
     open: (id: string) => store.open(id),
     remove: (id: string) => store.remove(id),
     list: () => store.list(),
+    freeBytes: () => store.freeBytes(),
   };
 }

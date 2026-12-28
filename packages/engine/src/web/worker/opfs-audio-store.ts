@@ -33,6 +33,11 @@ export class OpfsAudioStore implements AudioStore {
     return files;
   }
 
+  async freeBytes(): Promise<number> {
+    const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
+    return quota - usage;
+  }
+
   /** A stored file for the page to download. It stays on disk; nothing is read into memory. */
   async toFile(id: string): Promise<File> {
     return (await (await this.folder()).getFileHandle(id)).getFile();

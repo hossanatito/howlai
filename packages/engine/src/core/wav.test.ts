@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { decodePcm24 } from "../testing/pcm24";
 import { createWavHeader, encodePcm24, WAV_HEADER_BYTES } from "./wav";
 
-/** Reads 24-bit samples back the way any WAV reader does. */
-function decode(bytes: Uint8Array): number[] {
-  const samples: number[] = [];
-  for (let i = 0; i < bytes.length; i += 3) {
-    const value = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16);
-    samples.push(((value << 8) >> 8) / 2 ** 23);
-  }
-  return samples;
-}
+const decode = (bytes: Uint8Array) => [...decodePcm24(bytes, 1)[0]];
 
 describe("encodePcm24", () => {
   it("keeps every 24-bit value exactly", () => {

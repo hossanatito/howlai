@@ -43,6 +43,11 @@ export class MemoryAudioStore implements AudioStore {
     return Promise.resolve([...this.files.keys()].map((id) => ({ id, modifiedAt: 0 })));
   }
 
+  freeBytes(): Promise<number> {
+    const used = [...this.files.values()].reduce((total, file) => total + file.length, 0);
+    return Promise.resolve(this.capacityBytes - used);
+  }
+
   /** The stored samples, one array per channel. */
   samples(id: string, channels: number): Float32Array[] {
     const interleaved = new Float32Array((this.files.get(id) ?? new Uint8Array()).slice().buffer);

@@ -4,7 +4,7 @@ import { PeakBuilder } from "../../core/peaks";
 import { createResampler, type Resampler } from "../../core/resampler";
 import { EngineError, toEngineError } from "../errors";
 import type { AudioAsset, TrackKind } from "../protocol";
-import type { AudioFile, AudioStore } from "./audio-store";
+import { writeFully, type AudioFile, type AudioStore } from "./audio-store";
 
 /** Vocals are kept in mono and beats in stereo. */
 const CHANNELS_BY_KIND = { vocal: 1, beat: 2 } as const satisfies Record<TrackKind, number>;
@@ -103,9 +103,7 @@ export class AssetWriter {
   private store(samples: Float32Array<ArrayBuffer>): void {
     const at = this.frames * this.channels * BYTES_PER_SAMPLE;
     try {
-      if (this.file.write(samples, { at }) < samples.byteLength) {
-        throw new EngineError("storage-full", "The device ran out of space");
-      }
+      writeFully(this.file, samples, at);
     } catch (reason) {
       this.outOfSpace = true;
       throw toEngineError(reason);
