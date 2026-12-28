@@ -66,15 +66,15 @@ export function describeModuleContract(
       });
 
       it("forgets earlier audio on reset", async () => {
-      // Runs on for long enough that anything left over from before would come out.
-      const input = noise(9_600 + latency);
-      const processor = await start();
-      run(processor, noise(4_800, 1, 2));
-      processor.reset(0);
-      expect(run(processor, input)).toEqual(run(await start(), input));
-    });
+        // Runs on for long enough that anything left over from before would come out.
+        const input = noise(9_600 + latency);
+        const processor = await start();
+        run(processor, noise(4_800, 1, 2));
+        processor.reset(0);
+        expect(run(processor, input)).toEqual(run(await start(), input));
+      });
 
-    it("is not disturbed when the same values are applied again", async () => {
+      it("is not disturbed when the same values are applied again", async () => {
         const input = noise(4_800);
         const expected = run(await start(), input);
         const processor = await start();
