@@ -11,3 +11,11 @@ export function copyBlock(source: AudioBlock, target: AudioBlock, frames: number
     channel.set(source[Math.min(index, source.length - 1)].subarray(0, frames));
   });
 }
+
+/** Stored audio that can be read from any position. */
+export interface FrameSource {
+  readonly channels: number;
+  readonly frames: number;
+  /** Fills `output`, using silence for anything before the start or after the end. */
+  read(position: number, output: AudioBlock, frames: number): void;
+}

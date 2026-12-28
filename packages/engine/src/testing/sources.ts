@@ -1,4 +1,4 @@
-import type { FrameSource } from "../core/renderer";
+import type { FrameSource } from "../core/audio";
 
 /** Audio held in memory, with silence on either side like any other source. */
 export function arraySource(...channels: Float32Array[]): FrameSource {

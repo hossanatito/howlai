@@ -1,0 +1,27 @@
+import { expect, it } from "vitest";
+import { decodeVoice, encodeVoice, type VoiceAnalysis } from "./analysis";
+
+const voice: VoiceAnalysis = {
+  pitch: Float32Array.of(0, 220.5, 221),
+  pulses: Int32Array.of(-240, 0, 218, 960),
+};
+
+it("can be stored and read back", () => {
+  expect(decodeVoice(encodeVoice(voice))).toEqual(voice);
+});
+
+it("reads from the middle of a larger buffer", () => {
+  const bytes = encodeVoice(voice);
+  const larger = new Uint8Array(bytes.length + 3);
+  larger.set(bytes, 3);
+  expect(decodeVoice(larger.subarray(3))).toEqual(voice);
+});
+
+it("rejects files it cannot trust", () => {
+  const bytes = encodeVoice(voice);
+  const newer = bytes.slice();
+  newer[0]++;
+  expect(decodeVoice(bytes.subarray(0, -1))).toBeNull();
+  expect(decodeVoice(newer)).toBeNull();
+  expect(decodeVoice(new Uint8Array(0))).toBeNull();
+});

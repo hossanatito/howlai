@@ -1,5 +1,4 @@
-import type { AudioBlock } from "../../core/audio";
-import type { FrameSource } from "../../core/renderer";
+import type { AudioBlock, FrameSource } from "../../core/audio";
 import { toEngineError } from "../errors";
 import type { AssetRef } from "../protocol";
 import { BYTES_PER_SAMPLE } from "./asset-writer";

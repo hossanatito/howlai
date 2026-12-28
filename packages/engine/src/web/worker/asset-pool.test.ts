@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBlock } from "../../core/audio";
-import type { FrameSource } from "../../core/renderer";
+import type { FrameSource } from "../../core/audio";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
 import { AssetPool } from "./asset-pool";

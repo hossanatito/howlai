@@ -1,4 +1,4 @@
-import { createBlock, type AudioBlock } from "./audio";
+import { createBlock, type AudioBlock, type FrameSource } from "./audio";
 import { createChain, type Chain } from "./chain";
 import { SAMPLE_RATE } from "./constants";
 import type { ModuleRegistry } from "./module";
@@ -7,14 +7,6 @@ import { SmoothedValue } from "./smoothing";
 
 const MAX_BLOCK_FRAMES = 512;
 const LEVEL_RAMP_FRAMES = SAMPLE_RATE / 100;
-
-/** Stored audio that can be read from any position. */
-export interface FrameSource {
-  readonly channels: number;
-  readonly frames: number;
-  /** Fills `output`, using silence for anything before the start or after the end. */
-  read(position: number, output: AudioBlock, frames: number): void;
-}
 
 export interface MixSettings {
   /** Where the vocal starts, counted from the start of the beat. Negative cuts into the vocal. */

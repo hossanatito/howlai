@@ -11,3 +11,5 @@ export * from "./renderer";
 export * from "./resampler";
 export * from "./smoothing";
 export * from "./wav";
+export * from "./voice/analysis";
+export * from "./voice/study";

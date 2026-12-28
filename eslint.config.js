@@ -42,6 +42,25 @@ export default defineConfig(
     },
   },
   {
+    // One folder down, "../" is still inside the core.
+    files: ["packages/engine/src/core/*/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            forbidFrameworks,
+            {
+              regex: "^(?![.]/|[.][.]/(?![.]))",
+              message: "The engine core imports nothing outside itself.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Type checking (checkJs) already covers undefined names in the worklets.
     files: ["packages/engine/src/web/worklets/**/*.js"],
     rules: { "no-undef": "off" },
