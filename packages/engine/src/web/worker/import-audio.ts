@@ -31,8 +31,9 @@ export async function importFile(
     if (!(await track.canDecode())) return { status: "needs-fallback", seconds };
 
     const asset = await writeAsset(store, id, kind, async (writer) => {
+      const reader = new SampleReader();
       for await (const sample of new AudioSampleSink(track).samples()) {
-        const channels = takeChannels(sample);
+        const channels = reader.read(sample);
         const { sampleRate, timestamp, duration } = sample;
         sample.close();
         signal.throwIfAborted();
@@ -59,14 +60,26 @@ export function importPcm(
   });
 }
 
-/** Copies a decoded sample out, leaving off anything the encoder placed before the start. */
-function takeChannels(sample: AudioSample): Float32Array<ArrayBuffer>[] {
-  const early = Math.max(0, Math.round(-sample.timestamp * sample.sampleRate));
-  const frameOffset = Math.min(early, sample.numberOfFrames);
-  const frames = sample.numberOfFrames - frameOffset;
-  return Array.from({ length: sample.numberOfChannels }, (_, planeIndex) => {
-    const channel = new Float32Array(frames);
-    if (frames > 0) sample.copyTo(channel, { planeIndex, format: "f32-planar", frameOffset });
-    return channel;
-  });
+/** Copies decoded samples out, into the same memory each time: a song has thousands of them. */
+class SampleReader {
+  private readonly planes: Float32Array<ArrayBuffer>[] = [];
+
+  /** Valid until the next call. Leaves off anything the encoder placed before the start. */
+  read(sample: AudioSample): Float32Array<ArrayBuffer>[] {
+    const early = Math.max(0, Math.round(-sample.timestamp * sample.sampleRate));
+    const frameOffset = Math.min(early, sample.numberOfFrames);
+    const frames = sample.numberOfFrames - frameOffset;
+    return Array.from({ length: sample.numberOfChannels }, (_, planeIndex) => {
+      const channel = this.plane(planeIndex, frames);
+      if (frames > 0) sample.copyTo(channel, { planeIndex, format: "f32-planar", frameOffset });
+      return channel;
+    });
+  }
+
+  private plane(index: number, frames: number): Float32Array<ArrayBuffer> {
+    if (index >= this.planes.length || this.planes[index].length < frames) {
+      this.planes[index] = new Float32Array(frames);
+    }
+    return this.planes[index].subarray(0, frames);
+  }
 }

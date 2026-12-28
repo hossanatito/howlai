@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc -p .",
-    "test": "vitest run",
+    "test": "vitest run --dir src",
     "test:e2e": "playwright test"
   },
   "dependencies": {

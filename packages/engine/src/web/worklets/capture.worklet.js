@@ -12,6 +12,7 @@ const FRAMES_PER_MESSAGE = 2_048;
  * @typedef {object} Recording
  * @property {number} nextFrame The next context frame to record.
  * @property {number} endFrame
+ * @property {boolean} hasBegun
  */
 
 class CaptureProcessor extends AudioWorkletProcessor {
@@ -25,8 +26,16 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.peakFrames = 0;
     this.port.onmessage = (/** @type {{ data: CaptureCommand }} */ { data }) => {
       if (data.type === "stop") this.end(data.reason);
-      else this.recording = { nextFrame: data.atFrame, endFrame: data.atFrame + data.maxFrames };
+      else this.begin(data.atFrame, data.maxFrames);
     };
+  }
+
+  /**
+   * @param {number} atFrame
+   * @param {number} maxFrames
+   */
+  begin(atFrame, maxFrames) {
+    this.recording = { nextFrame: atFrame, endFrame: atFrame + maxFrames, hasBegun: false };
   }
 
   /**
@@ -53,15 +62,30 @@ class CaptureProcessor extends AudioWorkletProcessor {
   }
 
   /**
+   * Once it has begun, a recording takes every sample, whatever `frame` says: a browser under load
+   * can report an old frame for a step. Silence stands in only for steps that never came.
+   *
    * @param {number} frame
    * @param {number} sample
    */
   record(frame, sample) {
-    if (this.recording?.nextFrame !== frame) return;
-    this.recording.nextFrame++;
+    const { recording } = this;
+    if (!recording) return;
+    if (!recording.hasBegun && frame < recording.nextFrame) return;
+    recording.hasBegun = true;
+    while (this.recording && recording.nextFrame < frame) this.append(recording, 0);
+    if (this.recording) this.append(recording, sample);
+  }
+
+  /**
+   * @param {Recording} recording
+   * @param {number} sample
+   */
+  append(recording, sample) {
+    recording.nextFrame++;
     this.buffer[this.buffered++] = sample;
     if (this.buffered === FRAMES_PER_MESSAGE) this.sendBuffer();
-    if (this.recording.nextFrame === this.recording.endFrame) this.end("limit");
+    if (recording.nextFrame === recording.endFrame) this.end("limit");
   }
 
   /** @param {PcmEndReason} reason */

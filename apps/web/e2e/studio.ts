@@ -1,0 +1,111 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test as base, type Page } from "@playwright/test";
+import type { Project } from "../src/features/projects/project";
+import { readWav, type Wav } from "./audio";
+
+type Upload = string | { name: string; mimeType: string; buffer: Buffer };
+
+/** The studio as a person uses it. */
+export class Studio {
+  constructor(readonly page: Page) {}
+
+  readonly button = (name: string) => this.page.getByRole("button", { name, exact: true });
+  readonly slider = (name: string) => this.page.getByRole("slider", { name });
+  readonly message = () => this.page.getByRole("main").locator("[role=alert], [role=status]");
+
+  async open(): Promise<void> {
+    await this.page.goto("/studio");
+    await expect(this.button("Record")).toBeEnabled();
+  }
+
+  async pick(button: "Upload vocal" | "Add beat" | "Change beat", file: Upload): Promise<void> {
+    const chooser = this.page.waitForEvent("filechooser");
+    await this.button(button).click();
+    await (await chooser).setFiles(file);
+  }
+
+  async upload(button: "Upload vocal" | "Add beat", file: Upload): Promise<void> {
+    await this.pick(button, file);
+    await expect(this.button("Record")).toBeEnabled();
+  }
+
+  /** Starts a take and waits until it is running. */
+  async record(): Promise<void> {
+    await this.button("Record").click();
+    const confirm = this.button("Start recording");
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(this.page.getByRole("timer")).toHaveText(/0:0[1-9]/, { timeout: 15_000 });
+  }
+
+  async stop(): Promise<void> {
+    await this.button("Stop").click();
+    await expect(this.button("Play")).toBeEnabled();
+  }
+
+  /** Exports, choosing what to include if there is a beat. */
+  async export(choice?: "Vocal + beat" | "Vocal only"): Promise<{ name: string; wav: Wav }> {
+    const download = this.page.waitForEvent("download");
+    await this.button("Export WAV").click();
+    if (choice) await this.button(choice).click();
+    const finished = await download;
+    return {
+      name: finished.suggestedFilename(),
+      wav: readWav(await readFile(await finished.path())),
+    };
+  }
+
+  /** What is stored about the project in the address. */
+  stored(): Promise<Project> {
+    return this.page.evaluate(async () => {
+      const id = new URLSearchParams(location.search).get("project") ?? "";
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("howlsai");
+        request.onsuccess = () => {
+          resolve(request.result);
+        };
+        request.onerror = () => {
+          reject(new Error("The database did not open"));
+        };
+      });
+      return new Promise((resolve) => {
+        const request = database.transaction("projects").objectStore("projects").get(id);
+        request.onsuccess = () => {
+          database.close();
+          resolve(request.result as Project);
+        };
+      });
+    });
+  }
+}
+
+/** Every test fails if the app crashes or talks to anyone but its own server. */
+export const test = base.extend<{ studio: Studio }>({
+  context: async ({ context, baseURL }, use) => {
+    const problems: string[] = [];
+    context.on("request", (request) => {
+      const { origin, protocol } = new URL(request.url());
+      if (origin !== baseURL && protocol !== "blob:" && protocol !== "data:") {
+        problems.push(`Request to ${request.url()}`);
+      }
+    });
+    context.on("weberror", (error) => problems.push(`Crash: ${error.error().message}`));
+    await use(context);
+    expect(problems).toEqual([]);
+  },
+  studio: async ({ page }, use) => {
+    const studio = new Studio(page);
+    await studio.open();
+    await use(studio);
+  },
+});
+
+export { expect };
+
+export function fixture(name: string): string {
+  return path.join(import.meta.dirname, "fixtures", name);
+}
+
+export function wavUpload(name: string, buffer: Buffer): Upload {
+  return { name, mimeType: "audio/wav", buffer };
+}

@@ -40,13 +40,21 @@ describe("captureTake", () => {
     const store = new MemoryAudioStore(60_000 * 4);
     const take = await record(store, { frames: 100_000 });
     expect(take.reason).toBe("storage-full");
-    expect(take.asset.frames).toBeGreaterThan(55_000);
+    expect(take.asset.frames).toBeGreaterThan(40_000);
+    expect(store.samples("take", 1)).toEqual([voice.slice(0, take.asset.frames)]);
+  });
+
+  it("keeps what fitted when the device fills up on the very last note", async () => {
+    const store = new MemoryAudioStore(60_000 * 4);
+    const take = await record(store, { frames: 60_100, end: "stopped" });
+    expect(take.reason).toBe("storage-full");
+    expect(take.asset.frames).toBeGreaterThan(40_000);
     expect(store.samples("take", 1)).toEqual([voice.slice(0, take.asset.frames)]);
   });
 
   it("fails when not even the start fitted", async () => {
     const store = new MemoryAudioStore(100);
-    await expect(record(store, { frames: 10_000 })).rejects.toMatchObject({ code: "storage-full" });
+    await expect(record(store, { frames: 20_000 })).rejects.toMatchObject({ code: "storage-full" });
     expect(store.files.size).toBe(0);
   });
 

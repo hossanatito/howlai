@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_TAKE_FRAMES } from "../../core/constants";
 import { createResampler } from "../../core/resampler";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
@@ -56,6 +56,23 @@ describe("writeAsset", () => {
     expect(asset.frames).toBe(expected.length);
   });
 
+  it("writes to disk in large pieces, however small the ones coming in", async () => {
+    const store = new MemoryAudioStore();
+    const file = await store.create("a");
+    const write = vi.fn<typeof file.write>((...args) => file.write(...args));
+    vi.spyOn(store, "create").mockResolvedValue({ ...file, write });
+    const long = noise(100_000);
+    const asset = await writeAsset(store, "a", "vocal", (writer) => {
+      for (let i = 0; i < 100; i++) {
+        writer.write([long.subarray(i * 1_000, (i + 1) * 1_000)], 1_000, 48_000);
+      }
+      return Promise.resolve();
+    });
+    expect(write.mock.calls.length).toBeLessThan(10);
+    expect(asset.frames).toBe(100_000);
+    expect(store.samples("a", 1)).toEqual([long]);
+  });
+
   it("stops at ten minutes", async () => {
     const store = new MemoryAudioStore();
     const minute = new Float32Array(48_000 * 60);
@@ -90,16 +107,17 @@ describe("writeAsset", () => {
   });
 
   it("keeps what fitted when the caller handles running out of space", async () => {
-    const store = new MemoryAudioStore(6_000 * 4);
+    const store = new MemoryAudioStore(60_000 * 4);
+    const long = noise(100_000);
     const asset = await writeAsset(store, "a", "vocal", (writer) => {
-      writer.write([left], 5_000, 48_000);
       expect(() => {
-        writer.write([right], 5_000, 48_000);
+        writer.write([long], 100_000, 48_000);
       }).toThrow(expect.objectContaining({ code: "storage-full" }) as Error);
       return Promise.resolve();
     });
-    expect(asset.frames).toBe(5_000);
-    expect(store.samples("a", 1)).toEqual([left]);
+    expect(asset.frames).toBeGreaterThan(40_000);
+    expect(store.samples("a", 1)).toEqual([long.slice(0, asset.frames)]);
+    expect(asset.peaks).toHaveLength(Math.ceil(asset.frames / 1_024));
   });
 });
 

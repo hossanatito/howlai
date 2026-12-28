@@ -29,8 +29,11 @@ async function writeStream(
   let securedFrames = 0;
   for (;;) {
     const next = await stream.next();
-    if (next.done) return next.value;
     try {
+      if (next.done) {
+        writer.end();
+        return next.value;
+      }
       writer.write(next.value, next.value[0].length, sampleRate);
       if (writer.framesWritten - securedFrames >= SAMPLE_RATE) {
         writer.flush();

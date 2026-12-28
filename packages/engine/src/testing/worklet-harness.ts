@@ -43,6 +43,11 @@ export class WorkletHarness {
     return (globalThis as unknown as { currentFrame: number }).currentFrame;
   }
 
+  /** Browsers under load can report the wrong frame, or skip some. */
+  set currentFrame(frame: number) {
+    Object.assign(globalThis, { currentFrame: frame });
+  }
+
   /** Delivers a message from the page. */
   send(data: unknown): void {
     this.processor.port.onmessage?.({ data });
@@ -55,7 +60,7 @@ export class WorkletHarness {
       const start = step * QUANTUM;
       const block = output.map((channel) => channel.subarray(start, start + QUANTUM));
       this.processor.process([input(step)], [block]);
-      Object.assign(globalThis, { currentFrame: this.currentFrame + QUANTUM });
+      this.currentFrame += QUANTUM;
     }
     return output;
   }

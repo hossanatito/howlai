@@ -1,0 +1,109 @@
+import { likeness, song, writeWav } from "./audio";
+import { expect, fixture, test, wavUpload } from "./studio";
+
+const SECONDS = 3;
+const RATE = 48_000;
+const original = song(SECONDS, RATE);
+/** Encoders add a little silence, up to about 50 ms. */
+const CODEC_SLACK = 2_400;
+
+test("a mono 24-bit WAV comes out exactly as it went in", async ({ studio }) => {
+  const file = writeWav({ sampleRate: RATE, bitDepth: 24, channels: [original] });
+  await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
+  const { name, wav } = await studio.export();
+  expect(name).toBe("Hook.wav");
+  expect(wav).toMatchObject({ sampleRate: RATE, bitDepth: 24 });
+  expect(wav.channels).toHaveLength(1);
+  expect(writeWav(wav).equals(file)).toBe(true);
+});
+
+test("a stereo 44.1 kHz vocal is converted without audible change", async ({ studio }) => {
+  const channel = song(SECONDS, 44_100);
+  const file = writeWav({ sampleRate: 44_100, bitDepth: 16, channels: [channel, channel] });
+  await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
+  const { wav } = await studio.export();
+  expect(wav.channels).toHaveLength(1);
+  expect(wav.channels[0].length).toBe(original.length);
+  expect(likeness(original, wav.channels[0])).toBeGreaterThan(0.9999);
+});
+
+test("MP3 files work", async ({ studio }) => {
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  const { wav } = await studio.export();
+  expect(Math.abs(wav.channels[0].length - original.length)).toBeLessThan(CODEC_SLACK);
+  expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
+});
+
+test("M4A files work", async ({ studio, page }) => {
+  const canPlay = await page.evaluate(() =>
+    document.createElement("audio").canPlayType('audio/mp4; codecs="mp4a.40.2"'),
+  );
+  test.skip(!canPlay, "Chromium has no AAC decoder. Run with E2E_CHANNEL=chrome.");
+  await studio.upload("Upload vocal", fixture("song.m4a"));
+  const { wav } = await studio.export();
+  expect(Math.abs(wav.channels[0].length - original.length)).toBeLessThan(CODEC_SLACK);
+  expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
+});
+
+test("browsers that cannot decode piece by piece load the file whole", async ({ page, studio }) => {
+  let isPatched = false;
+  await page.context().route("**/*.js", async (route) => {
+    const response = await route.fetch();
+    const script = await response.text();
+    if (!script.includes("AudioDecoder")) return route.fulfill({ response });
+    isPatched = true;
+    const body = `if (!self.document) delete self.AudioDecoder;${script}`;
+    return route.fulfill({ response, body });
+  });
+  await studio.open();
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  expect(isPatched).toBe(true);
+  const { wav } = await studio.export();
+  expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
+});
+
+test("the mix contains vocal and beat, and the vocal keeps its place", async ({ studio }) => {
+  const vocal = writeWav({ sampleRate: RATE, bitDepth: 24, channels: [original] });
+  const silence = new Float32Array(5 * RATE);
+  const beat = writeWav({ sampleRate: RATE, bitDepth: 16, channels: [silence, silence] });
+  await studio.upload("Add beat", wavUpload("Slow.wav", beat));
+  await studio.upload("Upload vocal", wavUpload("Hook.wav", vocal));
+  await studio.slider("Nudge vocal").focus();
+  for (let i = 0; i < 100; i++) await studio.page.keyboard.press("ArrowRight");
+
+  const { wav: mix } = await studio.export("Vocal + beat");
+  expect(mix.channels).toHaveLength(2);
+  expect(mix.channels[0].length).toBe(5 * RATE);
+  expect(likeness(original, mix.channels[0].slice(4_800, 4_800 + original.length))).toBeGreaterThan(
+    0.99999,
+  );
+  const { name, wav: stem } = await studio.export("Vocal only");
+  expect(name).toBe("Slow (vocal).wav");
+  expect(stem.channels[0].slice(0, 4_800).every((sample) => sample === 0)).toBe(true);
+  expect(stem.channels[0].length).toBe(4_800 + original.length);
+});
+
+for (const [what, file, text] of [
+  ["a text file with the wrong name", fixture("lyrics.mp3"), /can't read audio/i],
+  ["a video without sound", fixture("silent.mp4"), /can't read audio/i],
+  ["an empty file", wavUpload("empty.wav", Buffer.alloc(0)), /can't read audio/i],
+  [
+    "a WAV with no audio in it",
+    wavUpload(
+      "blank.wav",
+      writeWav({ sampleRate: RATE, bitDepth: 16, channels: [new Float32Array()] }),
+    ),
+    /no sound/i,
+  ],
+] as const) {
+  test(`${what} is refused and changes nothing`, async ({ studio, page }) => {
+    const vocal = writeWav({ sampleRate: RATE, bitDepth: 24, channels: [original] });
+    await studio.upload("Upload vocal", wavUpload("Hook.wav", vocal));
+    const before = await studio.stored();
+    await studio.pick("Upload vocal", file);
+    await studio.button("Replace vocal").click();
+    await expect(page.getByRole("alert").filter({ hasText: text })).toBeVisible();
+    expect(await studio.stored()).toEqual(before);
+    await expect(studio.button("Play")).toBeEnabled();
+  });
+}

@@ -8,7 +8,7 @@ const ROLLOFF = 0.95;
 const KAISER_BETA = 9;
 
 export interface Resampler {
-  /** Takes in audio and returns whatever is ready. */
+  /** Takes in audio and returns whatever is ready, which may be `input` itself. */
   process(input: AudioBlock, frames: number): Float32Array[];
   /** Returns the rest once all audio is in. */
   flush(): Float32Array[];
@@ -30,7 +30,7 @@ class PassThrough implements Resampler {
   constructor(private readonly channels: number) {}
 
   process(input: AudioBlock, frames: number): Float32Array[] {
-    return input.map((channel) => channel.slice(0, frames));
+    return input.map((channel) => channel.subarray(0, frames));
   }
 
   flush(): Float32Array[] {

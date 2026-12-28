@@ -57,6 +57,46 @@ describe("capture worklet", () => {
     expect(recorded()).toEqual(expected);
   });
 
+  it("does not mind when the browser reports an old frame for a step", () => {
+    worklet.send({ type: "record", atFrame: 0, maxFrames: 100_000 });
+    worklet.run(3, sing);
+    const heard = sing();
+    worklet.currentFrame -= QUANTUM;
+    worklet.run(1, () => heard);
+    worklet.currentFrame += QUANTUM;
+    worklet.run(6, sing);
+    worklet.send({ type: "stop", reason: "stopped" });
+    expect(recorded()).toEqual(voice.slice(0, 10 * QUANTUM));
+  });
+
+  it("stays in time when the browser skips some steps", () => {
+    worklet.send({ type: "record", atFrame: 0, maxFrames: 100_000 });
+    worklet.run(3, sing);
+    worklet.currentFrame += 2 * QUANTUM;
+    worklet.run(5, sing);
+    worklet.send({ type: "stop", reason: "stopped" });
+    const expected = voice.slice(0, 10 * QUANTUM).fill(0, 3 * QUANTUM, 5 * QUANTUM);
+    expect(recorded()).toEqual(expected);
+  });
+
+  it("still records, and in time, when told to start too late", () => {
+    worklet.run(4, sing);
+    worklet.send({ type: "record", atFrame: 300, maxFrames: 100_000 });
+    worklet.run(6, sing);
+    worklet.send({ type: "stop", reason: "stopped" });
+    const expected = voice.slice(300, 10 * QUANTUM).fill(0, 0, 4 * QUANTUM - 300);
+    expect(recorded()).toEqual(expected);
+  });
+
+  it("stops at the limit even while making up for skipped steps", () => {
+    worklet.send({ type: "record", atFrame: 0, maxFrames: 4 * QUANTUM });
+    worklet.run(2, sing);
+    worklet.currentFrame += 10 * QUANTUM;
+    worklet.run(2, sing);
+    expect(recorded()).toHaveLength(4 * QUANTUM);
+    expect(endings()).toEqual([{ type: "ended", reason: "limit" }]);
+  });
+
   it("stops by itself at the limit", () => {
     worklet.send({ type: "record", atFrame: 50, maxFrames: 1_000 });
     worklet.run(20, sing);
