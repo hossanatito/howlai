@@ -1,13 +1,17 @@
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { expectGolden } from "../testing/golden";
+import { drain } from "../testing/drain";
 import { noise, sine } from "../testing/signals";
+import { sing } from "../testing/singer";
 import { arraySource } from "../testing/sources";
 import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
 import { createRegistry } from "./module";
+import { pitchEffect } from "./pitch/pitch-effect";
 import { createRenderer, type RendererOptions } from "./renderer";
 import { NO_VOICE } from "./voice/analysis";
+import { studyVoice } from "./voice/study";
 
 const golden = (name: string) =>
   fileURLToPath(new URL(`./__golden__/${name}.wav`, import.meta.url));
@@ -16,7 +20,17 @@ const vocal = arraySource(sine(220, 9_600, 0.4));
 const beat = arraySource(noise(12_000, 0.2, 1), noise(12_000, 0.2, 2));
 const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
 
-const cases: Record<string, Pick<RendererOptions, "beat" | "mix" | "modules">> = {
+/** C, E, G and C again, each 200 ms long and 30 cents flat. */
+const phrase = Float32Array.from({ length: 160 }, (_, hop) => {
+  const note = [60, 64, 67, 72][Math.floor(hop / 40)] - 0.3;
+  return 440 * 2 ** ((note - 69) / 12);
+});
+const singer = arraySource(sing(phrase, { breath: 0.01 }));
+
+const cases: Record<
+  string,
+  Pick<RendererOptions, "beat" | "mix" | "modules"> & Partial<RendererOptions>
+> = {
   "vocal-only": { beat: null, mix: inTime, modules: [] },
   "mix-with-offset": {
     beat,
@@ -28,6 +42,13 @@ const cases: Record<string, Pick<RendererOptions, "beat" | "mix" | "modules">> =
     mix: inTime,
     modules: [use("test-echo", { feedback: 0.3 })],
   },
+  "hard-tune": {
+    vocal: singer,
+    voice: drain(studyVoice(singer)),
+    beat: null,
+    mix: inTime,
+    modules: [use("pitch", { speedMs: 0, root: "C", scale: "major" })],
+  },
 };
 
 it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
@@ -35,7 +56,7 @@ it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
     vocal,
     voice: NO_VOICE,
     ...cases[name],
-    registry: createRegistry([testGain, testDelay, testEcho]),
+    registry: createRegistry([pitchEffect, testGain, testDelay, testEcho]),
     mode: "mix",
   });
   const output = createBlock(renderer.channels, renderer.totalFrames);

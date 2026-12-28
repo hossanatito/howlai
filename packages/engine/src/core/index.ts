@@ -6,6 +6,8 @@ export * from "./effects";
 export * from "./module";
 export * from "./params";
 export * from "./peaks";
+export { KEY_NAMES, type SongKey } from "./pitch/melody";
+export { pitchEffect, withSongKey } from "./pitch/pitch-effect";
 export * from "./preset";
 export * from "./renderer";
 export * from "./resampler";

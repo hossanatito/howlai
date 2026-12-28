@@ -65,6 +65,7 @@ function addHarmonic(
     const end = resonate(harmonic * to);
     const startGain = pitch[hop] > 0 ? start.gain : 0;
     const endGain = (pitch[hop + 1] ?? 0) > 0 ? end.gain : 0;
+    if (startGain === 0 && endGain === 0) continue;
     for (let i = 0; i < VOICE_HOP_FRAMES; i++) {
       const way = i / VOICE_HOP_FRAMES;
       const frame = hop * VOICE_HOP_FRAMES + i;

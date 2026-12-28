@@ -1,4 +1,5 @@
 import { createRegistry } from "./module";
+import { pitchEffect } from "./pitch/pitch-effect";
 
-/** Every effect HowlsAI ships with. Phase 1 adds the first ones. */
-export const effects = createRegistry([]);
+/** Every effect HowlsAI ships with. Voice effects run in this order. */
+export const effects = createRegistry([pitchEffect]);
