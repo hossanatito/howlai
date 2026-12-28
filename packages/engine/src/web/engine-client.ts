@@ -9,6 +9,7 @@ import type {
   RenderSession,
   TrackKind,
 } from "./protocol";
+import { EngineRecorder, type Recorder } from "./recorder";
 import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
 
 export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
@@ -18,6 +19,7 @@ export interface EngineClient {
   /** Decodes an audio file and stores it on the device. */
   importFile(file: File, kind: TrackKind, options?: TaskOptions): Promise<AudioAsset>;
   createPlayer(): Player;
+  createRecorder(): Recorder;
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
   exportWav(session: RenderSession, mode: ExportMode, options?: TaskOptions): Promise<ExportedWav>;
   /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
@@ -32,6 +34,7 @@ export function createEngineClient(): EngineClient {
   return {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
     createPlayer: () => new EnginePlayer(rpc),
+    createRecorder: () => new EngineRecorder(rpc),
     exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),

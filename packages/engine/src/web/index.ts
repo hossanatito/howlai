@@ -8,5 +8,7 @@ export type {
   ExportedWav,
   ExportMode,
   RenderSession,
+  TakeEndReason,
   TrackKind,
 } from "./protocol";
+export type { Recorder, RecordOptions, Take } from "./recorder";

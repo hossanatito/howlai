@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import { MemoryAudioStore } from "../../testing/memory-audio-store";
+import { noise } from "../../testing/signals";
+import { InstantPort } from "../../testing/worklet-harness";
+import type { PcmEndReason } from "../pcm-stream";
+import { captureTake } from "./capture-take";
+
+const voice = noise(200_000);
+const FRAMES_PER_MESSAGE = 2_048;
+
+function record(store: MemoryAudioStore, { frames, end }: { frames: number; end?: PcmEndReason }) {
+  const port = new InstantPort();
+  const take = captureTake(store, {
+    id: "take",
+    sampleRate: 48_000,
+    port: port as unknown as MessagePort,
+  });
+  const send = async () => {
+    // The port is listened to once the file is open.
+    await vi.waitUntil(() => port.onmessage);
+    for (let from = 0; from < frames; from += FRAMES_PER_MESSAGE) {
+      const channel = voice.slice(from, Math.min(frames, from + FRAMES_PER_MESSAGE));
+      port.deliver({ type: "audio", channels: [channel] });
+    }
+    if (end) port.deliver({ type: "end", reason: end });
+  };
+  void send();
+  return take;
+}
+
+describe("captureTake", () => {
+  it.each(["stopped", "limit", "mic-lost"] as const)("keeps the take when %s", async (reason) => {
+    const store = new MemoryAudioStore();
+    const take = await record(store, { frames: 100_000, end: reason });
+    expect(take).toMatchObject({ reason, asset: { id: "take", channels: 1, frames: 100_000 } });
+    expect(store.samples("take", 1)).toEqual([voice.slice(0, 100_000)]);
+  });
+
+  it("keeps what fitted when the device fills up, without waiting for the singer", async () => {
+    const store = new MemoryAudioStore(60_000 * 4);
+    const take = await record(store, { frames: 100_000 });
+    expect(take.reason).toBe("storage-full");
+    expect(take.asset.frames).toBeGreaterThan(55_000);
+    expect(store.samples("take", 1)).toEqual([voice.slice(0, take.asset.frames)]);
+  });
+
+  it("fails when not even the start fitted", async () => {
+    const store = new MemoryAudioStore(100);
+    await expect(record(store, { frames: 10_000 })).rejects.toMatchObject({ code: "storage-full" });
+    expect(store.files.size).toBe(0);
+  });
+
+  it("secures the audio on disk about once a second", async () => {
+    const store = new MemoryAudioStore();
+    const flush = vi.fn();
+    const create = store.create.bind(store);
+    store.create = async (id) => ({ ...(await create(id)), flush });
+    await record(store, { frames: 200_000, end: "stopped" });
+    expect(flush.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(flush.mock.calls.length).toBeLessThan(8);
+  });
+});

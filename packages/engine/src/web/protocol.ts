@@ -1,5 +1,6 @@
 import type { PresetModule } from "../core/preset";
 import type { MixSettings, RenderMode } from "../core/renderer";
+import type { PcmEndReason } from "./pcm-stream";
 
 export type TrackKind = "vocal" | "beat";
 
@@ -32,6 +33,13 @@ export interface ExportedWav {
   readonly clipped: boolean;
 }
 
+export type TakeEndReason = PcmEndReason | "storage-full";
+
+export interface CapturedTake {
+  readonly asset: AudioAsset;
+  readonly reason: TakeEndReason;
+}
+
 export type ImportResult =
   | { readonly status: "imported"; readonly asset: AudioAsset }
   /** The file is fine, but the worker has no decoder for it. */
@@ -60,6 +68,8 @@ export interface EngineApi {
     sampleRate: number;
     port: MessagePort;
   }): AudioAsset;
+  /** Resolves when the recording has ended and is stored. */
+  captureTake(params: { id: string; sampleRate: number; port: MessagePort }): CapturedTake;
   /** Resolves once enough is rendered to start playing. */
   startPreview(params: StartPreviewParams): void;
   /** Returns false if playback has to be restarted for the change to take effect. */

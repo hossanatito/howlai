@@ -1,6 +1,7 @@
 import type { EngineApi } from "../protocol";
 import { serveRpc } from "../rpc";
 import { AssetPool } from "./asset-pool";
+import { captureTake } from "./capture-take";
 import { exportWav } from "./export-wav";
 import { importFile, importPcm } from "./import-audio";
 import { OpfsAudioStore } from "./opfs-audio-store";
@@ -16,6 +17,7 @@ const preview = new PreviewHost(pool);
 serveRpc<EngineApi>(self, {
   importFile: (params, context) => importFile(audio, params, context),
   importPcm: (params) => importPcm(audio, params),
+  captureTake: (params) => captureTake(audio, params),
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
   exportWav: async (params, context) => {
