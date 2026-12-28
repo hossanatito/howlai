@@ -37,6 +37,20 @@ export type ImportResult =
   /** The file is fine, but the worker has no decoder for it. */
   | { readonly status: "needs-fallback" };
 
+export interface StartPreviewParams {
+  readonly session: RenderSession;
+  readonly mode: RenderMode;
+  readonly fromFrame: number;
+  /** The rate the audio is played at. */
+  readonly sampleRate: number;
+  /** How much to keep rendered ahead of what is being heard. */
+  readonly leadSeconds: number;
+  /** Leads to the player worklet. */
+  readonly port: MessagePort;
+}
+
+export type PreviewSettings = Pick<RenderSession, "mix" | "modules">;
+
 /** What the engine worker does for the page. */
 export interface EngineApi {
   importFile(params: { id: string; kind: TrackKind; file: File }): ImportResult;
@@ -46,6 +60,10 @@ export interface EngineApi {
     sampleRate: number;
     port: MessagePort;
   }): AudioAsset;
+  /** Resolves once enough is rendered to start playing. */
+  startPreview(params: StartPreviewParams): void;
+  /** Returns false if playback has to be restarted for the change to take effect. */
+  updatePreview(settings: PreviewSettings): boolean;
   exportWav(params: { session: RenderSession; mode: ExportMode }): ExportedWav;
   recoverTake(id: string): AudioAsset | null;
   deleteAssets(ids: readonly string[]): void;

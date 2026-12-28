@@ -1,0 +1,136 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createResampler } from "../../core/resampler";
+import { MemoryAudioStore } from "../../testing/memory-audio-store";
+import { noise } from "../../testing/signals";
+import { InstantPort } from "../../testing/worklet-harness";
+import type { PlayerChunk } from "../player-protocol";
+import type { AudioAsset, RenderSession, StartPreviewParams } from "../protocol";
+import { AssetPool } from "./asset-pool";
+import { writeAsset } from "./asset-writer";
+import { PreviewHost } from "./preview-stream";
+
+const vocal = noise(48_000);
+const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
+
+let host: PreviewHost;
+let session: RenderSession;
+let asset: AudioAsset;
+let port: InstantPort;
+
+beforeEach(async () => {
+  const store = new MemoryAudioStore();
+  asset = await writeAsset(store, "vocal", "vocal", (writer) => {
+    writer.write([vocal], vocal.length, 48_000);
+    return Promise.resolve();
+  });
+  host = new PreviewHost(new AssetPool(store));
+  session = { vocal: asset, beat: null, mix, modules: [] };
+  port = new InstantPort();
+});
+
+const start = (options: Partial<StartPreviewParams> = {}) =>
+  host.start({
+    session,
+    mode: "mix",
+    fromFrame: 0,
+    sampleRate: 48_000,
+    leadSeconds: 0.1,
+    port: port as unknown as MessagePort,
+    ...options,
+  });
+
+const chunks = (from = port) => from.sent as PlayerChunk[];
+const received = (from = port) =>
+  Float32Array.from(chunks(from).flatMap(({ channels }) => [...channels[0]]));
+
+/** Plays to the end, always reporting everything received so far as played. */
+function playThrough() {
+  while (!chunks().at(-1)?.last) port.deliver({ type: "played", position: received().length });
+}
+
+describe("PreviewHost", () => {
+  it("has the lead ready when it resolves, and not much more", async () => {
+    await start();
+    expect(received().length).toBeGreaterThanOrEqual(4_800);
+    expect(received().length).toBeLessThan(4_800 + 2_048);
+  });
+
+  it("renders further only as audio is played", async () => {
+    await start();
+    const before = received().length;
+    port.deliver({ type: "played", position: 0 });
+    expect(received()).toHaveLength(before);
+    port.deliver({ type: "played", position: 3_000 });
+    expect(received().length).toBeGreaterThanOrEqual(7_800);
+    expect(received().length).toBeLessThan(7_800 + 2_048);
+  });
+
+  it("delivers the whole song once, in order, and marks the end", async () => {
+    await start();
+    playThrough();
+    expect(received()).toEqual(vocal);
+    expect(chunks().filter(({ last }) => last)).toHaveLength(1);
+    let position = 0;
+    for (const chunk of chunks()) {
+      expect(chunk.position).toBe(position);
+      position += chunk.channels[0].length;
+    }
+  });
+
+  it("starts anywhere in the song", async () => {
+    await start({ fromFrame: 40_000 });
+    playThrough();
+    expect(received()).toEqual(vocal.slice(40_000));
+  });
+
+  it("ends straight away when started past the end", async () => {
+    await start({ fromFrame: 60_000 });
+    expect(chunks()).toMatchObject([{ last: true }]);
+  });
+
+  it("converts to the rate the device plays at", async () => {
+    await start({ sampleRate: 44_100 });
+    playThrough();
+    const resampler = createResampler({ fromRate: 48_000, toRate: 44_100, channels: 1 });
+    const parts = [resampler.process([vocal], vocal.length), resampler.flush()];
+    expect(received()).toEqual(Float32Array.from(parts.flatMap(([channel]) => [...channel])));
+  });
+
+  it("applies level changes to what has not been rendered yet", async () => {
+    session = { ...session, vocal: null, beat: { ...asset } };
+    await start({ mode: "beat" });
+    const before = received().length;
+    expect(host.update({ mix: { ...mix, beatMuted: true }, modules: [] })).toBe(true);
+    playThrough();
+    expect(received().slice(0, before)).toEqual(vocal.slice(0, before));
+    expect(
+      received()
+        .slice(before + 480)
+        .every((value) => value === 0),
+    ).toBe(true);
+  });
+
+  it("says when nothing is playing to update", () => {
+    expect(host.update({ mix, modules: [] })).toBe(false);
+  });
+
+  it("gives up on a start that a newer one overtook", async () => {
+    const newer = new InstantPort();
+    const first = start();
+    const second = start({ port: newer as unknown as MessagePort });
+    await expect(first).rejects.toMatchObject({ code: "cancelled" });
+    await second;
+    expect(chunks()).toHaveLength(0);
+    expect(received(newer).length).toBeGreaterThan(0);
+  });
+
+  it("stops rendering once the player stops", async () => {
+    await start();
+    const before = received().length;
+    port.deliver({ type: "stop" });
+    port.deliver({ type: "played", position: 10_000 });
+    expect(received()).toHaveLength(before);
+    expect(port.closed).toBe(true);
+    expect(host.update({ mix, modules: [] })).toBe(false);
+  });
+});

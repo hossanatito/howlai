@@ -1,0 +1,112 @@
+import { createBlock } from "../../core/audio";
+import { SAMPLE_RATE } from "../../core/constants";
+import { createResampler, type Resampler } from "../../core/resampler";
+import { EngineError } from "../errors";
+import type { PlayerChunk, PlayerFeedback } from "../player-protocol";
+import type { PreviewSettings, StartPreviewParams } from "../protocol";
+import type { AssetPool } from "./asset-pool";
+import { openSession, type OpenSession } from "./open-session";
+
+const FRAMES_PER_CHUNK = 2_048;
+
+/** Runs at most one preview. Starting another ends the one before. */
+export class PreviewHost {
+  private current: PreviewStream | null = null;
+  private starts = 0;
+
+  constructor(private readonly pool: AssetPool) {}
+
+  /** Resolves once enough is rendered to start playing. */
+  async start(params: StartPreviewParams): Promise<void> {
+    const start = ++this.starts;
+    this.current?.close();
+    this.current = null;
+    const session = await openSession(this.pool, params.session, params.mode);
+    if (start !== this.starts) {
+      session.close();
+      throw new EngineError("cancelled");
+    }
+    this.current = new PreviewStream(session, params);
+  }
+
+  /** Changes what is rendered from now on. Returns false if playback has to be restarted instead. */
+  update(settings: PreviewSettings): boolean {
+    return this.current?.update(settings) ?? false;
+  }
+}
+
+/** Renders a little ahead of the player, and further only as audio gets played. */
+class PreviewStream {
+  private readonly resampler: Resampler;
+  private readonly port: MessagePort;
+  private readonly leadFrames: number;
+  /** The next frame to render, at the engine's rate. */
+  private renderPosition: number;
+  /** How much was sent and played, at the player's rate. */
+  private sentFrames = 0;
+  private playedFrames = 0;
+  private isOpen = true;
+
+  constructor(
+    private readonly session: OpenSession,
+    { fromFrame, sampleRate, leadSeconds, port }: StartPreviewParams,
+  ) {
+    this.renderPosition = fromFrame;
+    this.leadFrames = Math.ceil(leadSeconds * sampleRate);
+    this.resampler = createResampler({
+      fromRate: SAMPLE_RATE,
+      toRate: sampleRate,
+      channels: session.renderer.channels,
+    });
+    this.port = port;
+    port.onmessage = ({ data }: MessageEvent<PlayerFeedback>) => {
+      if (data.type === "stop") this.close();
+      else this.fill(data.position);
+    };
+    session.renderer.seek(fromFrame);
+    this.fill(0);
+  }
+
+  update({ mix, modules }: PreviewSettings): boolean {
+    if (!this.isOpen) return false;
+    this.session.renderer.updateMix(mix);
+    return this.session.renderer.updateModules(modules);
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.session.close();
+    this.port.close();
+  }
+
+  private fill(playedFrames: number): void {
+    this.playedFrames = playedFrames;
+    while (this.isOpen && this.sentFrames < this.playedFrames + this.leadFrames) this.sendChunk();
+  }
+
+  private sendChunk(): void {
+    const { renderer } = this.session;
+    const frames = Math.min(FRAMES_PER_CHUNK, renderer.totalFrames - this.renderPosition);
+    if (frames <= 0) {
+      this.send(this.resampler.flush(), true);
+      // The player still needs the port, but nothing more will be read from disk.
+      this.isOpen = false;
+      this.session.close();
+      return;
+    }
+    const block = createBlock(renderer.channels, frames);
+    renderer.render(block, frames);
+    this.renderPosition += frames;
+    this.send(this.resampler.process(block, frames), false);
+  }
+
+  private send(channels: Float32Array[], last: boolean): void {
+    const chunk: PlayerChunk = { type: "chunk", position: this.sentFrames, channels, last };
+    this.sentFrames += channels[0].length;
+    this.port.postMessage(
+      chunk,
+      channels.map((channel) => channel.buffer),
+    );
+  }
+}

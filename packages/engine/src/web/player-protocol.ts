@@ -1,0 +1,24 @@
+/** From the page to the player worklet. `id` tells one playback from the next. */
+export type PlayerCommand =
+  /** Replaces whatever is playing. Audio arrives through `port`. */
+  | { readonly type: "open"; readonly id: number; readonly port: MessagePort }
+  /** Plays from context frame `atFrame`, or as soon as there is audio if it is null. */
+  | { readonly type: "start"; readonly id: number; readonly atFrame: number | null }
+  | { readonly type: "stop" };
+
+/** From the player worklet to the page. */
+export type PlayerEvent =
+  | { readonly type: "started"; readonly id: number; readonly contextFrame: number }
+  | { readonly type: "ended"; readonly id: number };
+
+/** From the engine worker to the player worklet. Positions count from the start of the stream. */
+export interface PlayerChunk {
+  readonly type: "chunk";
+  readonly position: number;
+  readonly channels: Float32Array[];
+  readonly last: boolean;
+}
+
+/** From the player worklet to the engine worker. */
+export type PlayerFeedback =
+  { readonly type: "played"; readonly position: number } | { readonly type: "stop" };

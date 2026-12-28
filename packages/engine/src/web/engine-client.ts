@@ -1,5 +1,6 @@
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
+import { EnginePlayer, type Player } from "./player";
 import type {
   AudioAsset,
   EngineApi,
@@ -16,6 +17,7 @@ export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
 export interface EngineClient {
   /** Decodes an audio file and stores it on the device. */
   importFile(file: File, kind: TrackKind, options?: TaskOptions): Promise<AudioAsset>;
+  createPlayer(): Player;
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
   exportWav(session: RenderSession, mode: ExportMode, options?: TaskOptions): Promise<ExportedWav>;
   /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
@@ -29,6 +31,7 @@ export function createEngineClient(): EngineClient {
   const rpc = startWorker();
   return {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
+    createPlayer: () => new EnginePlayer(rpc),
     exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),
