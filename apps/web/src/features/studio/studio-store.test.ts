@@ -1,0 +1,517 @@
+import { EngineError, type EngineErrorCode } from "@howlsai/engine/web";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createProject, withBeat, type Project } from "../projects/project";
+import { describeError } from "./error-messages";
+import { asset, createFakes, deferred } from "./fakes";
+import { createStudioStore } from "./studio-store";
+
+const file = (name = "song.wav") => new File(["audio"], name);
+const beat = { ...asset("beat", 960_000, 2), name: "Afro 104" };
+const oldVocal = asset("old-vocal");
+
+let fakes: ReturnType<typeof createFakes>;
+let studio: ReturnType<typeof createStudioStore>;
+const state = () => studio.getState();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fakes = createFakes();
+  studio = createStudioStore(fakes.deps);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function open(changes: Partial<Project>) {
+  const project = { ...createProject(0), ...changes };
+  fakes.saved.set(project.id, project);
+  await state().open(project.id);
+  fakes.log.length = 0;
+  return project;
+}
+
+/** Starts recording and waits until the singer is live. */
+async function startRecording() {
+  const done = state().record();
+  await vi.waitUntil(() => state().phase === "recording");
+  return done;
+}
+
+const pendingId = () => state().project.pendingTake?.assetId;
+
+describe("importing", () => {
+  it("creates and saves the project with its first audio", async () => {
+    expect(state()).toMatchObject({ phase: "idle", isStored: false });
+    await state().importVocal(file("Chorus.wav"));
+    expect(state()).toMatchObject({ phase: "idle", isStored: true });
+    expect(state().project).toMatchObject({ name: "Chorus", vocal: { id: "vocal-1" } });
+    expect(fakes.saved.get(state().project.id)).toEqual(state().project);
+  });
+
+  it("removes the old vocal only after the new one is saved", async () => {
+    await open({ vocal: oldVocal });
+    await state().importVocal(file());
+    expect(fakes.log).toEqual(["save vocal=vocal-1 pending=undefined", "delete old-vocal"]);
+  });
+
+  it("changes nothing when the file cannot be used", async () => {
+    const project = await open({ vocal: oldVocal });
+    fakes.engine.importFile.mockRejectedValue(new EngineError("unsupported-file"));
+    await state().importVocal(file("notes.pdf"));
+    expect(state().project).toEqual(project);
+    expect(state().phase).toBe("idle");
+    expect(state().message).toEqual({ tone: "error", text: describeError("unsupported-file") });
+    expect(fakes.log).toEqual([]);
+  });
+
+  it("shows progress and can be cancelled without a complaint", async () => {
+    fakes.engine.importFile.mockImplementation((_file, _kind, options) => {
+      options?.onProgress?.(0.4);
+      return new Promise((_, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          reject(new EngineError("cancelled"));
+        });
+      });
+    });
+    const importing = state().importVocal(file());
+    expect(state()).toMatchObject({ phase: "importing", progress: 0.4 });
+    state().cancelTask();
+    await importing;
+    expect(state()).toMatchObject({ phase: "idle", progress: null, message: null });
+  });
+
+  it("warns about a long song that this browser has to load whole", async () => {
+    const decoding = deferred<ReturnType<typeof asset>>();
+    fakes.engine.importFile.mockImplementation((_file, _kind, options) => {
+      options?.onHeavyFile?.();
+      return decoding.promise;
+    });
+    const importing = state().importBeat(file("Long.m4a"));
+    expect(state().message).toMatchObject({ tone: "info" });
+    decoding.resolve(asset("beat-1"));
+    await importing;
+    expect(state().message).toBeNull();
+  });
+
+  it("adds, replaces and removes a beat", async () => {
+    await open({ vocal: oldVocal });
+    await state().importBeat(file("Afro 104.mp3"));
+    expect(state().project.beat).toMatchObject({ id: "beat-1", name: "Afro 104" });
+    await state().importBeat(file("Slow.mp3"));
+    expect(state().project.beat).toMatchObject({ id: "beat-2", name: "Slow" });
+    await state().removeBeat();
+    expect(state().project.beat).toBeNull();
+    expect(fakes.log.filter((entry) => entry.startsWith("delete"))).toEqual([
+      "delete beat-1",
+      "delete beat-2",
+    ]);
+  });
+});
+
+describe("recording", () => {
+  it("notes the take before it starts, then saves it and lets go of the microphone", async () => {
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    expect(fakes.log).toEqual([`save vocal=undefined pending=${id}`, `record ${id}`]);
+    state().stopRecording();
+    expect(fakes.recorder.stop).toHaveBeenCalledOnce();
+    fakes.finishTake();
+    await done;
+    expect(state()).toMatchObject({ phase: "idle", isStored: true, message: null });
+    expect(state().project).toMatchObject({ vocal: { id }, pendingTake: null });
+    expect(fakes.recorder.close).toHaveBeenCalledOnce();
+  });
+
+  it("counts the singer in", async () => {
+    const seen: (number | null)[] = [];
+    studio.subscribe(({ countdown }) => seen.push(countdown));
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    expect([...new Set(seen)]).toEqual([null, 3, 2, 1]);
+    fakes.finishTake();
+    await done;
+  });
+
+  it("can be called off during the count-in", async () => {
+    const pause = deferred<undefined>();
+    fakes.deps.wait.mockReturnValueOnce(pause.promise);
+    const done = state().record();
+    await vi.waitUntil(() => state().phase === "countdown");
+    state().stopRecording();
+    pause.resolve(undefined);
+    await done;
+    expect(state().phase).toBe("idle");
+    expect(fakes.recorder.start).not.toHaveBeenCalled();
+    expect(fakes.recorder.close).toHaveBeenCalledOnce();
+    expect(fakes.log).toEqual([]);
+  });
+
+  it("can be called off just before it begins", async () => {
+    const noting = deferred<undefined>();
+    fakes.deps.projects.save.mockImplementationOnce(() => noting.promise);
+    const done = state().record();
+    await vi.waitUntil(() => fakes.deps.projects.save.mock.calls.length > 0);
+    state().stopRecording();
+    noting.resolve(undefined);
+    await done;
+    expect(fakes.recorder.start).not.toHaveBeenCalled();
+    expect(state()).toMatchObject({ phase: "idle", message: null });
+    expect(state().project.pendingTake).toBeNull();
+  });
+
+  it("starts once however often Record is pressed", async () => {
+    const attempts = [state().record(), state().record(), state().record()];
+    await vi.waitUntil(() => state().phase === "recording");
+    fakes.finishTake();
+    await Promise.all(attempts);
+    expect(fakes.recorder.start).toHaveBeenCalledOnce();
+  });
+
+  it("stops playback first, and plays the beat to the singer", async () => {
+    await open({ vocal: oldVocal, beat, beatGainDb: -9 });
+    await state().play();
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    expect(fakes.player.pause).toHaveBeenCalled();
+    expect(fakes.recorder.start.mock.lastCall?.[0].beat).toMatchObject({
+      asset: { id: "beat" },
+      gainDb: -9,
+      muted: false,
+    });
+    fakes.finishTake();
+    await done;
+  });
+
+  it("lines a take up with the beat, starting from the device's usual nudge", async () => {
+    await open({ beat });
+    fakes.deps.deviceSettings.lastNudgeMs = -35;
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    fakes.finishTake();
+    await done;
+    expect(state().project).toMatchObject({ vocalOffsetFrames: -1_440, nudgeMs: -35 });
+  });
+
+  it("removes the old take last", async () => {
+    await open({ vocal: oldVocal });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    fakes.finishTake();
+    await done;
+    expect(fakes.log).toEqual([
+      `save vocal=old-vocal pending=${id}`,
+      `record ${id}`,
+      `save vocal=${id} pending=undefined`,
+      "delete old-vocal",
+    ]);
+  });
+
+  it("keeps the old take when the new one cannot be saved", async () => {
+    await open({ vocal: oldVocal });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    fakes.deps.projects.save.mockRejectedValueOnce(new DOMException("", "QuotaExceededError"));
+    fakes.finishTake();
+    await done;
+    expect(state().project.vocal).toEqual(oldVocal);
+    expect(state().message?.text).toBe(describeError("storage-full"));
+    expect(fakes.log).not.toContain("delete old-vocal");
+  });
+
+  it.each([
+    ["mic-lost", /microphone/i],
+    ["storage-full", /space/i],
+    ["limit", /10 minutes/i],
+  ] as const)("keeps the take and explains when it ended by %s", async (reason, text) => {
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    fakes.finishTake({ reason });
+    await done;
+    expect(state().project.vocal?.id).toBe(id);
+    expect(state().message).toMatchObject({
+      tone: "info",
+      text: expect.stringMatching(text) as string,
+    });
+  });
+
+  it("explains a blocked microphone and leaves the project alone", async () => {
+    const project = await open({ vocal: oldVocal });
+    fakes.recorder.open.mockRejectedValue(new EngineError("mic-blocked"));
+    await state().record();
+    expect(state()).toMatchObject({ phase: "idle", project });
+    expect(state().message?.text).toBe(describeError("mic-blocked"));
+    expect(fakes.recorder.close).toHaveBeenCalled();
+  });
+
+  it("can still recover a take after the engine itself failed", async () => {
+    await open({});
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    fakes.failTake(new EngineError("internal"));
+    await done;
+    expect(fakes.saved.get(state().project.id)?.pendingTake?.assetId).toBe(id);
+  });
+
+  it("finishes and saves the take when the studio is closed", async () => {
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    const id = pendingId();
+    const closing = state().close();
+    expect(fakes.recorder.stop).toHaveBeenCalledOnce();
+    fakes.finishTake();
+    await Promise.all([done, closing]);
+    expect(fakes.saved.get(state().project.id)?.vocal?.id).toBe(id);
+  });
+
+  it("forgets a take that failed", async () => {
+    await open({ vocal: oldVocal });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    fakes.failTake(new EngineError("empty-file"));
+    await done;
+    expect(state().project).toMatchObject({ vocal: oldVocal, pendingTake: null });
+    expect(fakes.saved.get(state().project.id)?.pendingTake).toBeNull();
+  });
+});
+
+describe("reopening", () => {
+  const pendingTake = { assetId: "cut-off", vocalOffsetFrames: -1_440 };
+
+  it("recovers a take that was cut off", async () => {
+    await open({ beat, pendingTake });
+    expect(state().project).toMatchObject({
+      vocal: { id: "cut-off" },
+      vocalOffsetFrames: -1_440,
+      pendingTake: null,
+    });
+    expect(state().message).toMatchObject({ tone: "info" });
+  });
+
+  it("carries on when nothing usable was captured", async () => {
+    fakes.engine.recoverTake.mockResolvedValue(null);
+    await open({ vocal: oldVocal, pendingTake });
+    expect(state().project).toMatchObject({ vocal: oldVocal, pendingTake: null });
+    expect(state().recoveredTake).toBeNull();
+  });
+
+  it.each([
+    ["new", "cut-off", "delete old-vocal"],
+    ["old", "old-vocal", "delete cut-off"],
+  ] as const)("asks which take to keep, and keeps the %s one", async (choice, kept, deleted) => {
+    await open({ vocal: oldVocal, pendingTake });
+    expect(state().recoveredTake?.id).toBe("cut-off");
+    await state().chooseTake(choice);
+    expect(state().project).toMatchObject({ vocal: { id: kept }, pendingTake: null });
+    expect(state().recoveredTake).toBeNull();
+    expect(fakes.log.at(-1)).toBe(deleted);
+  });
+
+  it("does not record over an unanswered question", async () => {
+    await open({ vocal: oldVocal, pendingTake });
+    await state().record();
+    expect(fakes.recorder.open).not.toHaveBeenCalled();
+  });
+
+  it("lets other tabs in once it is closed", async () => {
+    const release = vi.fn();
+    fakes.deps.lockProject.mockResolvedValue(release);
+    await open({ vocal: oldVocal });
+    expect(release).not.toHaveBeenCalled();
+    await state().close();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("keeps other tabs out of a project it has just created", async () => {
+    await state().importVocal(file());
+    expect(fakes.deps.lockProject).toHaveBeenCalledWith(state().project.id);
+  });
+
+  it("says when the project is missing", async () => {
+    await state().open("nowhere");
+    expect(state().phase).toBe("missing");
+  });
+
+  it("stays out of a project that is open in another tab", async () => {
+    fakes.deps.lockProject.mockResolvedValue(null);
+    const project = await open({ vocal: oldVocal, pendingTake });
+    expect(state().phase).toBe("busy");
+    expect(fakes.engine.recoverTake).not.toHaveBeenCalled();
+    await state().record();
+    expect(fakes.saved.get(project.id)).toEqual(project);
+  });
+});
+
+describe("playback", () => {
+  it("plays from where it stands, and pauses there", async () => {
+    await open({ vocal: oldVocal });
+    state().seek(96_000);
+    await state().play();
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 96_000);
+    expect(state().playing).toBe(true);
+    fakes.heard.position = 120_000;
+    state().pause();
+    expect(state()).toMatchObject({ playing: false, position: 120_000 });
+  });
+
+  it("jumps while playing", async () => {
+    await open({ vocal: oldVocal });
+    await state().play();
+    state().seek(240_000);
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 240_000);
+    expect(state().playing).toBe(true);
+  });
+
+  it("goes back to the start at the end, and stays put when interrupted", async () => {
+    await open({ vocal: oldVocal });
+    await state().play();
+    fakes.stopPlayback(100_000);
+    expect(state()).toMatchObject({ playing: false, position: 100_000 });
+    await state().play();
+    fakes.stopPlayback(479_900);
+    expect(state()).toMatchObject({ playing: false, position: 0 });
+  });
+
+  it("does nothing without audio", async () => {
+    await state().play();
+    expect(fakes.player.play).not.toHaveBeenCalled();
+  });
+
+  it("explains when playback fails", async () => {
+    await open({ vocal: oldVocal });
+    fakes.player.play.mockRejectedValue(new EngineError("asset-missing"));
+    await state().play();
+    expect(state()).toMatchObject({ playing: false, message: { tone: "error" } });
+  });
+});
+
+describe("mixing", () => {
+  it("is heard at once and saved shortly after", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().setBeatGain(-12);
+    state().setBeatMuted(true);
+    state().setNudge(40);
+    expect(fakes.player.update.mock.lastCall?.[0].mix).toEqual({
+      vocalOffsetFrames: 1_920,
+      beatGainDb: -12,
+      beatMuted: true,
+    });
+    expect(fakes.log).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fakes.log).toHaveLength(1);
+    expect(fakes.saved.get(state().project.id)).toMatchObject({ nudgeMs: 40, beatGainDb: -12 });
+  });
+
+  it("remembers a take's nudge for the next one, within its limits", async () => {
+    await open({ vocal: oldVocal, beat, isSungToBeat: true });
+    state().setNudge(9_999);
+    expect(state().project.nudgeMs).toBe(500);
+    expect(fakes.deps.deviceSettings.lastNudgeMs).toBe(500);
+  });
+
+  it("does not learn anything about the device from nudging an uploaded vocal", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().setNudge(120);
+    expect(fakes.deps.deviceSettings.lastNudgeMs).toBe(0);
+  });
+
+  it("keeps the beat level within its limits", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().setBeatGain(40);
+    expect(state().project.beatGainDb).toBe(6);
+  });
+
+  it("shows whether everything is saved", async () => {
+    await open({ vocal: oldVocal, beat });
+    expect(state().isSaved).toBe(true);
+    state().setBeatGain(-3);
+    expect(state().isSaved).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().isSaved).toBe(true);
+  });
+
+  it("keeps a change made while something else is being saved", async () => {
+    await open({ vocal: oldVocal });
+    const save = deferred<undefined>();
+    fakes.deps.projects.save.mockImplementationOnce(() => save.promise);
+    const importing = state().importBeat(file("Slow.mp3"));
+    await vi.waitUntil(() => fakes.deps.projects.save.mock.calls.length > 0);
+    state().rename("Final mix");
+    save.resolve(undefined);
+    await importing;
+    expect(state().project).toMatchObject({ name: "Final mix", beat: { name: "Slow" } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fakes.saved.get(state().project.id)).toEqual(state().project);
+  });
+
+  it("does not lose the last change when the studio closes", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().rename("  Final mix ");
+    await state().close();
+    expect(fakes.saved.get(state().project.id)?.name).toBe("Final mix");
+  });
+
+  it("does not accept an empty name", async () => {
+    await open({ vocal: oldVocal, name: "Keep me" });
+    state().rename("   ");
+    expect(state().project.name).toBe("Keep me");
+  });
+});
+
+describe("exporting", () => {
+  it("hands over a named file", async () => {
+    await open({ ...withBeat(createProject(0), beat), vocal: oldVocal, name: "Hook: v2/final" });
+    await state().exportWav("mix");
+    expect(fakes.engine.exportWav.mock.lastCall?.[1]).toBe("mix");
+    expect(fakes.deps.saveFile).toHaveBeenCalledWith(expect.any(File), "Hook v2final.wav");
+    await state().exportWav("vocal");
+    expect(fakes.deps.saveFile).toHaveBeenLastCalledWith(
+      expect.any(File),
+      "Hook v2final (vocal).wav",
+    );
+    expect(state()).toMatchObject({ phase: "idle", message: { tone: "info" } });
+  });
+
+  it("warns when the mix was too loud", async () => {
+    await open({ vocal: oldVocal, beat });
+    fakes.engine.exportWav.mockResolvedValue({ file: file(), clipped: true });
+    await state().exportWav("mix");
+    expect(state().message?.text).toMatch(/lower the beat/i);
+  });
+});
+
+describe("messages", () => {
+  const codes: Record<EngineErrorCode, true> = {
+    "unsupported-file": true,
+    "empty-file": true,
+    "too-long": true,
+    "storage-full": true,
+    "storage-unavailable": true,
+    "asset-busy": true,
+    "asset-missing": true,
+    "mic-blocked": true,
+    "mic-missing": true,
+    "mic-busy": true,
+    "mic-unsupported": true,
+    cancelled: true,
+    internal: true,
+  };
+
+  it("exist for every error, except for something the user called off", () => {
+    for (const code of Object.keys(codes) as EngineErrorCode[]) {
+      if (code === "cancelled") expect(describeError(code)).toBeNull();
+      else expect(describeError(code)?.length).toBeGreaterThan(20);
+    }
+  });
+
+  it("can be dismissed", async () => {
+    fakes.recorder.open.mockRejectedValue(new EngineError("mic-missing"));
+    await state().record();
+    state().dismissMessage();
+    expect(state().message).toBeNull();
+  });
+});

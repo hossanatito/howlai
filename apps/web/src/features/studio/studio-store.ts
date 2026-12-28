@@ -1,0 +1,442 @@
+import { SAMPLE_RATE } from "@howlsai/engine";
+import {
+  toEngineError,
+  type AudioAsset,
+  type EngineClient,
+  type ExportMode,
+  type ImportOptions,
+  type TrackKind,
+} from "@howlsai/engine/web";
+import { createStore, type StoreApi } from "zustand";
+import {
+  clampBeatGain,
+  clampNudge,
+  createProject,
+  lengthInFrames,
+  titleOf,
+  toRenderSession,
+  withBeat,
+  withTake,
+  withUploadedVocal,
+  type PendingTake,
+  type Project,
+} from "../projects/project";
+import type { ProjectRepository } from "../projects/project-repository";
+import { describeError, describeTakeEnd } from "./error-messages";
+
+const COUNT_IN = [3, 2, 1];
+const COUNT_IN_STEP_MS = 1_000;
+const AUTOSAVE_MS = 1_000;
+/** Playback that stops this close to the end has finished; the rest is the device's own delay. */
+const END_TOLERANCE_FRAMES = SAMPLE_RATE / 2;
+
+export interface StudioDeps {
+  readonly engine: EngineClient;
+  readonly projects: ProjectRepository;
+  /** Keeps other tabs out of a project until the returned function is called. Null if one is in. */
+  lockProject(id: string): Promise<(() => void) | null>;
+  /** What was learned about this device, kept between visits. */
+  readonly deviceSettings: { lastNudgeMs: number };
+  saveFile(file: File, name: string): void;
+  wait(milliseconds: number): Promise<void>;
+}
+
+export type StudioPhase =
+  | "loading"
+  /** There is no project with this id. */
+  | "missing"
+  /** The project is open in another tab. */
+  | "busy"
+  | "idle"
+  | "importing"
+  /** Waiting for the microphone. */
+  | "preparing"
+  | "countdown"
+  | "recording"
+  | "saving"
+  | "exporting";
+
+export interface StudioMessage {
+  readonly tone: "error" | "info";
+  readonly text: string;
+}
+
+export interface StudioState {
+  readonly phase: StudioPhase;
+  readonly project: Project;
+  /** Whether the project exists on this device. A blank one is only stored once it has audio. */
+  readonly isStored: boolean;
+  /** Whether the stored project has every change. */
+  readonly isSaved: boolean;
+  /** How far an import or export is, from 0 to 1. */
+  readonly progress: number | null;
+  readonly countdown: number | null;
+  readonly message: StudioMessage | null;
+  /** A take that was cut off while another one exists. The user has to choose. */
+  readonly recoveredTake: AudioAsset | null;
+  readonly playing: boolean;
+  /** Where playback starts next, in frames. */
+  readonly position: number;
+
+  open(id: string): Promise<void>;
+  importVocal(file: File): Promise<void>;
+  importBeat(file: File): Promise<void>;
+  removeBeat(): Promise<void>;
+  /** Calls off the import or export that is under way. */
+  cancelTask(): void;
+  /** Resolves once the take is saved, or recording was given up. */
+  record(): Promise<void>;
+  /** Ends the take, or calls it off if it has not begun. */
+  stopRecording(): void;
+  chooseTake(choice: "old" | "new"): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  seek(frame: number): void;
+  setBeatGain(decibels: number): void;
+  setBeatMuted(muted: boolean): void;
+  setNudge(milliseconds: number): void;
+  rename(name: string): void;
+  exportWav(mode: ExportMode): Promise<void>;
+  dismissMessage(): void;
+  /** Finishes and saves what is under way, then lets go of everything. */
+  close(): Promise<void>;
+
+  /** Values that change all the time, to be read while drawing. */
+  readonly live: {
+    /** The frame being heard. */
+    position(): number;
+    recordedSeconds(): number;
+    onInputLevel(listener: (peak: number) => void): () => void;
+  };
+}
+
+export type StudioStore = StoreApi<StudioState>;
+
+export function createStudioStore(deps: StudioDeps): StudioStore {
+  const { engine, projects, deviceSettings } = deps;
+  const player = engine.createPlayer();
+  const recorder = engine.createRecorder();
+
+  return createStore<StudioState>()((set, get) => {
+    /** The task under way. Only one runs at a time. */
+    let task: Promise<void> = Promise.resolve();
+    let taskControl = new AbortController();
+    let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+    let unlock: (() => void) | null = null;
+
+    player.onStopped((position) => {
+      const isAtEnd = position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
+      set({ playing: false, position: isAtEnd ? 0 : position });
+    });
+
+    function report(reason: unknown): void {
+      const { code } = toEngineError(reason);
+      if (code === "internal") console.error(reason);
+      const text = describeError(code);
+      if (text) set({ message: { tone: "error", text } });
+    }
+
+    function inform(text: string | null): void {
+      set({ message: text ? { tone: "info", text } : null });
+    }
+
+    /** Runs `work` unless something else is going on, and explains whatever goes wrong. */
+    async function run(phase: StudioPhase, work: () => Promise<void>): Promise<void> {
+      if (get().phase !== "idle") return;
+      get().pause();
+      set({ phase, message: null });
+      taskControl = new AbortController();
+      task = work()
+        .catch(report)
+        .finally(() => {
+          set({ phase: "idle", progress: null, countdown: null });
+        });
+      await task;
+    }
+
+    function runWhenSettled(phase: StudioPhase, work: () => Promise<void>): Promise<void> {
+      return get().recoveredTake ? Promise.resolve() : run(phase, work);
+    }
+
+    /**
+     * Saves a change and only then shows it, so that a failed save changes nothing. Edits made in
+     * the meantime are kept.
+     */
+    async function commit(change: (project: Project) => Project): Promise<void> {
+      const updatedAt = Date.now();
+      const next = { ...change(get().project), updatedAt };
+      unlock ??= await deps.lockProject(next.id);
+      await projects.save(next);
+      set(({ project }) => ({ project: { ...change(project), updatedAt }, isStored: true }));
+    }
+
+    /** Shows a change at once and saves it once the user pauses. */
+    function edit(change: Partial<Project>): void {
+      set(({ project }) => ({ project: { ...project, ...change }, isSaved: false }));
+      player.update(toRenderSession(get().project)).catch(report);
+      clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(() => void autosave(), AUTOSAVE_MS);
+    }
+
+    async function autosave(): Promise<void> {
+      clearTimeout(autosaveTimer);
+      const { project, isStored, isSaved } = get();
+      if (!isStored || isSaved) return;
+      const next = { ...project, updatedAt: Date.now() };
+      try {
+        await projects.save(next);
+        if (get().project === project) set({ project: next, isSaved: true });
+      } catch (reason) {
+        report(reason);
+      }
+    }
+
+    /** The project no longer uses this audio. If deleting fails, the next clean-up gets it. */
+    async function discard(asset: { readonly id: string } | null): Promise<void> {
+      if (asset) await engine.deleteAssets([asset.id]).catch(() => undefined);
+    }
+
+    async function importTrack(
+      file: File,
+      kind: TrackKind,
+      place: (project: Project, asset: AudioAsset) => Project,
+    ): Promise<void> {
+      const replaced = get().project[kind];
+      const options: ImportOptions = {
+        signal: taskControl.signal,
+        onProgress: (progress) => {
+          set({ progress });
+        },
+        onHeavyFile: () => {
+          inform(
+            "This browser has to load the whole song at once, so a long one can take a while.",
+          );
+        },
+      };
+      const asset = await engine.importFile(file, kind, options);
+      await commit((project) => place(project, asset));
+      set({ message: null });
+      await discard(replaced);
+    }
+
+    /** Puts a finished or recovered take in place of the current vocal. */
+    async function keepTake(take: AudioAsset, vocalOffsetFrames: number): Promise<void> {
+      const replaced = get().project.vocal;
+      const nudgeMs = deviceSettings.lastNudgeMs;
+      await commit((project) => ({
+        ...withTake(project, take, vocalOffsetFrames, nudgeMs),
+        pendingTake: null,
+      }));
+      set({ recoveredTake: null, position: 0 });
+      await discard(replaced);
+    }
+
+    const forgetPendingTake = () => commit((project) => ({ ...project, pendingTake: null }));
+
+    async function recoverPendingTake({ assetId, vocalOffsetFrames }: PendingTake): Promise<void> {
+      const take = await engine.recoverTake(assetId);
+      if (!take) {
+        await forgetPendingTake();
+      } else if (get().project.vocal) {
+        set({ recoveredTake: take });
+      } else {
+        await keepTake(take, vocalOffsetFrames);
+        inform("Your last recording was cut off. We saved everything up to that point.");
+      }
+    }
+
+    async function recordTake(): Promise<void> {
+      const { signal } = taskControl;
+      await recorder.open();
+      for (const countdown of COUNT_IN) {
+        signal.throwIfAborted();
+        set({ phase: "countdown", countdown });
+        await deps.wait(COUNT_IN_STEP_MS);
+      }
+      signal.throwIfAborted();
+
+      const assetId = crypto.randomUUID();
+      const { beat, beatGainDb, beatMuted } = get().project;
+      const { vocalOffsetFrames } = recorder;
+      await commit((project) => ({ ...project, pendingTake: { assetId, vocalOffsetFrames } }));
+      try {
+        signal.throwIfAborted();
+        set({ phase: "recording", countdown: null });
+        const take = await recorder.start({
+          assetId,
+          beat: beat && { asset: beat, gainDb: beatGainDb, muted: beatMuted },
+        });
+        set({ phase: "saving" });
+        await keepTake(take.asset, take.vocalOffsetFrames);
+        inform(describeTakeEnd(take.reason));
+      } catch (reason) {
+        // Unless it is clear that nothing was kept, reopening the project will look for the take.
+        const { code } = toEngineError(reason);
+        if (code === "empty-file" || code === "cancelled") await forgetPendingTake();
+        throw reason;
+      }
+    }
+
+    return {
+      phase: "idle",
+      project: createProject(),
+      isStored: false,
+      isSaved: true,
+      progress: null,
+      countdown: null,
+      message: null,
+      recoveredTake: null,
+      playing: false,
+      position: 0,
+
+      open: async (id) => {
+        set({ phase: "loading" });
+        try {
+          unlock = await deps.lockProject(id);
+          if (!unlock) {
+            set({ phase: "busy" });
+            return;
+          }
+          const project = await projects.get(id);
+          if (!project) {
+            set({ phase: "missing" });
+            return;
+          }
+          set({ project, isStored: true });
+          if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
+          set({ phase: "idle" });
+        } catch (reason) {
+          report(reason);
+          set({ phase: "missing" });
+        }
+      },
+
+      importVocal: (file) =>
+        runWhenSettled("importing", () =>
+          importTrack(file, "vocal", (project, vocal) =>
+            withUploadedVocal(project, vocal, file.name),
+          ),
+        ),
+      importBeat: (file) =>
+        runWhenSettled("importing", () =>
+          importTrack(file, "beat", (project, asset) =>
+            withBeat(project, { ...asset, name: titleOf(file.name) || "Beat" }),
+          ),
+        ),
+      removeBeat: () =>
+        runWhenSettled("saving", async () => {
+          const { beat } = get().project;
+          await commit((project) => ({ ...project, beat: null }));
+          await discard(beat);
+        }),
+      cancelTask: () => {
+        taskControl.abort();
+      },
+
+      record: () =>
+        runWhenSettled("preparing", async () => {
+          try {
+            await recordTake();
+          } finally {
+            await recorder.close();
+          }
+        }),
+      stopRecording: () => {
+        taskControl.abort();
+        if (get().phase === "recording") recorder.stop();
+      },
+      chooseTake: (choice) =>
+        run("saving", async () => {
+          const { recoveredTake, project } = get();
+          if (!recoveredTake) return;
+          if (choice === "new") {
+            await keepTake(recoveredTake, project.pendingTake?.vocalOffsetFrames ?? 0);
+          } else {
+            await forgetPendingTake();
+            set({ recoveredTake: null });
+            await discard(recoveredTake);
+          }
+        }),
+
+      play: async () => {
+        const { phase, project, position } = get();
+        if (phase !== "idle" || lengthInFrames(project) === 0) return;
+        set({ playing: true, message: null });
+        try {
+          await player.play(toRenderSession(project), position);
+        } catch (reason) {
+          set({ playing: false });
+          report(reason);
+        }
+      },
+      pause: () => {
+        if (get().playing) set({ playing: false, position: player.pause() });
+      },
+      seek: (frame) => {
+        const position = Math.min(Math.max(0, Math.round(frame)), lengthInFrames(get().project));
+        set({ position });
+        if (get().playing) void get().play();
+      },
+
+      setBeatGain: (decibels) => {
+        edit({ beatGainDb: clampBeatGain(decibels) });
+      },
+      setBeatMuted: (beatMuted) => {
+        edit({ beatMuted });
+      },
+      setNudge: (milliseconds) => {
+        const nudgeMs = clampNudge(milliseconds);
+        if (get().project.isSungToBeat) deviceSettings.lastNudgeMs = nudgeMs;
+        edit({ nudgeMs });
+      },
+      rename: (name) => {
+        if (name.trim()) edit({ name: name.trim() });
+      },
+
+      exportWav: (mode) =>
+        runWhenSettled("exporting", async () => {
+          const { project } = get();
+          const { file, clipped } = await engine.exportWav(toRenderSession(project), mode, {
+            signal: taskControl.signal,
+            onProgress: (progress) => {
+              set({ progress });
+            },
+          });
+          deps.saveFile(file, exportName(project.name, mode));
+          inform(
+            clipped && project.beat && mode === "mix"
+              ? "Your WAV is saved, but the loudest parts are distorted. Lower the beat and export again."
+              : "Your WAV is saved. Look in your downloads.",
+          );
+        }),
+      dismissMessage: () => {
+        set({ message: null });
+      },
+
+      close: async () => {
+        get().stopRecording();
+        get().pause();
+        await task;
+        await autosave();
+        await player.dispose();
+        unlock?.();
+        unlock = null;
+      },
+
+      live: {
+        position: () => {
+          const { playing, position, project } = get();
+          return playing ? Math.min(player.position, lengthInFrames(project)) : position;
+        },
+        recordedSeconds: () => recorder.elapsedSeconds,
+        onInputLevel: (listener) => recorder.onLevel(listener),
+      },
+    };
+  });
+}
+
+/** Leaves out characters that some systems do not allow in file names. */
+function exportName(projectName: string, mode: ExportMode): string {
+  const name = projectName.replace(/[<>:"/\\|?*\p{Cc}]/gu, "").trim() || "HowlsAI";
+  return mode === "vocal" ? `${name} (vocal).wav` : `${name}.wav`;
+}

@@ -96,7 +96,7 @@ importers:
         version: 0.0.103
 
   packages/presets:
-    devDependencies:
+    dependencies:
       '@howlsai/engine':
         specifier: workspace:*
         version: link:../engine

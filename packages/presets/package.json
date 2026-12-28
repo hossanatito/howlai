@@ -11,7 +11,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
-  "devDependencies": {
+  "dependencies": {
     "@howlsai/engine": "workspace:*"
   }
 }

@@ -1,0 +1,123 @@
+import type { AudioAsset, EngineClient, Player, Recorder, Take } from "@howlsai/engine/web";
+import { vi } from "vitest";
+import type { Project } from "../projects/project";
+import type { StudioDeps } from "./studio-store";
+
+export const asset = (id: string, frames = 480_000, channels: 1 | 2 = 1): AudioAsset => ({
+  id,
+  frames,
+  channels,
+  peaks: new Float32Array(),
+});
+
+/** A promise that the test settles by hand. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Everything the studio needs, in memory. `log` records what happened to storage, in order. */
+export function createFakes() {
+  const log: string[] = [];
+  const saved = new Map<string, Project>();
+  let stoppedListener: (position: number) => void = () => undefined;
+  let ids = 0;
+
+  const heard = { position: 0 };
+  const player = {
+    play: vi.fn<Player["play"]>(() => Promise.resolve()),
+    pause: vi.fn<Player["pause"]>(() => heard.position),
+    update: vi.fn<Player["update"]>(() => Promise.resolve()),
+    get position() {
+      return heard.position;
+    },
+    playing: false,
+    onStopped: (listener: (position: number) => void) => {
+      stoppedListener = listener;
+      return () => undefined;
+    },
+    dispose: vi.fn<Player["dispose"]>(() => Promise.resolve()),
+  } satisfies Player;
+
+  let take = deferred<Take>();
+  const recorder = {
+    open: vi.fn<Recorder["open"]>(() => Promise.resolve()),
+    start: vi.fn<Recorder["start"]>(({ assetId }) => {
+      log.push(`record ${assetId}`);
+      return take.promise;
+    }),
+    stop: vi.fn<Recorder["stop"]>(),
+    vocalOffsetFrames: -1_440,
+    elapsedSeconds: 0,
+    onLevel: () => () => undefined,
+    close: vi.fn<Recorder["close"]>(() => Promise.resolve()),
+  } satisfies Recorder;
+
+  const engine = {
+    importFile: vi.fn<EngineClient["importFile"]>((_, kind) =>
+      Promise.resolve(asset(`${kind}-${++ids}`, 480_000, kind === "beat" ? 2 : 1)),
+    ),
+    exportWav: vi.fn<EngineClient["exportWav"]>(() =>
+      Promise.resolve({ file: new File([], "export"), clipped: false }),
+    ),
+    recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),
+    deleteAssets: vi.fn<EngineClient["deleteAssets"]>((deleted) => {
+      log.push(...deleted.map((id) => `delete ${id}`));
+      return Promise.resolve();
+    }),
+    sweepAssets: vi.fn<EngineClient["sweepAssets"]>(() => Promise.resolve()),
+    createPlayer: () => player,
+    createRecorder: () => recorder,
+  } satisfies EngineClient;
+
+  const deps = {
+    engine,
+    projects: {
+      list: () => Promise.resolve([...saved.values()]),
+      get: (id) => Promise.resolve(saved.get(id) ?? null),
+      save: vi.fn((project: Project) => {
+        log.push(`save vocal=${project.vocal?.id} pending=${project.pendingTake?.assetId}`);
+        saved.set(project.id, project);
+        return Promise.resolve();
+      }),
+      remove: (id) => {
+        saved.delete(id);
+        return Promise.resolve();
+      },
+    },
+    lockProject: vi.fn<StudioDeps["lockProject"]>(() => Promise.resolve(() => undefined)),
+    deviceSettings: { lastNudgeMs: 0 },
+    saveFile: vi.fn<StudioDeps["saveFile"]>(),
+    wait: vi.fn<StudioDeps["wait"]>(() => Promise.resolve()),
+  } satisfies StudioDeps;
+
+  return {
+    deps,
+    log,
+    saved,
+    player,
+    /** Where playback is. */
+    heard,
+    recorder,
+    engine,
+    /** Ends the take being recorded. */
+    finishTake: (result: Partial<Take> = {}) => {
+      const [{ assetId, beat }] = recorder.start.mock.lastCall ?? [{ assetId: "none", beat: null }];
+      const vocalOffsetFrames = beat ? recorder.vocalOffsetFrames : 0;
+      take.resolve({ asset: asset(assetId), vocalOffsetFrames, reason: "stopped", ...result });
+      take = deferred();
+    },
+    failTake: (reason: unknown) => {
+      take.reject(reason);
+      take = deferred();
+    },
+    stopPlayback: (position: number) => {
+      stoppedListener(position);
+    },
+  };
+}

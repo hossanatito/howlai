@@ -1,3 +1,3 @@
-export const presets: readonly unknown[] = [
-  { version: 1, id: "clean", name: "Clean", modules: [] },
-];
+import type { Preset } from "@howlsai/engine";
+
+export const presets: readonly Preset[] = [{ version: 1, id: "clean", name: "Clean", modules: [] }];

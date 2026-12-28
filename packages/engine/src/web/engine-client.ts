@@ -12,12 +12,20 @@ import type {
 import { EngineRecorder, type Recorder } from "./recorder";
 import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
 
+/** Songs above this length are heavy to decode in one go: 5 minutes of stereo take 115 MB. */
+const HEAVY_SECONDS = 5 * 60;
+
 export type TaskOptions = Pick<CallOptions, "signal" | "onProgress">;
+
+export interface ImportOptions extends TaskOptions {
+  /** Called when a long file has to be loaded whole, which a small phone may not manage. */
+  readonly onHeavyFile?: () => void;
+}
 
 /** The engine as the app sees it. Everything heavy happens in a worker. */
 export interface EngineClient {
   /** Decodes an audio file and stores it on the device. */
-  importFile(file: File, kind: TrackKind, options?: TaskOptions): Promise<AudioAsset>;
+  importFile(file: File, kind: TrackKind, options?: ImportOptions): Promise<AudioAsset>;
   createPlayer(): Player;
   createRecorder(): Recorder;
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
@@ -58,12 +66,13 @@ async function importFile(
   rpc: RpcClient<EngineApi>,
   file: File,
   kind: TrackKind,
-  options?: TaskOptions,
+  options?: ImportOptions,
 ): Promise<AudioAsset> {
   const id = crypto.randomUUID();
   const result = await rpc.call("importFile", { id, kind, file }, options);
   if (result.status === "imported") return result.asset;
 
+  if (result.seconds > HEAVY_SECONDS) options?.onHeavyFile?.();
   const buffer = await decodeWholeFile(file);
   options?.signal?.throwIfAborted();
   const { port1, port2 } = new MessageChannel();

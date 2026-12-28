@@ -43,7 +43,7 @@ export interface CapturedTake {
 export type ImportResult =
   | { readonly status: "imported"; readonly asset: AudioAsset }
   /** The file is fine, but the worker has no decoder for it. */
-  | { readonly status: "needs-fallback" };
+  | { readonly status: "needs-fallback"; readonly seconds: number };
 
 export interface StartPreviewParams {
   readonly session: RenderSession;

@@ -28,7 +28,7 @@ export async function importFile(
     const seconds = (await track.getDurationFromMetadata()) ?? (await track.computeDuration());
     if (seconds > MAX_SECONDS + LENGTH_TOLERANCE_SECONDS) throw new EngineError("too-long");
     await requireSpace(store, seconds * SAMPLE_RATE * (kind === "beat" ? 2 : 1) * BYTES_PER_SAMPLE);
-    if (!(await track.canDecode())) return { status: "needs-fallback" };
+    if (!(await track.canDecode())) return { status: "needs-fallback", seconds };
 
     const asset = await writeAsset(store, id, kind, async (writer) => {
       for await (const sample of new AudioSampleSink(track).samples()) {

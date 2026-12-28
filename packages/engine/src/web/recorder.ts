@@ -59,6 +59,8 @@ interface Session {
 /** The take being recorded. */
 interface Recording {
   readonly startsAt: number;
+  /** The latest reading. Once a phone call has stopped the audio, the browser reports nothing. */
+  vocalOffsetFrames: number;
   /** Passes audio on to the worker. */
   readonly forward: (message: PcmMessage) => void;
 }
@@ -66,6 +68,8 @@ interface Recording {
 export class EngineRecorder implements Recorder {
   private session: Session | null = null;
   private recording: Recording | null = null;
+  /** Set by `stop`, which may come while the beat is still being prepared. */
+  private isStopRequested = false;
   private readonly levelListeners = new Set<(peak: number) => void>();
 
   constructor(private readonly rpc: RpcClient<EngineApi>) {}
@@ -121,50 +125,26 @@ export class EngineRecorder implements Recorder {
   async start({ assetId, beat }: RecordOptions): Promise<Take> {
     const { session } = this;
     if (!session || this.recording) throw new EngineError("internal", "Not ready to record");
-    const { context, capture, playback } = session;
-    const { sampleRate } = context;
-
+    this.isStopRequested = false;
     if (beat) {
       const mix = { vocalOffsetFrames: 0, beatGainDb: beat.gainDb, beatMuted: beat.muted };
-      await playback.prepare({
+      await session.playback.prepare({
         session: { vocal: null, beat: beat.asset, mix, modules: [] },
         mode: "beat",
         fromFrame: 0,
         leadSeconds: BEAT_LEAD_SECONDS,
       });
     }
-
-    const { port1, port2 } = new MessageChannel();
-    const params = { id: assetId, sampleRate, port: port2 };
-    const taken = this.rpc.call("captureTake", params, { transfer: [port2] });
-    const atFrame = Math.ceil((context.currentTime + START_DELAY_SECONDS) * sampleRate);
-    this.recording = {
-      startsAt: atFrame / sampleRate,
-      forward: (message) => {
-        const transfer =
-          message.type === "audio" ? message.channels.map(({ buffer }) => buffer) : [];
-        port1.postMessage(message, transfer);
-      },
-    };
-    const maxFrames = Math.ceil((MAX_TAKE_FRAMES / SAMPLE_RATE) * sampleRate);
-    send(capture, { type: "record", atFrame, maxFrames });
-    if (beat) playback.start(atFrame);
-
     const wakeLock = await keepScreenOn();
     try {
-      const { asset, reason } = await taken;
-      return { asset, reason, vocalOffsetFrames: beat ? this.vocalOffsetFrames : 0 };
+      return await this.capture(session, assetId, beat !== null);
     } finally {
-      // The worker may have ended the take itself, so the audio thread might still be recording.
-      send(capture, { type: "stop", reason: "stopped" });
-      playback.stop();
-      port1.close();
-      this.recording = null;
       void wakeLock?.release();
     }
   }
 
   stop(): void {
+    this.isStopRequested = true;
     if (this.session && this.recording)
       send(this.session.capture, { type: "stop", reason: "stopped" });
   }
@@ -181,12 +161,53 @@ export class EngineRecorder implements Recorder {
     if (session && session.context.state !== "closed") await session.context.close();
   }
 
+  /** Records from the same moment that the beat starts, if there is one. */
+  private async capture(
+    { context, capture, playback }: Session,
+    id: string,
+    hasBeat: boolean,
+  ): Promise<Take> {
+    const { sampleRate } = context;
+    const { port1, port2 } = new MessageChannel();
+    const taken = this.rpc.call(
+      "captureTake",
+      { id, sampleRate, port: port2 },
+      { transfer: [port2] },
+    );
+    const atFrame = Math.ceil((context.currentTime + START_DELAY_SECONDS) * sampleRate);
+    const recording: Recording = {
+      startsAt: atFrame / sampleRate,
+      vocalOffsetFrames: this.vocalOffsetFrames,
+      forward: (message) => {
+        const transfer =
+          message.type === "audio" ? message.channels.map(({ buffer }) => buffer) : [];
+        port1.postMessage(message, transfer);
+      },
+    };
+    this.recording = recording;
+    const maxFrames = Math.ceil((MAX_TAKE_FRAMES / SAMPLE_RATE) * sampleRate);
+    send(capture, { type: "record", atFrame, maxFrames });
+    if (hasBeat) playback.start(atFrame);
+    if (this.isStopRequested) this.stop();
+    try {
+      const { asset, reason } = await taken;
+      return { asset, reason, vocalOffsetFrames: hasBeat ? recording.vocalOffsetFrames : 0 };
+    } finally {
+      // The worker may have ended the take itself, so the audio thread might still be recording.
+      send(capture, { type: "stop", reason: "stopped" });
+      playback.stop();
+      port1.close();
+      this.recording = null;
+    }
+  }
+
   private receive(event: CaptureEvent): void {
     if (event.type === "level") {
       for (const listener of this.levelListeners) listener(event.peak);
-    } else if (event.type === "audio") {
-      this.recording?.forward(event);
-    } else {
+    } else if (event.type === "audio" && this.recording) {
+      this.recording.vocalOffsetFrames = this.vocalOffsetFrames;
+      this.recording.forward(event);
+    } else if (event.type === "ended") {
       this.end(event.reason);
     }
   }
