@@ -32,6 +32,8 @@ export class EnginePlayer implements Player {
   private node: Promise<PlaybackNode> | null = null;
   private readonly listeners = new Set<(position: number) => void>();
   private isPlaying = false;
+  /** What should be heard, which can be ahead of what the engine renders. */
+  private session: RenderSession | null = null;
   private startFrame = 0;
   /** The context time playback began at, or null before it has. */
   private startedAt: number | null = null;
@@ -52,6 +54,7 @@ export class EnginePlayer implements Player {
 
   async play(session: RenderSession, fromFrame: number): Promise<void> {
     const attempt = ++this.latest;
+    this.session = session;
     this.startFrame = fromFrame;
     this.startedAt = null;
     this.isPlaying = true;
@@ -79,9 +82,12 @@ export class EnginePlayer implements Player {
   async update(session: RenderSession): Promise<void> {
     if (!this.isPlaying) return;
     const attempt = this.latest;
+    this.session = session;
     const { mix, modules } = session;
     const isApplied = await this.rpc.call("updatePreview", { mix, modules });
-    if (!isApplied && attempt === this.latest) await this.play(session, this.position);
+    if (isApplied || attempt !== this.latest) return;
+    // Another change may have come while this one was on its way.
+    await this.play(this.session, this.position);
   }
 
   onStopped(listener: (position: number) => void): () => void {
