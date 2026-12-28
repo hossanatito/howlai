@@ -51,8 +51,9 @@ public will see first.
 ## Changes to the PRD that need the founder's yes
 
 1. **Our own noise cleanup instead of RNNoise.** In a [test](../../spikes/2026-12-28-noise-cleanup.md),
-   RNNoise erased three of nine held notes when there was hiss behind them. Ours kept every note. It
-   cleans less, though: gaps get about 13 dB quieter, where RNNoise makes them silent.
+   RNNoise cut pieces out of 8 of 36 real recordings of scales and held notes when there was hiss behind
+   them, all by women. Song excerpts came through whole. Ours lost nothing anywhere. It cleans less,
+   though: gaps get about 13 dB quieter, where RNNoise makes them silent.
 2. **M4A only where the browser can encode it; MP3 everywhere.** Shipping our own AAC encoder may need
    a patent licence, because the AAC pool asks for one from anyone who distributes an encoder. The
    browser's own encoder avoids that. MP3 covers every browser.
@@ -270,8 +271,9 @@ each card the user has adjusted. Older projects open with defaults.
 
 ## Test vocals
 
-Real singing is needed to judge Tune, the shifter and the cleanup. VocalSet, a set of professional
-singers under a CC BY 4.0 licence, fits best. Clips stay out of the repository; tests in the repository
+Real singing is needed to judge Tune, the shifter and the cleanup. The builder uses
+[VocalSet](https://doi.org/10.5281/zenodo.1442513), recordings of professional singers under a CC BY 4.0
+licence: 71 clips from three women and three men so far. Clips stay out of the repository; tests in the repository
 use the synthetic voice, whose pitch is known exactly. Clips from the founder stay welcome, because
 VocalSet has no Afrobeats, rap or gospel.
 
