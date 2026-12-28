@@ -1,6 +1,5 @@
 import { createBlock, type AudioBlock, type FrameSource } from "../audio";
-import { SAMPLE_RATE } from "../constants";
-import type { VoiceAnalysis } from "./analysis";
+import { STUDY_STEP_FRAMES, type VoiceAnalysis } from "./analysis";
 import { PitchListener } from "./pitch-listener";
 import { findPitch } from "./pitch-path";
 import { findPulses } from "./pulses";
@@ -29,9 +28,9 @@ export class VoiceStudy {
 /** Studies a vocal that is already there. Yields progress from 0 to 1. */
 export function* studyVoice(source: FrameSource): Generator<number, VoiceAnalysis, void> {
   const study = new VoiceStudy();
-  const block = createBlock(source.channels, SAMPLE_RATE);
-  for (let position = 0; position < source.frames; position += SAMPLE_RATE) {
-    const frames = Math.min(SAMPLE_RATE, source.frames - position);
+  const block = createBlock(source.channels, STUDY_STEP_FRAMES);
+  for (let position = 0; position < source.frames; position += STUDY_STEP_FRAMES) {
+    const frames = Math.min(STUDY_STEP_FRAMES, source.frames - position);
     source.read(position, block, frames);
     study.add(block, frames);
     yield (LISTENING_SHARE * (position + frames)) / source.frames;

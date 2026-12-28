@@ -1,6 +1,11 @@
 /** The pitch of a voice is known for every 5 ms. */
 export const VOICE_HOP_FRAMES = 240;
 
+/**
+ * How much audio a study goes through between two pauses. Playback runs on the same thread, so this
+ * has to be short enough for a slow phone.
+ */
+export const STUDY_STEP_FRAMES = 6_000;
 /** Neighbouring pulses are never further apart than this. */
 export const MAX_PULSE_GAP_FRAMES = 960;
 

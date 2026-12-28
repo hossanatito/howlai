@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { arraySource, drain, sing } from "../../testing";
+import { STUDY_STEP_FRAMES } from "./analysis";
 import { studyVoice, VoiceStudy } from "./study";
 
 const pitch = new Float32Array(800).fill(180, 50, 700);
@@ -17,10 +18,26 @@ it("gives the same result however the vocal comes in", () => {
   expect(voice.pulses.length).toBeGreaterThan(600);
 });
 
-it("reports progress that only rises, at least once per second of audio", () => {
+it("reports progress that only rises", () => {
   const steps = [...studyVoice(arraySource(audio))];
-  expect(steps.length).toBeGreaterThanOrEqual(8);
   expect(steps).toEqual(steps.toSorted((a, b) => a - b));
   expect(steps[0]).toBeGreaterThanOrEqual(0);
   expect(steps.at(-1)).toBe(1);
+});
+
+it("takes short steps, so that playback goes on meanwhile on a slow phone", () => {
+  let frames = 0;
+  const source = arraySource(audio);
+  const steps = studyVoice({
+    ...source,
+    read: (position, block, count) => {
+      frames += count;
+      source.read(position, block, count);
+    },
+  });
+  while (frames < audio.length) {
+    const before = frames;
+    steps.next();
+    expect(frames - before).toBeLessThanOrEqual(STUDY_STEP_FRAMES);
+  }
 });

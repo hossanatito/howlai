@@ -1,3 +1,4 @@
+import { STUDY_STEP_FRAMES, VOICE_HOP_FRAMES } from "./analysis";
 import { PITCHES_PER_HOP, type HeardPitches } from "./pitch-listener";
 
 const JUMP_PRICE_PER_OCTAVE = 1;
@@ -8,7 +9,7 @@ const SILENCE_SCORE = 0.5;
 const QUIET_DB = 40;
 /** Shorter notes than this are not notes. */
 const MIN_NOTE_HOPS = 8;
-const HOPS_PER_STEP = 1_000;
+const HOPS_PER_STEP = STUDY_STEP_FRAMES / VOICE_HOP_FRAMES;
 
 /** Stands in for a pitch in octaves. */
 const NOT_SUNG = 0;

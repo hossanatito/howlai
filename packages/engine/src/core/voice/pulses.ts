@@ -1,6 +1,6 @@
 import type { FrameSource } from "../audio";
 import { SAMPLE_RATE } from "../constants";
-import { VOICE_HOP_FRAMES } from "./analysis";
+import { STUDY_STEP_FRAMES, VOICE_HOP_FRAMES } from "./analysis";
 import { sungRuns } from "./pitch-path";
 
 /** How far a pulse may lie from where the pitch puts it, as a part of a period. */
@@ -58,7 +58,7 @@ export function* findPulses(
     for (let at = loudest; at + periodAt(at) < end;) {
       at = findNeighbour(tape, at, periodAt(at));
       pulses.push(at);
-      if (at - reported >= SAMPLE_RATE) yield (reported = at) / source.frames;
+      if (at - reported >= STUDY_STEP_FRAMES) yield (reported = at) / source.frames;
     }
   }
   restUntil(source.frames + 2 * VOICE_HOP_FRAMES);

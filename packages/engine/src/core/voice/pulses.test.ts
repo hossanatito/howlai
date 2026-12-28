@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { arraySource, drain, noise, sing } from "../../testing";
-import { MAX_PULSE_GAP_FRAMES } from "./analysis";
+import { MAX_PULSE_GAP_FRAMES, STUDY_STEP_FRAMES } from "./analysis";
 import { findPulses } from "./pulses";
 
 const gaps = (pulses: Int32Array) => Array.from(pulses.subarray(1), (at, i) => at - pulses[i]);
@@ -31,4 +31,15 @@ it("covers the whole take without holes", () => {
 it("spaces pulses evenly where nothing is sung", () => {
   const pulses = drain(findPulses(arraySource(noise(24_000)), new Float32Array(100)));
   expect(new Set(gaps(pulses))).toEqual(new Set([240]));
+});
+
+it("takes short steps, so that playback goes on meanwhile on a slow phone", () => {
+  const pitch = new Float32Array(600).fill(180, 50, 500);
+  const voice = sing(pitch);
+  const steps = [0, ...findPulses(arraySource(voice), pitch)].map((step) => step * voice.length);
+  const sung = steps.filter((frame) => frame > 60 * 240 && frame < 500 * 240);
+  expect(sung.length).toBeGreaterThan(10);
+  sung.slice(1).forEach((frame, i) => {
+    expect(frame - sung[i]).toBeLessThan(STUDY_STEP_FRAMES + 2 * (48_000 / 180));
+  });
 });

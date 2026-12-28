@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { drain, noise, sing } from "../../testing";
+import { STUDY_STEP_FRAMES, VOICE_HOP_FRAMES } from "./analysis";
 import { PitchListener } from "./pitch-listener";
 import { findPitch } from "./pitch-path";
 
@@ -78,4 +79,12 @@ it("does not depend on how the audio is cut into blocks", () => {
 it("copes with a vocal of a few frames, or none", () => {
   expect(listen(new Float32Array(0))).toHaveLength(0);
   expect(listen(new Float32Array(1))).toHaveLength(1);
+});
+
+it("takes short steps, so that playback goes on meanwhile on a slow phone", () => {
+  const listener = new PitchListener();
+  const hops = 400;
+  listener.add(new Float32Array(hops * VOICE_HOP_FRAMES), hops * VOICE_HOP_FRAMES);
+  const steps = [...findPitch(listener.finish())];
+  expect(steps.length).toBeGreaterThanOrEqual((hops * VOICE_HOP_FRAMES) / STUDY_STEP_FRAMES);
 });
