@@ -87,6 +87,11 @@ describe("sameSound", () => {
     expect(sameSound(withoutEffect(withEffect(chain, "limiter"), "limiter"), chain)).toBe(true);
   });
 
+  it("does not call a sound changed that was stored before an effect got a new value", () => {
+    const [before, now] = [{ speedMs: 0 }, { speedMs: 0, keepVibrato: 0 }];
+    expect(sameSound([use("pitch", before)], [use("pitch", now)])).toBe(true);
+  });
+
   it("notices every kind of change", () => {
     for (const changed of [
       withParam(chain, "eq", "bell1Db", 1),

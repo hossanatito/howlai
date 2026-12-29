@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { toNote } from "./melody";
+import { slowMovement } from "./slow-movement";
 import { tuneCurve } from "./tune-curve";
 
 const A4 = 440;
@@ -37,4 +39,36 @@ it("starts every sung stretch in tune", () => {
   const curve = tuneCurve(pitch, Uint8Array.of(69, 69, 0, 69, 69), { speedMs: 400, amount: 1 });
   expect(curve[2]).toBe(0);
   expect(curve[3]).toBeCloseTo(-0.4, 4);
+});
+
+/** A note of `hops`, sung 30 cents too high with a vibrato, and what is left of it after tuning. */
+function tuneVibrato(hertz: number, hops: number, kept: number) {
+  const turnAt = (hop: number) => (2 * Math.PI * hertz * hop) / 200 + 1;
+  const pitch = Float32Array.from({ length: hops }, (_, hop) =>
+    semitonesAbove(0.3 + 0.5 * Math.sin(turnAt(hop))),
+  );
+  const notes = new Uint8Array(hops).fill(69);
+  const slow = slowMovement(pitch, notes);
+  const swing = pitch.map((hz, hop) => (toNote(hz) - 69 - slow[hop]) * kept);
+  const curve = tuneCurve(pitch, notes, { speedMs: 0, amount: 1, swing });
+  // Only whole swings, or the middle would not be the mean.
+  const hopsPerSwing = 200 / hertz;
+  const length = Math.round(Math.floor((0.9 * hops) / hopsPerSwing) * hopsPerSwing);
+  const from = Math.floor((hops - length) / 2);
+  const tuned = Array.from({ length }, (_, i) => toNote(pitch[from + i]) - 69 + curve[from + i]);
+  const middle = tuned.reduce((sum, value) => sum + value, 0) / length;
+  const power = tuned.reduce((sum, value) => sum + (value - middle) ** 2, 0) / length;
+  return { middleCents: 100 * middle, sizeCents: 100 * Math.sqrt(2 * power) };
+}
+
+it.each([4, 5.5, 7, 8])("keeps a vibrato of 50 cents at %d times a second", (hertz) => {
+  for (const hops of [100, 200, 400]) {
+    const { middleCents, sizeCents } = tuneVibrato(hertz, hops, 1);
+    expect(Math.abs(sizeCents - 50), `${hops} hops`).toBeLessThan(5);
+    expect(Math.abs(middleCents), `${hops} hops`).toBeLessThan(5);
+  }
+});
+
+it("gives back half of a vibrato when asked for half", () => {
+  expect(Math.abs(tuneVibrato(5.5, 400, 0.5).sizeCents - 25)).toBeLessThan(2.5);
 });

@@ -7,7 +7,7 @@ import type { PresetModule } from "../preset";
 import { SmoothedValue } from "../smoothing";
 import type { VoiceAnalysis } from "../voice/analysis";
 import { followsKey, harmonyNotes, INTERVALS, type Interval } from "./harmony";
-import { chooseNotes, KEY_LABELS, KEY_NAMES, toHz, type SongKey } from "./melody";
+import { chooseNotes, KEY_LABELS, KEY_NAMES, toHz, toNote, type SongKey } from "./melody";
 import {
   SHIFTER_LATENCY_FRAMES,
   SHIFTER_TAIL_FRAMES,
@@ -16,6 +16,7 @@ import {
   type SingerSettings,
 } from "./pulse-shifter";
 import { Buzz, buzzTailFrames, robotNote, unsungGainFor } from "./robot";
+import { slowMovement } from "./slow-movement";
 import { tuneCurve } from "./tune-curve";
 
 /** Stands for "no key": every note goes to the nearest semitone. */
@@ -57,6 +58,7 @@ export const pitchEffect: ModuleDefinition = {
       idleWhen: { robot: true },
     },
     amount: { ...percent("Amount", 100, "Tune"), idleWhen: { robot: true } },
+    keepVibrato: { ...percent("Keep vibrato", 0, "Tune"), idleWhen: { robot: true } },
     root: {
       kind: "choice",
       label: "Key",
@@ -165,6 +167,8 @@ class PitchEffect implements ModuleProcessor {
   /** The melody that the singer most likely meant, or the one note of a robot. */
   private notes: Uint8Array = new Uint8Array(0);
   private robotNote = 0;
+  /** How the voice swings around its slow movement, in semitones. Null until somebody asks. */
+  private vibrato: Float32Array | null = null;
 
   constructor({ inputChannels, maxFrames, voice }: ProcessContext) {
     this.pitch = voice.pitch;
@@ -180,7 +184,7 @@ class PitchEffect implements ModuleProcessor {
       names.some((name) => values[name] !== this.values[name]);
     const isRobot = values.robot === true;
     const hasNewNotes = hasChanged("root", "scale", "tuningCents", "robot", "robotNote");
-    const isNewMelody = hasNewNotes || hasChanged("speedMs", "shift", "formant");
+    const isNewMelody = hasNewNotes || hasChanged("speedMs", "keepVibrato", "shift", "formant");
     const key = keyOf(values);
     if (hasNewNotes) {
       this.pitch = transposed(this.voice.pitch, -Number(values.tuningCents));
@@ -189,6 +193,7 @@ class PitchEffect implements ModuleProcessor {
       this.notes = isRobot
         ? Uint8Array.from(pitch, (hz) => (hz > 0 ? this.robotNote : 0))
         : chooseNotes(pitch, key);
+      this.vibrato = null;
     }
     if (isNewMelody || hasChanged("amount", "buzz")) {
       const amount = isRobot ? 1 : Number(values.amount) / 100;
@@ -236,7 +241,15 @@ class PitchEffect implements ModuleProcessor {
   private curveTo(notes: Uint8Array, amount: number, values: ParamValues): Float32Array {
     const speedMs = values.robot === true ? 0 : Number(values.speedMs);
     const shift = Number(values.shift);
-    return tuneCurve(this.pitch, notes, { speedMs, amount }).map((move) => move + shift);
+    const swing = this.vibratoToKeep(values);
+    return tuneCurve(this.pitch, notes, { speedMs, amount, swing }).map((move) => move + shift);
+  }
+
+  private vibratoToKeep({ robot, keepVibrato }: ParamValues): Float32Array | undefined {
+    const kept = robot === true ? 0 : Number(keepVibrato) / 100;
+    if (kept === 0) return undefined;
+    this.vibrato ??= vibratoOf(this.pitch, this.notes);
+    return this.vibrato.map((semitones) => semitones * kept);
   }
 }
 
@@ -290,6 +303,11 @@ class HarmonyVoice {
 
 function copyChannel(from: Float32Array, to: Float32Array, frames: number): void {
   for (let i = 0; i < frames; i++) to[i] = from[i];
+}
+
+function vibratoOf(pitch: Float32Array, notes: Uint8Array): Float32Array {
+  const slow = slowMovement(pitch, notes);
+  return slow.map((middle, hop) => (notes[hop] > 0 ? toNote(pitch[hop]) - notes[hop] - middle : 0));
 }
 
 function transposed(pitch: Float32Array, cents: number): Float32Array {

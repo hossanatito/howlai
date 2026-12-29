@@ -9,6 +9,8 @@ export interface TuneOptions {
   readonly speedMs: number;
   /** How much of the way to the note to go, from 0 to 1. */
   readonly amount: number;
+  /** Movement to leave in the voice, in semitones at every hop. */
+  readonly swing?: Float32Array;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface TuneOptions {
 export function tuneCurve(
   pitch: Float32Array,
   notes: Uint8Array,
-  { speedMs, amount }: TuneOptions,
+  { speedMs, amount, swing }: TuneOptions,
 ): Float32Array {
   const keep = speedMs > 0 ? Math.exp(-HOP_MS / speedMs) : 0;
   const curve = new Float32Array(pitch.length);
@@ -28,7 +30,8 @@ export function tuneCurve(
       shift = null;
       continue;
     }
-    const wanted = (notes[hop] - toNote(pitch[hop])) * amount;
+    const sung = toNote(pitch[hop]) - (swing?.[hop] ?? 0);
+    const wanted = (notes[hop] - sung) * amount;
     shift = shift === null ? wanted : wanted + (shift - wanted) * keep;
     curve[hop] = shift;
   }

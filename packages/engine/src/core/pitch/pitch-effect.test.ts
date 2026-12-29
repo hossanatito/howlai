@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   amplitudeAt,
   arraySource,
@@ -21,6 +21,13 @@ import { createRenderer, type Renderer } from "../renderer";
 import { studyVoice } from "../voice/study";
 import { pitchEffect, songKeyUse } from "./pitch-effect";
 import { robotNote } from "./robot";
+import { slowMovement } from "./slow-movement";
+
+// Only to count how often it is asked for.
+vi.mock("./slow-movement", async (load) => {
+  const actual = await load<typeof import("./slow-movement")>();
+  return { ...actual, slowMovement: vi.fn(actual.slowMovement) };
+});
 
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const cents = (a: number, b: number) => 1_200 * Math.log2(a / b);
@@ -159,6 +166,71 @@ describe("tuning", () => {
       expect(renderer.updateModules([use("pitch", params)])).toBe(true);
       expect(largestStep(play(renderer, 6_000))).toBeLessThan(2 * largestStep(audio));
     }
+  });
+});
+
+describe("keeping vibrato", () => {
+  /** An A sung 30 cents too low, with a vibrato of 50 cents. */
+  const swinging = sing(
+    Float32Array.from({ length: 400 }, (_, hop) =>
+      hz(56.7 + 0.5 * Math.sin(2 * Math.PI * 5.5 * hop * 0.005)),
+    ),
+    { breath: 0.002 },
+  );
+  const fast = { speedMs: 0, ...inC };
+
+  /** The size and the middle of a vibrato in cents, over nine whole swings, seen from a note. */
+  function vibratoIn(audio: Float32Array, note: number) {
+    const heard = drain(studyVoice(arraySource(audio))).pitch.slice(36, 363);
+    const off = Array.from(heard, (value) => cents(value, hz(note)));
+    const middle = off.reduce((sum, value) => sum + value, 0) / off.length;
+    const power = off.reduce((sum, value) => sum + (value - middle) ** 2, 0) / off.length;
+    return { size: Math.sqrt(2 * power), middle };
+  }
+
+  it("lets a sung vibrato through a hard tune", async () => {
+    expect(vibratoIn(await tune(swinging, fast), 57).size).toBeLessThan(5);
+    const kept = vibratoIn(await tune(swinging, { ...fast, keepVibrato: 100 }), 57);
+    expect(Math.abs(kept.size - 50)).toBeLessThan(5);
+    expect(Math.abs(kept.middle)).toBeLessThan(5);
+  });
+
+  it("does what it always did with nothing kept", async () => {
+    const before = await tune(swinging, { ...fast, speedMs: 40 });
+    expect(await tune(swinging, { ...fast, speedMs: 40, keepVibrato: 0 })).toEqual(before);
+  });
+
+  it("keeps the vibrato of the harmonies as well", async () => {
+    const lead = await tune(swinging, { ...fast, keepVibrato: 100 });
+    const renderer = await open(swinging, {
+      ...fast,
+      keepVibrato: 100,
+      harmony1: "octave above",
+      harmony1Side: -100,
+      harmony1Db: 0,
+    });
+    const [left] = [createBlock(2, lead.length)].map((sides) => {
+      renderer.render(sides, lead.length);
+      return sides[0];
+    });
+    const harmony = left.map((value, i) => value - lead[i]);
+    expect(Math.abs(vibratoIn(harmony, 69).size - 50)).toBeLessThan(5);
+  });
+
+  it("leaves a robot on its one note", async () => {
+    const robot = { ...fast, robot: true, buzz: 0 };
+    const kept = await tune(swinging, { ...robot, keepVibrato: 100 });
+    expect(kept).toEqual(await tune(swinging, robot));
+  });
+
+  it("studies the movement of the voice only once while the slider moves", async () => {
+    const renderer = await open(swinging, fast);
+    vi.mocked(slowMovement).mockClear();
+    for (const keepVibrato of [0, 20, 60, 100, 0]) {
+      expect(renderer.updateModules([use("pitch", { ...fast, keepVibrato })])).toBe(true);
+      play(renderer, 4_800);
+    }
+    expect(slowMovement).toHaveBeenCalledTimes(1);
   });
 });
 
