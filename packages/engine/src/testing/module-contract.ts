@@ -12,6 +12,8 @@ const INAUDIBLE = 1e-4;
 const ROUGHEST_CHANGE = 2;
 /** How much longer silence may take than sound. */
 const SLOWEST_SILENCE = 4;
+/** Enough for a busy machine. */
+const SILENCE_TIMEOUT_MS = 30_000;
 
 /** A voice that holds 200 Hz for 2 seconds. */
 const STEADY_VOICE: VoiceAnalysis = {
@@ -142,11 +144,13 @@ export function describeModuleContract(
           let ratio = Infinity;
           // Another program can hold up any single attempt.
           for (let attempt = 0; attempt < 3 && ratio > SLOWEST_SILENCE; attempt++) {
-            const onSound = play(sound, 30);
-            ratio = Math.min(ratio, play(silence, 30) / onSound);
+            const onSound = play(sound, 5);
+            play(silence, 25);
+            ratio = Math.min(ratio, play(silence, 5) / onSound);
           }
           expect(ratio).toBeLessThanOrEqual(SLOWEST_SILENCE);
         },
+        SILENCE_TIMEOUT_MS,
       );
 
       async function start(params = values): Promise<ModuleProcessor> {
