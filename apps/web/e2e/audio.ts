@@ -86,17 +86,28 @@ export function toHz(note: number): number {
   return 440 * 2 ** ((note - 69) / 12);
 }
 
+interface Vibrato {
+  /** How far it swings to each side. */
+  readonly cents: number;
+  readonly hertz: number;
+}
+
 /** Notes of equal length, sung one after another on one breath each. */
 export function sungNotes(
   notes: readonly number[],
   secondsPerNote: number,
   sampleRate: number,
+  { cents, hertz }: Vibrato = { cents: 0, hertz: 1 },
 ): Float32Array {
   const noteFrames = Math.round(secondsPerNote * sampleRate);
   const fadeFrames = 0.02 * sampleRate;
   return Float32Array.from({ length: notes.length * noteFrames }, (_, at) => {
     const frame = at % noteFrames;
-    const turn = (2 * Math.PI * toHz(notes[Math.floor(at / noteFrames)]) * frame) / sampleRate;
+    const swing = (2 * Math.PI * hertz * frame) / sampleRate;
+    // How many seconds the vibrato is ahead of a plain note.
+    const ahead = ((Math.LN2 * cents) / 1_200) * ((1 - Math.cos(swing)) / (2 * Math.PI * hertz));
+    const turn =
+      2 * Math.PI * toHz(notes[Math.floor(at / noteFrames)]) * (frame / sampleRate + ahead);
     let sample = 0;
     for (let overtone = 1; overtone <= 12; overtone++) {
       sample += Math.sin(overtone * turn + overtone) / overtone ** 1.5;
@@ -106,8 +117,13 @@ export function sungNotes(
 }
 
 /** The pitch around one moment, as a MIDI note with a fraction. */
-export function noteAt(sound: Float32Array, seconds: number, sampleRate: number): number {
-  const length = Math.round(0.08 * sampleRate);
+export function noteAt(
+  sound: Float32Array,
+  seconds: number,
+  sampleRate: number,
+  windowSeconds = 0.08,
+): number {
+  const length = Math.round(windowSeconds * sampleRate);
   const start = Math.round(seconds * sampleRate) - length;
   const match = (lag: number) => {
     let ab = 0;
@@ -135,6 +151,20 @@ export function noteAt(sound: Float32Array, seconds: number, sampleRate: number)
     period = bestLag(periods * period - 4, periods * period + 4) / periods;
   }
   return 69 + 12 * Math.log2(sampleRate / period / 440);
+}
+
+/** How many cents a held note swings to each side between two moments. */
+export function swingOf(
+  sound: Float32Array,
+  [from, to]: readonly [number, number],
+  sampleRate: number,
+): number {
+  const step = 0.01;
+  const pitches = Array.from({ length: Math.round((to - from) / step) }, (_, index) =>
+    // Short enough to follow a vibrato.
+    noteAt(sound, from + index * step, sampleRate, 0.02),
+  );
+  return 50 * (Math.max(...pitches) - Math.min(...pitches));
 }
 
 /** How alike two sounds are, from 0 to 1, if `b` may start up to `slack` frames early or late. */

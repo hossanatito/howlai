@@ -7,6 +7,9 @@ The studio listens to every beat by itself. It hears the key, the tempo and how 
 concert pitch, so that tuning, harmonies and echoes follow. Without a beat it hears the key of the
 singing. When it is not sure it says so, and whatever you pick yourself always wins.
 
+"Your pitch" shows a singer which held notes were off and plays them, so that the next take is better.
+"Keep vibrato" lets even the hardest tuning leave the vibrato of a voice alone.
+
 ## Run it
 
 Needs Node 22 and pnpm 10 (`corepack enable`).
