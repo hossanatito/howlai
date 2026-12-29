@@ -3,6 +3,7 @@ import {
   arraySource,
   describeModuleContract,
   impulse,
+  mostCentsOff,
   noise,
   powerDb,
   renderSong,
@@ -67,29 +68,11 @@ it("drifts by at most 18 cents", async () => {
   const output = await double({ drift: 100, level: 100 }, tone);
   const farthest = output.map((channel) => {
     const copy = channel.map((value, i) => value - tone[i]);
-    const phases: number[] = [];
-    for (let at = 4_800; at < copy.length; at += 480) phases.push(phaseAt(copy, at));
-    const cents = phases.slice(1).map((phase, i) => {
-      const turned = (phase - phases[i]) / (2 * Math.PI);
-      // Ten periods later, a steady tone is back where it was.
-      return 1_200 * Math.log2(1 + (turned - Math.round(turned)) / 10);
-    });
-    return Math.max(...cents.map(Math.abs));
+    return mostCentsOff(copy.subarray(4_800));
   });
   for (const cents of farthest) expect(cents).toBeLessThan(18);
   expect(Math.max(...farthest)).toBeGreaterThan(12);
 });
-
-/** Where in its period a tone of 1 kHz is. */
-function phaseAt(tone: Float32Array, at: number): number {
-  let [re, im] = [0, 0];
-  for (let i = 0; i < 480; i++) {
-    const angle = (2 * Math.PI * i) / 48;
-    re += tone[at + i] * Math.cos(angle);
-    im -= tone[at + i] * Math.sin(angle);
-  }
-  return Math.atan2(im, re);
-}
 
 it("still sounds full in mono", async () => {
   const voice = sing(new Float32Array(600).fill(180));

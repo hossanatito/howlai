@@ -71,6 +71,7 @@ const cases: Record<
   "de-esser": { beat: null, mix: inTime, vocal: hiss, modules: [use("de-esser")] },
   saturation: { ...hoarseTake, modules: [use("saturation", { drive: 12, mix: 60 })] },
   doubler: { ...hoarseTake, modules: [use("doubler", { level: 80, drift: 100 })] },
+  "lo-fi": { ...hoarseTake, modules: [use("lo-fi", { wobble: 60, noise: 60 })] },
   delay: {
     ...hoarseTake,
     modules: [use("delay", { timeMs: 180, feedback: 40, mix: 50, pingPong: true })],
@@ -89,6 +90,7 @@ const cases: Record<
       use("de-esser", { amount: 70 }),
       use("saturation", { drive: 9 }),
       use("doubler", { level: 30 }),
+      use("lo-fi", { noise: 30 }),
       use("delay", { timeMs: 120, mix: 14, pingPong: true }),
       use("reverb", { seconds: 0.5, mix: 17 }),
       use("limiter", { ceilingDb: -4 }),

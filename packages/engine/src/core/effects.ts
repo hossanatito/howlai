@@ -8,6 +8,7 @@ import { delayEffect } from "./sound/delay-effect";
 import { doublerEffect } from "./sound/doubler-effect";
 import { eqEffect } from "./sound/eq-effect";
 import { limiterEffect } from "./sound/limiter-effect";
+import { loFiEffect } from "./sound/lo-fi-effect";
 import { reverbEffect } from "./sound/reverb-effect";
 import { saturationEffect } from "./sound/saturation-effect";
 
@@ -21,6 +22,7 @@ export const effects = createRegistry([
   deEsserEffect,
   saturationEffect,
   doublerEffect,
+  loFiEffect,
   delayEffect,
   reverbEffect,
   limiterEffect,
