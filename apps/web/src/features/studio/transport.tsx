@@ -6,6 +6,7 @@ import { lengthInFrames } from "../projects/project";
 import { CompareButton } from "./compare-button";
 import { formatTime } from "./format";
 import { OutputMeter } from "./output-meter";
+import { PitchButton } from "./pitch-button";
 import { PlayButton } from "./play-button";
 import { useStudio } from "./studio-context";
 
@@ -13,12 +14,14 @@ export function Transport() {
   const length = useStudio((state) => lengthInFrames(state.project));
   const isIdle = useStudio((state) => state.phase === "idle");
   const playing = useStudio((state) => state.playing);
+  const position = useStudio((state) => state.position);
   const seek = useStudio((state) => state.seek);
   const live = useStudio((state) => state.live);
   const timeRef = useRef<HTMLSpanElement>(null);
 
   useLiveDraw(() => {
-    if (timeRef.current) timeRef.current.textContent = formatTime(live.position());
+    if (timeRef.current)
+      timeRef.current.textContent = formatTime(playing ? live.position() : position);
   }, playing);
 
   if (length === 0) return null;
@@ -44,6 +47,7 @@ export function Transport() {
       </div>
       <OutputMeter />
       <CompareButton className="max-sm:w-full" />
+      <PitchButton />
     </div>
   );
 }

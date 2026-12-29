@@ -12,6 +12,8 @@ import { AdjustPanel } from "./adjust-panel";
 import { createBrowserDeps } from "./browser-deps";
 import { ChooseTakeDialog } from "./choose-take-dialog";
 import { MixControls } from "./mix-controls";
+import { PitchNotes } from "./pitch-notes";
+import { PitchStage } from "./pitch-stage";
 import { RecordingStage } from "./recording-stage";
 import { SoundControls } from "./sound-controls";
 import { StudioContext, useStudio } from "./studio-context";
@@ -71,6 +73,7 @@ function StudioScreen() {
   const message = useStudio((state) => state.message);
   const dismissMessage = useStudio((state) => state.dismissMessage);
   const hasVocal = useStudio((state) => state.project.vocal !== null);
+  const isPitchOpen = useStudio((state) => state.isPitchOpen);
   const canAdjust = useStudio(
     ({ phase, project }) =>
       (phase === "idle" || phase === "exporting" || phase === "saving") &&
@@ -106,9 +109,10 @@ function StudioScreen() {
         <StudioHeader />
         <main className="flex flex-1 flex-col">
           <h1 className="sr-only">Studio</h1>
-          {isRecording ? <RecordingStage /> : <WaveformStage />}
+          {isRecording ? <RecordingStage /> : isPitchOpen ? <PitchStage /> : <WaveformStage />}
           <div className="flex flex-col gap-8 px-5 py-6 sm:px-10">
             {!isRecording && <Transport />}
+            {!isRecording && isPitchOpen && <PitchNotes />}
             {message && <MessageBar {...message} onDismiss={dismissMessage} />}
             {!isRecording && (
               <>

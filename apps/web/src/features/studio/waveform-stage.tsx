@@ -1,15 +1,11 @@
-import { SAMPLE_RATE } from "@howlsai/engine";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef } from "react";
 import { drawTube, prepareCanvas, TUBE_STEP_PX } from "@/lib/tube";
-import { useLiveDraw } from "@/lib/use-live-draw";
 import { lengthInFrames, vocalStart, type Project } from "../projects/project";
-import { formatTime } from "./format";
+import { PositionSlider } from "./position-slider";
 import { useStudio } from "./studio-context";
 import { columnLevels } from "./waveform-levels";
 
-const STEP_FRAMES = 5 * SAMPLE_RATE;
-
-/** The project as a picture. Click, drag or use the arrow keys to move through it. */
+/** The sound of the whole song. */
 export function WaveformStage() {
   const project = useStudio((state) => state.project);
   const phase = useStudio((state) => state.phase);
@@ -36,13 +32,7 @@ export function WaveformStage() {
 }
 
 function Tracks({ project, length }: { project: Project; length: number }) {
-  const playing = useStudio((state) => state.playing);
-  const position = useStudio((state) => state.position);
-  const seek = useStudio((state) => state.seek);
-  const live = useStudio((state) => state.live);
-  const sliderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [draggedTo, setDraggedTo] = useState<number | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -56,66 +46,12 @@ function Tracks({ project, length }: { project: Project; length: number }) {
     };
   }, [project, length]);
 
-  useLiveDraw(() => {
-    const slider = sliderRef.current;
-    if (!slider) return;
-    const frame = draggedTo ?? live.position();
-    slider.style.setProperty("--played", `${(frame / length) * 100}%`);
-    const seconds = String(Math.floor(frame / SAMPLE_RATE));
-    if (slider.ariaValueNow === seconds) return;
-    slider.ariaValueNow = seconds;
-    slider.ariaValueText = `${formatTime(frame)} of ${formatTime(length)}`;
-  }, playing);
-
-  function frameAt({ clientX, currentTarget }: PointerEvent): number {
-    const { left, width } = currentTarget.getBoundingClientRect();
-    return Math.min(1, Math.max(0, (clientX - left) / width)) * length;
-  }
-
-  function moveByKey(event: KeyboardEvent) {
-    const from = playing ? live.position() : position;
-    const target = {
-      ArrowLeft: from - STEP_FRAMES,
-      ArrowDown: from - STEP_FRAMES,
-      ArrowRight: from + STEP_FRAMES,
-      ArrowUp: from + STEP_FRAMES,
-      Home: 0,
-      End: length,
-    }[event.key];
-    if (target === undefined) return;
-    event.preventDefault();
-    seek(target);
-  }
-
   return (
-    <div
-      ref={sliderRef}
-      role="slider"
-      tabIndex={0}
-      aria-label="Playback position"
-      aria-valuemin={0}
-      aria-valuemax={Math.floor(length / SAMPLE_RATE)}
-      className="absolute inset-0 cursor-pointer touch-pan-y -outline-offset-2"
-      onKeyDown={moveByKey}
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setDraggedTo(frameAt(event));
-      }}
-      onPointerMove={(event) => {
-        if (draggedTo !== null) setDraggedTo(frameAt(event));
-      }}
-      onPointerUp={(event) => {
-        if (draggedTo !== null) seek(frameAt(event));
-        setDraggedTo(null);
-      }}
-      onPointerCancel={() => {
-        setDraggedTo(null);
-      }}
-    >
+    <PositionSlider length={length} stretchAt={() => ({ from: 0, to: length })}>
       <canvas ref={canvasRef} className="absolute inset-0 size-full" />
-      {/* Dims what is still to come. Its left edge is the playhead. */}
-      <div className="absolute inset-y-0 right-0 left-(--played) border-l-2 border-foreground bg-surface/35" />
-    </div>
+      {/* Dims what is still to come. */}
+      <div className="absolute inset-y-0 right-0 left-(--played) bg-surface/35" />
+    </PositionSlider>
   );
 }
 

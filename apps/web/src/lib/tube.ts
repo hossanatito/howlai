@@ -36,7 +36,17 @@ export function drawTube(
   context.globalAlpha = 0.22;
   context.fillStyle = color;
   context.fill(outline);
-  context.globalAlpha = 1;
+  context.restore();
+  strokeTube(context, outline, { color, glows });
+}
+
+/** Draws the line of a tube, without what is inside. */
+export function strokeTube(
+  context: CanvasRenderingContext2D,
+  line: Path2D,
+  { color, glows }: TubeStyle,
+): void {
+  context.save();
   context.strokeStyle = color;
   context.lineWidth = LINE_PX;
   context.lineJoin = "round";
@@ -44,7 +54,7 @@ export function drawTube(
     context.shadowColor = color;
     context.shadowBlur = GLOW_PX * devicePixelRatio;
   }
-  context.stroke(outline);
+  context.stroke(line);
   context.restore();
 }
 
@@ -53,9 +63,12 @@ export function prepareCanvas(canvas: HTMLCanvasElement) {
   const { clientWidth: width, clientHeight: height } = canvas;
   const context = canvas.getContext("2d");
   if (!context || width === 0 || height === 0) return null;
-  canvas.width = width * devicePixelRatio;
-  canvas.height = height * devicePixelRatio;
-  context.scale(devicePixelRatio, devicePixelRatio);
+  const [columns, rows] = [width, height].map((size) => Math.round(size * devicePixelRatio));
+  // Setting a size also gets new memory for it, which is too much for every frame.
+  if (canvas.width !== columns) canvas.width = columns;
+  if (canvas.height !== rows) canvas.height = rows;
+  context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  context.clearRect(0, 0, width, height);
   const styles = getComputedStyle(canvas);
   return {
     context,
@@ -64,6 +77,10 @@ export function prepareCanvas(canvas: HTMLCanvasElement) {
     colors: {
       voice: styles.getPropertyValue("--voice"),
       beat: styles.getPropertyValue("--beat"),
+      text: styles.getPropertyValue("--foreground"),
+      quietText: styles.getPropertyValue("--muted-foreground"),
+      line: styles.getPropertyValue("--border"),
+      background: styles.getPropertyValue("--surface"),
     },
   };
 }

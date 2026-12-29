@@ -1,9 +1,9 @@
 import { cn } from "cn";
-import { Mic } from "lucide-react";
 import { useRef, useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { ExportDialog } from "./export-dialog";
+import { RecordButton } from "./record-button";
 import { useStudio } from "./studio-context";
 import { TaskProgress } from "./task-progress";
 
@@ -25,25 +25,9 @@ function TakeButtons() {
   const hasVocal = useStudio((state) => state.project.vocal !== null);
   const hasBeat = useStudio((state) => state.project.beat !== null);
   const isIdle = useStudio((state) => state.phase === "idle");
-  const record = useStudio((state) => state.record);
   const importVocal = useStudio((state) => state.importVocal);
   const importBeat = useStudio((state) => state.importBeat);
   const [question, setQuestion] = useState<Question | null>(null);
-
-  function askThenRecord() {
-    const headphones = "Put your headphones on, or the microphone picks up the beat.";
-    const replacing = "Your current vocal is deleted once the new take is saved.";
-    if (!hasVocal && !hasBeat) {
-      void record();
-      return;
-    }
-    setQuestion({
-      title: hasVocal ? "Record over your vocal?" : "Headphones on?",
-      body: [hasVocal && replacing, hasBeat && headphones].filter(Boolean).join(" "),
-      confirm: "Start recording",
-      onConfirm: () => void record(),
-    });
-  }
 
   function askThenImportVocal(file: File) {
     if (!hasVocal) {
@@ -60,10 +44,7 @@ function TakeButtons() {
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-      <Button variant="voice" size="lg" disabled={!isIdle} onClick={askThenRecord}>
-        <Mic />
-        Record
-      </Button>
+      <RecordButton label="Record" />
       <FileButton label="Upload vocal" disabled={!isIdle} onPick={askThenImportVocal} />
       <FileButton
         label={hasBeat ? "Change beat" : "Add beat"}
