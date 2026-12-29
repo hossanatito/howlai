@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import {
+  arraySource,
+  madeBeat,
+  noise,
+  sing,
+  type BeatStyle,
+  type MadeBeatOptions,
+} from "../../testing";
+import { SAMPLE_RATE } from "../constants";
+import { studyBeat, type BeatStudy } from "./study-beat";
+
+const A_MINOR = { root: 9, scale: "minor" } as const;
+const UNKNOWN = { key: null, tempo: null, tuningCents: 0, firstBeatFrame: 0 };
+
+function study(...channels: Float32Array[]): BeatStudy {
+  const steps = studyBeat(arraySource(...channels));
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+const studyMade = (style: BeatStyle, seconds: number, options: Partial<MadeBeatOptions> = {}) =>
+  study(...madeBeat(style, seconds, { key: A_MINOR, tempo: 104, ...options }));
+
+describe("a study of a beat", () => {
+  it("knows the key, the tempo and the pitch", () => {
+    const { key, tempo, tuningCents, sureness } = studyMade("pop", 20, { cents: 30 });
+    expect(key).toEqual(A_MINOR);
+    expect(tempo).toBeCloseTo(104, 1);
+    expect(Math.abs(tuningCents - 30)).toBeLessThanOrEqual(2);
+    for (const sure of Object.values(sureness)) {
+      expect(sure).toBeGreaterThan(0);
+      expect(sure).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("keeps concert pitch for a beat that is hardly off", () => {
+    expect(studyMade("pop", 16, { cents: 6 }).tuningCents).toBe(0);
+  });
+
+  it("does not know the tempo of a short loop, but its key", () => {
+    expect(studyMade("pop", 5)).toMatchObject({ key: A_MINOR, tempo: null });
+  });
+
+  it("is not sure of silence, of noise and of a single frame", () => {
+    expect(study(new Float32Array(1))).toMatchObject(UNKNOWN);
+    expect(study(new Float32Array(15 * SAMPLE_RATE))).toMatchObject(UNKNOWN);
+    expect(study(noise(15 * SAMPLE_RATE))).toMatchObject(UNKNOWN);
+  });
+
+  it("copes with a voice alone", () => {
+    const voice = sing(new Float32Array(3_000).fill(220));
+    expect(study(voice, voice).tempo).toBeNull();
+  });
+
+  it("tells how far it is, and never goes back", () => {
+    const beat = madeBeat("pop", 12, { key: A_MINOR, tempo: 104 });
+    const progress = [...studyBeat(arraySource(...beat))];
+    expect(progress.length).toBeGreaterThanOrEqual(12 * 4);
+    expect(progress).toEqual(progress.toSorted((a, b) => a - b));
+    expect(progress[0]).toBeGreaterThan(0);
+    expect(progress.at(-1)).toBe(1);
+  });
+});

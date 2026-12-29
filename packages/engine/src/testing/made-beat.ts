@@ -17,7 +17,8 @@ export interface MadeBeatOptions {
 
 /** A sound over time: `t` in seconds, `way` from 0 at its start to 1 at its end, `angle` of its tone. */
 type Instrument = (t: number, way: number, angle: number) => number;
-type Drum = (t: number, hiss: number) => number;
+/** `hiss` is noise, and `crisp` is noise that has only its highest part left. */
+type Drum = (t: number, hiss: number, crisp: number) => number;
 
 /** What a pattern can play. Steps are sixteenths, and notes are semitones above a low root. */
 interface Bar {
@@ -45,7 +46,7 @@ const kick: Drum = (t) =>
 const snare: Drum = (t, hiss) => Math.exp(-t * 22) * (hiss + Math.sin(turn * 190 * t));
 const rim: Drum = (t) =>
   Math.exp(-t * 90) * (Math.sin(turn * 820 * t) + 0.6 * Math.sin(turn * 1_730 * t));
-const hat: Drum = (t, hiss) => Math.exp(-t * 60) * hiss;
+const hat: Drum = (t, _, crisp) => Math.exp(-t * 60) * crisp;
 
 const pluck: Instrument = (t, _, angle) =>
   Math.min(1, t * 400) * Math.exp(-t * 6) * (Math.sin(angle) + 0.35 * Math.sin(2 * angle));
@@ -93,7 +94,7 @@ const PATTERNS: Record<BeatStyle, (bar: Bar) => void> = {
     play(sub, 10, number % 2 === 0 ? 0 : 7, 0.6, 0.7);
     const [root, third, fifth] = chord;
     [root, third, fifth, third, root].forEach((note, i) => {
-      play(pluck, [0, 3, 6, 8, 11][i], 36 + note, 0.7, 0.07);
+      play(keys, [0, 3, 6, 8, 11][i], 36 + note, 0.9, 0.07);
     });
   },
   worship: ({ hit, play, chord, seconds }) => {
@@ -158,7 +159,9 @@ export function madeBeat(
       seconds: (16 * stepFrames) / SAMPLE_RATE,
       chord: [0, third, 7, 12],
       hit: (drum, length, steps, level) => {
-        const hit = soundOf(drum, length, 0, (t, i) => drum(t, hiss[i]));
+        const hit = soundOf(drum, length, 0, (t, i) =>
+          drum(t, hiss[i], (hiss[i] - (hiss[i - 1] ?? 0)) / 2),
+        );
         for (const step of steps) add(barStart + step * stepFrames, hit, level);
       },
       play: (instrument, step, note, length, level) => {

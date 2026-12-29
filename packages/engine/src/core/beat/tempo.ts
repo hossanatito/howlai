@@ -6,6 +6,8 @@ import { peakOffset } from "./peak-offset";
 const MIN_MOMENTS = 10 * ONSET_RATE;
 /** Ranges with less than this have nothing in them. */
 const SILENT = 1e-6;
+/** Music has at least one range with hits as strong as this. A note that is held has none. */
+const WEAKEST_HITS = 0.06;
 /** The loudest hits count as much as those at this place among all moments. */
 const LOUDEST = 0.99;
 
@@ -100,19 +102,22 @@ export function findFirstBeat(
   };
 }
 
-/** The ranges with something in them, each as strong as the others, without single loud hits. */
+/**
+ * The ranges with something in them, each as strong as the others, without single loud hits. None if
+ * there are no hits at all.
+ */
 function rangesOf(onsets: Float32Array): Float64Array[] {
   const moments = onsets.length / ONSET_BANDS;
-  return Array.from({ length: ONSET_BANDS }, (_, range) => {
-    const values = Float64Array.from(
-      { length: moments },
-      (_, i) => onsets[i * ONSET_BANDS + range],
-    );
-    const mean = meanOf(values);
-    if (!(mean > SILENT)) return null;
+  const ranges = Array.from({ length: ONSET_BANDS }, (_, range) =>
+    Float64Array.from({ length: moments }, (_, i) => onsets[i * ONSET_BANDS + range]),
+  );
+  const means = ranges.map(meanOf);
+  if (!(Math.max(...means) > WEAKEST_HITS)) return [];
+  return ranges.flatMap((values, range) => {
+    if (means[range] < SILENT) return [];
     const loudest = values.toSorted()[Math.floor(LOUDEST * (moments - 1))];
-    return values.map((value) => Math.min(value, loudest) / mean);
-  }).filter((range) => range !== null);
+    return [values.map((value) => Math.min(value, loudest) / means[range])];
+  });
 }
 
 /** One curve for the whole sound. It swings around 0, and by as much in every song. */

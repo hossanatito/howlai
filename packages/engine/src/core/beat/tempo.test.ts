@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BEAT_STYLES, madeBeat, noise, type BeatStyle } from "../../testing";
+import { BEAT_STYLES, madeBeat, noise, sine, type BeatStyle } from "../../testing";
 import { SAMPLE_RATE } from "../constants";
 import { OnsetListener } from "./onsets";
 import { findFirstBeat, findTempo } from "./tempo";
@@ -51,6 +51,10 @@ describe("the tempo of a beat", () => {
   it("is not sure when it changes on the way", () => {
     const sound = joined(beat("pop", 60, 125), beat("pop", 60, 128));
     expect(findTempo(onsetsOf(sound))?.isSure).toBe(false);
+  });
+
+  it("is unknown for a note that is held", () => {
+    expect(findTempo(onsetsOf(sine(220, 15 * SAMPLE_RATE)))).toBeNull();
   });
 
   it("is not sure in noise", () => {
