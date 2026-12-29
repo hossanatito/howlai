@@ -1,9 +1,9 @@
 import type { AudioBlock } from "../audio";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
 import { sameValues, type ParamSpec, type ParamValues } from "../params";
-import { designFilter, FilterRun, ringingFrames, type FilterCoefficients } from "./filter";
+import { FadingFilters } from "./fading-filters";
+import { designFilter, ringingFrames, type FilterCoefficients } from "./filter";
 
-const FADE_FRAMES = 960;
 /** A low cut this deep is off. */
 const NO_CUT_HZ = 20;
 
@@ -64,78 +64,28 @@ function designBands(values: ParamValues): FilterCoefficients[] {
   ];
 }
 
-/** Changing the numbers of a running filter jolts it, so new settings get filters of their own. */
 class Eq implements ModuleProcessor {
   private values: ParamValues = {};
-  private current: FilterBank;
-  /** Fades in over the current one. */
-  private incoming: FilterBank | null = null;
-  /** Set while another one is still fading in. */
-  private waiting: FilterBank | null = null;
-  private fadedFrames = 0;
+  private readonly filters: FadingFilters;
 
-  constructor(private readonly channels: number) {
-    this.current = new FilterBank([], channels);
+  constructor(channels: number) {
+    this.filters = new FadingFilters(channels);
   }
 
   setParams(values: ParamValues): void {
     if (sameValues(values, this.values)) return;
     this.values = values;
-    const bank = new FilterBank(designBands(values), this.channels);
-    if (this.incoming) this.waiting = bank;
-    else this.incoming = bank;
+    this.filters.change(designBands(values));
   }
 
   process(input: AudioBlock, output: AudioBlock, frames: number): void {
     for (let i = 0; i < frames; i++) {
-      if (this.incoming) {
-        this.fade(this.incoming, input, output, i);
-        continue;
-      }
-      for (let c = 0; c < input.length; c++) output[c][i] = this.current.next(c, input[c][i]);
+      this.filters.advance();
+      for (let c = 0; c < input.length; c++) output[c][i] = this.filters.next(c, input[c][i]);
     }
   }
 
   reset(): void {
-    this.current = this.waiting ?? this.incoming ?? this.current;
-    this.current.reset();
-    this.incoming = null;
-    this.waiting = null;
-    this.fadedFrames = 0;
-  }
-
-  private fade(incoming: FilterBank, input: AudioBlock, output: AudioBlock, i: number): void {
-    this.fadedFrames++;
-    const share = this.fadedFrames / FADE_FRAMES;
-    for (let c = 0; c < input.length; c++) {
-      const before = this.current.next(c, input[c][i]);
-      output[c][i] = before + (incoming.next(c, input[c][i]) - before) * share;
-    }
-    if (this.fadedFrames < FADE_FRAMES) return;
-    this.current = incoming;
-    this.incoming = this.waiting;
-    this.waiting = null;
-    this.fadedFrames = 0;
-  }
-}
-
-/** Filters one after the other, on every channel. */
-class FilterBank {
-  private readonly runs: readonly (readonly FilterRun[])[];
-
-  constructor(filters: readonly FilterCoefficients[], channels: number) {
-    this.runs = Array.from({ length: channels }, () =>
-      filters.map((filter) => new FilterRun(filter)),
-    );
-  }
-
-  next(channel: number, sample: number): number {
-    let value = sample;
-    for (const run of this.runs[channel]) value = run.next(value);
-    return value;
-  }
-
-  reset(): void {
-    for (const run of this.runs.flat()) run.reset();
+    this.filters.reset();
   }
 }

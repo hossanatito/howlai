@@ -8,6 +8,7 @@ const DEEPEST_DB = 12;
 /** The highs are an "s" once they come this close to the whole sound, and fully one 6 dB later. */
 const FIRST_S_DB = -9;
 const FULL_S_DB = -3;
+const FIRST_S_SHARE = 10 ** (FIRST_S_DB / 10);
 /** Highs with less energy than this are left alone. */
 const FAINT = 1e-6;
 /** Nothing is done about less than this. */
@@ -94,9 +95,9 @@ class DeEsser implements ModuleProcessor {
     this.highEnergy = follow(this.highEnergy, highPeak, ENERGY_RISE, ENERGY_FALL);
     this.energy = follow(this.energy, peak, ENERGY_RISE, ENERGY_FALL);
     let wanted = 0;
-    if (this.highEnergy > FAINT) {
+    if (this.highEnergy > FAINT && this.highEnergy > FIRST_S_SHARE * this.energy) {
       const shareDb = DB_PER_LOG_ENERGY * Math.log(this.highEnergy / this.energy);
-      wanted = Math.min(1, Math.max(0, (shareDb - FIRST_S_DB) / (FULL_S_DB - FIRST_S_DB)));
+      wanted = Math.min(1, (shareDb - FIRST_S_DB) / (FULL_S_DB - FIRST_S_DB));
     }
     this.taming = follow(this.taming, wanted, TAMING_RISE, TAMING_FALL);
   }

@@ -27,3 +27,14 @@ export function impulse(frames: number): Float32Array {
 export function loudest(signal: Float32Array): number {
   return signal.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0);
 }
+
+/** How strong a tone is in a signal. For an exact answer, the signal holds whole periods of it. */
+export function amplitudeAt(frequency: number, signal: Float32Array): number {
+  const step = (2 * Math.PI * frequency) / 48_000;
+  let [re, im] = [0, 0];
+  signal.forEach((value, i) => {
+    re += value * Math.cos(step * i);
+    im += value * Math.sin(step * i);
+  });
+  return (2 * Math.hypot(re, im)) / signal.length;
+}

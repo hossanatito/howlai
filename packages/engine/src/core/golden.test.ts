@@ -68,6 +68,7 @@ const cases: Record<
     modules: [use("test-gain", { gainDb: -12 }), use("compressor", { thresholdDb: -28, ratio: 4 })],
   },
   "de-esser": { beat: null, mix: inTime, vocal: hiss, modules: [use("de-esser")] },
+  saturation: { ...hoarseTake, modules: [use("saturation", { drive: 12, mix: 60 })] },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),
