@@ -1,3 +1,5 @@
+import { SAMPLE_RATE } from "./constants";
+
 /** Less than this is nothing. It is far below what can be heard, or even stored. */
 const NOTHING = 1e-20;
 
@@ -7,6 +9,14 @@ const NOTHING = 1e-20;
  */
 export function settle(value: number): number {
   return Math.abs(value) < NOTHING ? 0 : value;
+}
+
+/**
+ * For a value that goes a part of the way to its target with every frame: how large that part is, if
+ * 63% of the way are to take this long.
+ */
+export function shareFor(ms: number): number {
+  return 1 - Math.exp(-1_000 / (ms * SAMPLE_RATE));
 }
 
 /** A value that glides to its target in a straight line, one step per sample. */

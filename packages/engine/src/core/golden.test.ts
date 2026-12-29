@@ -60,6 +60,10 @@ const cases: Record<
   },
   gate: { ...hoarseTake, modules: [use("gate")] },
   eq: { ...hoarseTake, modules: [use("eq", { lowCutHz: 120, bell1Db: -6, highShelfDb: 6 })] },
+  compressor: {
+    ...hoarseTake,
+    modules: [use("test-gain", { gainDb: -12 }), use("compressor", { thresholdDb: -28, ratio: 4 })],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

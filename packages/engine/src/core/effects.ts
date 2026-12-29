@@ -1,7 +1,8 @@
 import { gateEffect } from "./gate/gate-effect";
 import { createRegistry } from "./module";
 import { pitchEffect } from "./pitch/pitch-effect";
+import { compressorEffect } from "./sound/compressor-effect";
 import { eqEffect } from "./sound/eq-effect";
 
 /** Every effect HowlsAI ships with. Voice effects run in this order. */
-export const effects = createRegistry([gateEffect, pitchEffect, eqEffect]);
+export const effects = createRegistry([gateEffect, pitchEffect, eqEffect, compressorEffect]);
