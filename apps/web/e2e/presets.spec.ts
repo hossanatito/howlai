@@ -77,19 +77,19 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
-  const from = (await heard(studio.page)).length;
+  const from = (await heard(studio.page)).samples.length;
   for (const { name } of [...presets, ...presets]) {
     await studio.sound(name).click();
     await studio.page.waitForTimeout(250);
   }
-  const output = (await heard(studio.page)).slice(from);
+  const { samples, skips } = await heard(studio.page);
+  const output = samples.slice(from);
   expect(output.length).toBeGreaterThan(3 * RATE);
-
-  // Every sample of a tone follows from the two before it. Any gap or jump breaks that.
-  const next = 2 * Math.cos((2 * Math.PI * 200) / RATE);
-  const breaks = output.map((v, i) => (i < 2 ? 0 : v - next * output[i - 1] + output[i - 2]));
   expect(loudest(Float32Array.from(output))).toBeGreaterThan(0.1);
-  expect(loudest(Float32Array.from(breaks))).toBeLessThan(0.001);
+  expect({
+    breaks: breaksInTone(output, 200),
+    skips: skips.map(({ at, frames }) => ({ at: seconds3(at - from), frames })),
+  }).toEqual({ breaks: [], skips: [] });
 });
 
 test("the gate quiets the room between words", async ({ studio }) => {
@@ -158,17 +158,36 @@ test("a take that the last version studied is studied again", async ({ studio, p
   await expect.poll(study).toEqual(current);
 });
 
+/** Where a tone is not what it should be, and for how long nothing at all was heard there. */
+function breaksInTone(output: readonly number[], hz: number) {
+  // Every sample of a tone follows from the two before it. Any gap or jump breaks that.
+  const next = 2 * Math.cos((2 * Math.PI * hz) / RATE);
+  const breaks: { at: number; silentFrames: number }[] = [];
+  let end = 0;
+  for (let i = 2; i < output.length; i++) {
+    if (i < end || Math.abs(output[i] - next * output[i - 1] + output[i - 2]) < 0.001) continue;
+    let silentFrames = 0;
+    while (output[i + silentFrames] === 0) silentFrames++;
+    breaks.push({ at: seconds3(i), silentFrames });
+    end = i + silentFrames + 480;
+  }
+  return breaks;
+}
+
+const seconds3 = (frames: number) => Number((frames / RATE).toFixed(3));
+
 /** Listens in on what the page plays, from its next load on. */
 async function tapOutput(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const tap = `registerProcessor("tap", class extends AudioWorkletProcessor {
       process([input]) {
-        if (input.length > 0) this.port.postMessage(input[0].slice());
+        if (input.length > 0) this.port.postMessage({ frame: currentFrame, samples: input[0].slice() });
         return true;
       }
     });`;
     const module = URL.createObjectURL(new Blob([tap], { type: "text/javascript" }));
-    const heard: number[] = [];
+    const heard: Heard = { samples: [], skips: [] };
+    let nextFrame: number | null = null;
     Object.assign(window, { heard });
     type Connect = (this: AudioNode, to: AudioNode) => AudioNode;
     const connect = Reflect.get(AudioNode.prototype, "connect") as Connect;
@@ -177,7 +196,14 @@ async function tapOutput(page: Page): Promise<void> {
       if (to === context.destination) {
         void context.audioWorklet.addModule(module).then(() => {
           const node = new AudioWorkletNode(context, "tap");
-          node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => heard.push(...data);
+          node.port.onmessage = ({
+            data,
+          }: MessageEvent<{ frame: number; samples: Float32Array }>) => {
+            const frames = data.frame - (nextFrame ?? data.frame);
+            if (frames !== 0) heard.skips.push({ at: heard.samples.length, frames });
+            nextFrame = data.frame + data.samples.length;
+            heard.samples.push(...data.samples);
+          };
           connect.call(this, node);
         });
       }
@@ -187,7 +213,13 @@ async function tapOutput(page: Page): Promise<void> {
   });
 }
 
-/** Everything played since the page was loaded, on the left side. */
-function heard(page: Page): Promise<number[]> {
-  return page.evaluate(() => (window as unknown as { heard: number[] }).heard);
+interface Heard {
+  /** Everything played since the page was loaded, on the left side. */
+  readonly samples: number[];
+  /** Where the clock of the browser jumped, as it can when the device is too busy for its audio. */
+  readonly skips: { readonly at: number; readonly frames: number }[];
+}
+
+function heard(page: Page): Promise<Heard> {
+  return page.evaluate(() => (window as unknown as { heard: Heard }).heard);
 }
