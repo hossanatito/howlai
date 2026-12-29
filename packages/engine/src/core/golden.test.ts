@@ -31,6 +31,9 @@ const pause = new Float32Array(120);
 const hoarse = arraySource(sing(Float32Array.of(...phrase, ...pause), { breath: 0.02 }));
 const hoarseTake = { vocal: hoarse, voice: drain(studyVoice(hoarse)), beat: null, mix: inTime };
 
+/** Noise is mostly highs, like an "s". It comes in bursts. */
+const hiss = arraySource(noise(19_200, 0.4, 3).map((value, i) => (i % 9_600 < 4_800 ? value : 0)));
+
 const cases: Record<
   string,
   Pick<RendererOptions, "beat" | "mix" | "modules"> & Partial<RendererOptions>
@@ -64,6 +67,7 @@ const cases: Record<
     ...hoarseTake,
     modules: [use("test-gain", { gainDb: -12 }), use("compressor", { thresholdDb: -28, ratio: 4 })],
   },
+  "de-esser": { beat: null, mix: inTime, vocal: hiss, modules: [use("de-esser")] },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),
