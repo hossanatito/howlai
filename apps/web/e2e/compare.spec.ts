@@ -90,7 +90,8 @@ test("the effects come back when the pointer slides off, or the window loses foc
     () => page.mouse.move(5, 5),
     () => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
     () => hide(page),
-    () => button.dispatchEvent("pointercancel"),
+    // The mouse is always number 1.
+    () => button.dispatchEvent("pointercancel", { pointerId: 1 }),
   ]) {
     await button.hover();
     await page.mouse.down();
@@ -167,5 +168,34 @@ test.describe("on a phone", () => {
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await touch("touchEnd");
     await expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("a second finger does not leave the song playing", async ({ studio, page }) => {
+    await studio.upload("Upload vocal", vocalOf(song(10, RATE)));
+    await studio.pickSound("Telephone");
+    const position = studio.slider("Playback position");
+    await position.press("ArrowRight");
+    const before = (await position.getAttribute("aria-valuenow")) ?? "";
+    const button = studio.button(LABEL);
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    if (!box) throw new Error("The button is not there.");
+    const first = { x: box.x + 60, y: box.y + box.height / 2, id: 1 };
+    const second = { ...first, x: first.x + 150, id: 2 };
+    const fingers = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: (typeof first)[]) =>
+      fingers.send("Input.dispatchTouchEvent", { type, touchPoints });
+
+    await touch("touchStart", [first]);
+    await expect(studio.button("Pause")).toBeVisible();
+    await touch("touchStart", [first, second]);
+    // Only the second finger goes up.
+    await touch("touchMove", [first]);
+    await page.waitForTimeout(300);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await touch("touchEnd", []);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(studio.button("Play")).toBeVisible();
+    await expect(position).toHaveAttribute("aria-valuenow", before);
   });
 });

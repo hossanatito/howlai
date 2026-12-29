@@ -73,7 +73,8 @@ function StudioScreen() {
   const hasVocal = useStudio((state) => state.project.vocal !== null);
   const canAdjust = useStudio(
     ({ phase, project }) =>
-      (phase === "idle" || phase === "exporting") && soundOf(project).pack !== null,
+      (phase === "idle" || phase === "exporting" || phase === "saving") &&
+      soundOf(project).pack !== null,
   );
   const [isAdjusting, setIsAdjusting] = useState(false);
   // It stays closed when the reason is over.

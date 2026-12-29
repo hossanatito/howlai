@@ -36,7 +36,7 @@ export interface EngineClient {
   prepareVoice(vocal: AssetRef, options?: Pick<TaskOptions, "onProgress">): Promise<void>;
   createPlayer(): Player;
   createRecorder(): Recorder;
-  /** Renders the project to a 24-bit, 48 kHz WAV file. */
+  /** Renders the project to a file in the given format. A WAV has 24 bits and 48 kHz. */
   exportSong(
     session: RenderSession,
     mode: ExportMode,

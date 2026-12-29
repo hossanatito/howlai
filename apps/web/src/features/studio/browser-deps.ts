@@ -15,16 +15,16 @@ export function createBrowserDeps(): StudioDeps {
     lockProject,
     deviceSettings: {
       get lastNudgeMs() {
-        return clampNudge(Number(localStorage.getItem(NUDGE_KEY)) || 0);
+        return clampNudge(Number(recall(NUDGE_KEY)) || 0);
       },
       set lastNudgeMs(milliseconds) {
-        localStorage.setItem(NUDGE_KEY, String(milliseconds));
+        remember(NUDGE_KEY, String(milliseconds));
       },
       get lastFormats() {
-        return readFormats(localStorage.getItem(FORMATS_KEY));
+        return readFormats(recall(FORMATS_KEY));
       },
       set lastFormats(formats) {
-        localStorage.setItem(FORMATS_KEY, JSON.stringify(formats));
+        remember(FORMATS_KEY, JSON.stringify(formats));
       },
     },
     saveFile: (file, name) => {
@@ -39,4 +39,22 @@ export function createBrowserDeps(): StudioDeps {
     },
     wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
   };
+}
+
+// A browser can be told to keep nothing. The studio then starts with its usual settings.
+
+function recall(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // It is only a convenience.
+  }
 }

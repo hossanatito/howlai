@@ -279,6 +279,30 @@ test("the panel closes for the original, a recording and an import", async ({ st
   await expect(panel).toBeHidden();
 });
 
+test("the panel stays open when the beat is taken away", async ({ studio }) => {
+  await studio.upload("Upload vocal", upload("Hook.wav", song(2, RATE)));
+  await studio.upload("Add beat", upload("Beat.wav", tone(2)));
+  await studio.pickSound("Natural");
+  const panel = await studio.adjust();
+  await studio.button("Remove beat").click();
+  await expect(studio.button("Add beat")).toBeEnabled();
+  await expect(panel).toBeVisible();
+});
+
+test("Escape in the project name does not close the panel", async ({ studio, page }) => {
+  await studio.upload("Upload vocal", upload("Hook.wav", song(2, RATE)));
+  await studio.pickSound("Natural");
+  const panel = await studio.adjust();
+  const name = page.getByRole("textbox", { name: "Project name" });
+  await name.fill("Not this");
+  await name.press("Escape");
+  await expect(name).toHaveValue("Hook");
+  await expect(panel).toBeVisible();
+  await studio.button("Play").focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 640 } });
 

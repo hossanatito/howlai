@@ -43,6 +43,10 @@ export function PanelContent({ title, actions, toolbar, children }: PanelContent
         if (matchMedia("(width < 64rem)").matches) window.scrollTo({ top: 0 });
       }}
       onCloseAutoFocus={leaveFocusWhereItIs}
+      onEscapeKeyDown={(event) => {
+        // A text field on the page uses it to put back what was there.
+        if (event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
       onInteractOutside={(event) => {
         event.preventDefault();
       }}

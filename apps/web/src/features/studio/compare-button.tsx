@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Ear } from "lucide-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { soundOf } from "../projects/project";
 import { useStudio } from "./studio-context";
@@ -29,25 +29,32 @@ export function CompareButton({
   const pause = useStudio((state) => state.pause);
   const seek = useStudio((state) => state.seek);
   const live = useStudio((state) => state.live);
-  const isHeld = useRef(false);
+  /** The pointer that holds the button. */
+  const heldBy = useRef<number | null>(null);
   /** Where the song stood, if holding the button is what plays it. */
   const pausedAt = useRef<number | null>(null);
 
-  function hold() {
-    isHeld.current = true;
+  function hold(pointerId: number) {
+    // A second finger changes nothing.
+    if (heldBy.current !== null && isOn) return;
+    heldBy.current = pointerId;
     pausedAt.current = playing ? null : live.position();
     hearOriginal(true);
     if (!playing) void play();
   }
 
   function letGo() {
-    if (!isHeld.current) return;
-    isHeld.current = false;
+    if (heldBy.current === null) return;
+    heldBy.current = null;
     if (pausedAt.current !== null) {
       pause();
       seek(pausedAt.current);
     }
     hearOriginal(false);
+  }
+
+  function letGoWith({ pointerId }: PointerEvent) {
+    if (pointerId === heldBy.current) letGo();
   }
 
   const stop = useEffectEvent(() => {
@@ -89,11 +96,11 @@ export function CompareButton({
         if (currentTarget.hasPointerCapture(pointerId)) {
           currentTarget.releasePointerCapture(pointerId);
         }
-        hold();
+        hold(pointerId);
       }}
-      onPointerUp={letGo}
-      onPointerLeave={letGo}
-      onPointerCancel={letGo}
+      onPointerUp={letGoWith}
+      onPointerLeave={letGoWith}
+      onPointerCancel={letGoWith}
       onKeyDown={(event) => {
         // Holding Enter would switch it on and off all the time.
         if (event.repeat) event.preventDefault();
