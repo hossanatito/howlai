@@ -50,6 +50,27 @@ test("an off-key scale comes out in the chosen key", async ({ studio }) => {
   expectNotes(notesOf(tuned.channels[0]), C_MAJOR);
 });
 
+test("the key can be chosen where the sound uses it", async ({ studio, page }) => {
+  await studio.upload("Upload vocal", offKey);
+  for (const name of ["Original", "Telephone", "Deep Voice"]) {
+    await studio.sound(name).click();
+    await expect(studio.menu("Key")).toBeHidden();
+  }
+  const hint = page.getByText("Pick a key and the harmonies sing thirds and sixths.");
+  for (const name of ["Hard Tune", "Robot", "Octave Twins"]) {
+    await studio.sound(name).click();
+    await expect(studio.menu("Key")).toBeVisible();
+    await expect(hint).toBeHidden();
+  }
+  await studio.sound("Worship Harmony").click();
+  await expect(hint).toBeVisible();
+  await expect(studio.menu("Key")).toHaveAccessibleDescription(
+    /Until then they sing a fifth above/,
+  );
+  await studio.menu("Key").selectOption("C");
+  await expect(hint).toBeHidden();
+});
+
 test("Original still comes out exactly as it went in after trying a sound", async ({ studio }) => {
   const file = wavOf(song(3, RATE));
   await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
