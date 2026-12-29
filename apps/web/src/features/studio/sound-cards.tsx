@@ -7,6 +7,9 @@ import { isChanged, soundOf } from "../projects/project";
 import { KeyMenu } from "./key-menu";
 import { useStudio } from "./studio-context";
 
+/** Radix makes ids of these, and an id has no spaces. */
+const tabOf = (pack: Pack) => pack.replaceAll(" ", "-");
+
 /** Every sound there is, in packs. Tapping a card is heard at once. */
 export function SoundCards() {
   const presetId = useStudio((state) => state.project.presetId);
@@ -16,16 +19,20 @@ export function SoundCards() {
 
   return (
     <Tabs.Root
-      value={openPack}
-      onValueChange={(pack) => {
-        setOpenPack(pack as Pack);
+      value={tabOf(openPack)}
+      onValueChange={(tab) => {
+        setOpenPack(packs.find((pack) => tabOf(pack) === tab) ?? openPack);
       }}
       className="flex min-w-0 flex-col gap-3"
     >
       <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
         <Tabs.List aria-label="Packs" className="flex gap-5 text-lg font-medium">
           {packs.map((pack) => (
-            <Tabs.Trigger key={pack} value={pack} className="group flex h-11 items-center gap-2">
+            <Tabs.Trigger
+              key={pack}
+              value={tabOf(pack)}
+              className="group flex h-11 items-center gap-2"
+            >
               <span className="border-b-2 border-transparent pb-1 text-muted-foreground transition-colors group-hover:text-foreground group-data-[state=active]:border-foreground group-data-[state=active]:text-foreground">
                 {pack}
               </span>
@@ -41,7 +48,7 @@ export function SoundCards() {
       </div>
       {packs.map((pack) => (
         // The cards can be focused, so there is no need to stop here on the way to them.
-        <Tabs.Content key={pack} value={pack} tabIndex={-1}>
+        <Tabs.Content key={pack} value={tabOf(pack)} tabIndex={-1}>
           <CardRow pack={pack} chosenId={chosen.id} edits={edits} />
         </Tabs.Content>
       ))}

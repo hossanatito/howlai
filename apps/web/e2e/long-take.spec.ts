@@ -29,11 +29,14 @@ test("ten minutes of vocal and beat never sit in memory", async ({ studio, page,
     await expect(studio.button("Change beat")).toBeEnabled(importing);
   });
   await page.getByRole("switch", { name: "Mute beat" }).click();
-  const { wav } = await watch("Exporting", () => studio.exportWav("Vocal + beat"));
+  const { wav } = await watch("Exporting a WAV", () => studio.exportWav("Vocal + beat"));
+  const { file } = await watch("Exporting an MP3", () => studio.export({ format: "MP3" }));
 
   expect(wav.channels[0].length).toBe(MINUTES * 60 * RATE);
   const lastMinute = wav.channels[0].slice(-60 * RATE);
   expect(likeness(song(60, RATE), lastMinute)).toBeGreaterThan(0.9999);
+  // 320,000 bits a second.
+  expect(file.length / (MINUTES * 60 * 40_000)).toBeCloseTo(1, 2);
 });
 
 /** Returns a function that runs one step and checks the memory it takes and leaves behind. */

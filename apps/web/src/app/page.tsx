@@ -37,7 +37,11 @@ export default function LandingPage() {
     <div className="flex min-h-dvh flex-col overflow-x-clip">
       <header className="flex items-center justify-between px-5 py-5 sm:px-10">
         <Wordmark className="text-xl" />
-        <Link href="/projects" prefetch={false} className="py-2 underline-offset-4 hover:underline">
+        <Link
+          href="/projects"
+          prefetch={false}
+          className="py-2.5 underline-offset-4 hover:underline"
+        >
           Your projects
         </Link>
       </header>
@@ -73,7 +77,10 @@ export default function LandingPage() {
 
       <footer className="flex items-center justify-between border-t px-5 py-5 text-muted-foreground sm:px-10">
         <p>Best with headphones.</p>
-        <Link href="/licences" className="py-2 underline underline-offset-4 hover:text-foreground">
+        <Link
+          href="/licences"
+          className="py-2.5 underline underline-offset-4 hover:text-foreground"
+        >
           Licences
         </Link>
       </footer>

@@ -40,13 +40,15 @@ describe.skipIf(realVocals.length === 0)("comparing with the original on real so
   /** How far apart the two may be, and how many may be further. */
   const FAIR_DB = 2;
   const UNFAIR_SHARE = 0.05;
+  const SONG_MS = 30_000;
+  const songs = realVocals.filter(isSong);
 
   it(
     "is fair with presets, and with the highs turned all the way up",
-    { timeout: 120_000 },
+    { timeout: songs.length * SONG_MS },
     async () => {
       const differences: number[] = [];
-      for (const name of realVocals.filter(isSong)) {
+      for (const name of songs) {
         const take = readRealVocal(name).subarray(0, END);
         const vocal = arraySource(take);
         const voice = drain(studyVoice(vocal));

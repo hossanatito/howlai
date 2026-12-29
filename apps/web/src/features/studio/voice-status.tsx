@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useStudio } from "./studio-context";
 
@@ -10,7 +10,8 @@ export function VoiceStatus() {
   const [isRetry, setIsRetry] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  // Before the page is drawn, as whatever is around the button would take the focus otherwise.
+  useLayoutEffect(() => {
     // The button is gone once it has worked. Whoever pressed it goes on from here.
     const hasLostFocus = document.activeElement === document.body;
     if (isRetry && voice === "ready" && hasLostFocus) statusRef.current?.focus();

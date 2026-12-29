@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Mic } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { ExportDialog } from "./export-dialog";
@@ -13,18 +13,9 @@ const AUDIO_FILES = "audio/*,.wav,.mp3,.m4a";
 export function TakeControls() {
   const hasVocal = useStudio((state) => state.project.vocal !== null);
   const isBusy = useStudio(({ phase }) => phase === "importing" || phase === "exporting");
-  const areaRef = useRef<HTMLDivElement>(null);
-  const wasBusy = useRef(isBusy);
-
-  // The button that was pressed makes way for the progress, and would take the focus with it.
-  useEffect(() => {
-    const isFocusLost = isBusy !== wasBusy.current && document.activeElement === document.body;
-    if (isFocusLost) areaRef.current?.focus({ preventScroll: true });
-    wasBusy.current = isBusy;
-  }, [isBusy]);
 
   return (
-    <div ref={areaRef} tabIndex={-1} className={cn("outline-none", hasVocal && "border-t pt-6")}>
+    <div className={cn(hasVocal && "border-t pt-6")}>
       {isBusy ? <TaskProgress /> : <TakeButtons />}
     </div>
   );

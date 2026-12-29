@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Wordmark } from "@/components/wordmark";
+import { HomeLink } from "@/components/wordmark";
 
 export const metadata: Metadata = { title: "Licences" };
 
@@ -50,15 +49,13 @@ const WORKS: readonly Work[] = [
   },
 ];
 
-const linkStyles = "py-2 underline underline-offset-4 hover:text-foreground";
+const linkStyles = "py-2.5 underline underline-offset-4 hover:text-foreground";
 
 export default function LicencesPage() {
   return (
     <div className="min-h-dvh px-5 pb-20 sm:px-10">
       <header className="flex items-center py-5">
-        <Link href="/" aria-label="HowlsAI home">
-          <Wordmark className="text-xl" />
-        </Link>
+        <HomeLink />
       </header>
       <main className="max-w-2xl pt-10">
         <h1 className="font-display text-4xl font-semibold">Licences</h1>

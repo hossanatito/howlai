@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
 import { MessageBar } from "@/components/message-bar";
 import { Button } from "@/components/ui/button";
-import { Wordmark } from "@/components/wordmark";
+import { HomeLink } from "@/components/wordmark";
 import { getServices } from "@/lib/services";
 import { describeError } from "../studio/error-messages";
 import { formatTime } from "../studio/format";
@@ -59,9 +59,7 @@ export function ProjectList() {
   return (
     <div className="mx-auto max-w-3xl px-5 pb-16 sm:px-8">
       <header className="py-5">
-        <Link href="/" aria-label="HowlsAI home">
-          <Wordmark className="text-xl" />
-        </Link>
+        <HomeLink />
       </header>
       <main>
         <div className="flex flex-wrap items-center justify-between gap-4 py-6">

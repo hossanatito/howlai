@@ -16,7 +16,7 @@ public will see first.
 
 - One tap on a preset card gives a good result, whatever the microphone level and without typing.
 - Tune snaps a sung take to a key, softly or hard, with no octave jumps.
-- Every effect can be adjusted and switched off in an Advanced drawer, and the sound effects reordered.
+- Every effect can be adjusted and switched off in the Adjust panel, and the sound effects reordered.
 - The original is one press away for comparison.
 - Export as WAV, MP3 or, where the browser can make it, M4A.
 - From landing page to exported file in under a minute.
@@ -110,7 +110,8 @@ public will see first.
 ```
 
 - **Cards.** Tapping one applies it at once, while playing too, without losing the place. "Original"
-  is always first: no effects, played at the same loudness as the other cards.
+  is always first: no effects, played at the same loudness as the other cards. Every card shows the
+  howl from the landing page, shaped by what its effects do, so it changes when they do.
 - **After a new take** the studio may show "Getting to know your voice" for a moment. Most of that work
   happens while the user is still singing. Playback works meanwhile; cards respond as soon as it is
   done. If it fails, the original still plays and exports, and the message offers to try again.
@@ -121,21 +122,24 @@ public will see first.
   notes of that key, and the card says so.
 - **Hold to hear the original** switches the effects off for as long as it is held, at a matching
   loudness, so that louder does not win by itself. With a keyboard it switches on and off.
-- **Adjust** opens the Advanced drawer: every effect in the preset, in order, with a switch and all of
-  its controls. Voice effects sit in a group at the top; the sound effects below them can be moved,
-  added from a list and removed. The card then says "Changed", and "Reset" brings the preset back.
-  Changes are kept for each card, so trying another one loses nothing.
+- **Adjust** opens a panel beside the studio, or over the lower part of it on phones. Every effect in
+  the preset is there, in order, with a switch and all of its controls. The voice effects (cleanup,
+  gate, pitch) are always at the top, switched off where the preset does not use them. The sound
+  effects below them can be added from a list, removed, and moved with "Earlier" and "Later", which
+  work the same with a finger, a mouse and a keyboard. Each can be there once. The card then says
+  "Changed", and "Reset" brings the preset back. Changes are kept for each card, so trying another one
+  loses nothing.
 - **Beat.** A new beat starts at a level that sits under the vocal. "Duck beat" dips the beat while the
   vocal sounds; it starts at a light 3 dB.
 - **Export** asks what to include, as now, and the format: MP3 (320 kbit/s), WAV (24-bit), or M4A
-  (256 kbit/s) where the browser can make it. A mix starts on MP3, because that is what people send to
-  each other. "Vocal only" starts on WAV, because it goes into other music software and MP3 adds a
+  (256 kbit/s) where the browser can make it. A song starts on MP3, with or without a beat, because
+  that is what people send to each other. "Vocal only" starts on WAV, because it goes into other music software and MP3 adds a
   short silence that would put it off the beat. The last choice for each is remembered. The MP3 encoder
-  (about 110 KB) loads the first time.
+  (about 121 KB) loads the first time.
 - **Meter.** One glowing output meter beside the transport.
 
 The dark room and the pink voice colour from Phase 0 stay. The landing page gets a finished look and
-plays nothing by itself.
+plays nothing by itself. Visitors can tap six sounds there and see what each does to the howl.
 
 ## Presets
 
@@ -219,7 +223,7 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
 - **Presets are voiced to come out as loud as they went in**: songs within 1.5 LU of the untouched take,
   and singing exercises within 2, as those swing from very quiet to very loud and evening that out is
   the compressor's job. Each one carries a trim for that. For "hold to hear the original" the engine keeps a running measure of the
-  voice before and after the effects and evens out what is left, also after changes in the drawer.
+  voice before and after the effects and evens out what is left, also after changes in the panel.
 - **Ducking** listens to the recording, not to the finished voice. The beat goes down just before a word,
   and echoes and reverb do not hold it down. What counts as a voice depends on how quiet the take gets
   between the words, so a soft verse before a loud chorus gets room as well, and a beat that the
@@ -230,7 +234,8 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
   beat" warning from Phase 0, because the mix can no longer distort.
 - **The one exception:** exporting the Original by itself, with no beat in it, gives back the recording
   sample for sample, with no level or limiter. Phase 0's promise stands, and the export differs from
-  the preview only in volume.
+  the preview only in volume. This holds for WAV. MP3 and M4A cannot be exact anyway, so there the
+  Original comes at the standard loudness, like every other card.
 
 ### Effects
 
@@ -298,7 +303,7 @@ and 5.
    Tune, and the key menu.
 2. **Mix chain.** Level, limiter, ducking, gate, EQ, compressor, de-esser, saturation, delay, reverb.
 3. **Voices and cleanup.** Voice shift, harmony, doubler, robot, lo-fi, noise cleanup.
-4. **Studio.** Cards, compare, Advanced drawer, meter, MP3 and M4A, landing page.
+4. **Studio.** Cards, compare, Adjust panel, meter, MP3 and M4A, landing page.
 5. **Presets.** All twenty, tuned on real vocals and by the founder's ear.
 
 Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
@@ -335,7 +340,7 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 ## Left to the builder
 
 Filter and reverb designs, how several pitch candidates are scored, file format of the analysis, number
-formats and ranges of controls, layout of the drawer, and copy within the rules above.
+formats and ranges of controls, layout of the panel, and copy within the rules above.
 
 ## Calls made while writing this up
 

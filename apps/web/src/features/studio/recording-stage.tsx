@@ -1,6 +1,6 @@
 import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "@howlsai/engine";
 import { Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { drawTube, prepareCanvas, TUBE_STEP_PX } from "@/lib/tube";
 import { useLiveDraw } from "@/lib/use-live-draw";
@@ -16,9 +16,20 @@ export function RecordingStage() {
   const phase = useStudio((state) => state.phase);
   const countdown = useStudio((state) => state.countdown);
   const stopRecording = useStudio((state) => state.stopRecording);
+  const stageRef = useRef<HTMLElement>(null);
+
+  // It takes the place of the button that was pressed, so the keyboard goes on from here.
+  useLayoutEffect(() => {
+    stageRef.current?.focus();
+  }, []);
 
   return (
-    <section aria-label="Recording" className="flex flex-1 flex-col">
+    <section
+      ref={stageRef}
+      tabIndex={-1}
+      aria-label="Recording"
+      className="flex flex-1 flex-col outline-none"
+    >
       <InputLevel />
       <div className="flex flex-1 flex-col items-center gap-8 px-5 py-8">
         <div className="font-display text-7xl font-bold tabular-nums sm:text-8xl">

@@ -101,3 +101,23 @@ export function heard(page: Page): Promise<Heard> {
 export function framesHeard(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { heard: Heard }).heard.samples.length);
 }
+
+/** What the browser hears in a file, at this sample rate. */
+export async function decode(
+  page: Page,
+  file: Buffer,
+  sampleRate: number,
+): Promise<Float32Array[]> {
+  const channels = await page.evaluate(
+    async ([base64, rate]) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const context = new OfflineAudioContext(1, 1, rate);
+      const sound = await context.decodeAudioData(bytes.buffer);
+      return Array.from({ length: sound.numberOfChannels }, (_, channel) =>
+        Array.from(sound.getChannelData(channel)),
+      );
+    },
+    [file.toString("base64"), sampleRate] as const,
+  );
+  return channels.map((samples) => Float32Array.from(samples));
+}

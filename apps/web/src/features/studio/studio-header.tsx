@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Wordmark } from "@/components/wordmark";
+import { HomeLink } from "@/components/wordmark";
 import { useStudio } from "./studio-context";
 
 const MAX_NAME_LENGTH = 80;
@@ -13,9 +13,7 @@ export function StudioHeader() {
 
   return (
     <header className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 px-5 py-4 sm:grid-cols-[auto_1fr_auto_auto] sm:px-10">
-      <Link href="/" aria-label="HowlsAI home">
-        <Wordmark className="text-xl" />
-      </Link>
+      <HomeLink />
       <input
         // A new key makes the field start over when the name changes elsewhere.
         key={`${id} ${name}`}
@@ -35,7 +33,7 @@ export function StudioHeader() {
       <span role="status" className="hidden text-muted-foreground sm:block">
         {saveState}
       </span>
-      <Link href="/projects" className="py-2 underline-offset-4 hover:underline">
+      <Link href="/projects" className="py-2.5 underline-offset-4 hover:underline">
         Projects
       </Link>
     </header>

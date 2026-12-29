@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
 import { likeness, song, writeWav } from "./audio";
+import { decode } from "./output";
 import { expect, fixture, test, wavUpload } from "./studio";
 
 const SECONDS = 3;
@@ -97,7 +97,7 @@ test("an MP3 sounds like the WAV of the same song", async ({ studio, page }) => 
   // An average of 320 kbit/s.
   expect(file.length / 4 / 40_000).toBeCloseTo(1, 1);
 
-  const decoded = await decode(page, file);
+  const decoded = await decode(page, file, RATE);
   expect(decoded).toHaveLength(2);
   for (const [channel, sound] of decoded.entries()) {
     expect(Math.abs(sound.length - wav.channels[channel].length)).toBeLessThanOrEqual(3 * 1_152);
@@ -179,22 +179,6 @@ test("the keyboard carries on from the same place after an export", async ({ stu
   await page.keyboard.press("Tab");
   await expect(studio.button("Record")).toBeFocused();
 });
-
-/** What the browser hears in a file, at the engine's sample rate. */
-async function decode(page: Page, file: Buffer): Promise<Float32Array[]> {
-  const channels = await page.evaluate(
-    async ([base64, sampleRate]) => {
-      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-      const context = new OfflineAudioContext(1, 1, sampleRate);
-      const sound = await context.decodeAudioData(bytes.buffer);
-      return Array.from({ length: sound.numberOfChannels }, (_, channel) =>
-        Array.from(sound.getChannelData(channel)),
-      );
-    },
-    [file.toString("base64"), RATE] as const,
-  );
-  return channels.map((samples) => Float32Array.from(samples));
-}
 
 const wavWithoutRate = writeWav({ sampleRate: 0, bitDepth: 16, channels: [original] });
 const cutOffM4a = readFileSync(fixture("song.m4a")).subarray(0, 30_000);
