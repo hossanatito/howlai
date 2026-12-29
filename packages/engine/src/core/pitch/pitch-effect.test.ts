@@ -198,7 +198,9 @@ describe("moving a voice", () => {
     };
     const lags = Array.from({ length: 421 }, (_, i) => 60 + i);
     expect(Math.max(...lags.map(likeness))).toBeLessThan(0.05);
-    expect(Math.abs(loudnessOf([sound]) - loudnessOf([hiss]))).toBeLessThan(0.5);
+    // What was between 1 and 10 kHz is half an octave higher now, and just as strong.
+    const higher = powerDb(sound, 1_000 * Math.SQRT2, 10_000 * Math.SQRT2);
+    expect(Math.abs(higher - powerDb(hiss.subarray(4_800), 1_000, 10_000))).toBeLessThan(0.5);
   });
 
   it("adds a shift on top of tuning", async () => {
