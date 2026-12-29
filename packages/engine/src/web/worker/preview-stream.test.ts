@@ -165,6 +165,17 @@ describe("PreviewHost", () => {
     expect(host.update({ mix, modules: [] })).toBe(true);
   });
 
+  it("stocks up on the old preview before it gets the next one ready", async () => {
+    await start();
+    const next = start({ port: new InstantPort() as unknown as MessagePort });
+    // Half a second, however long the next one takes from here.
+    expect(received().length).toBeGreaterThanOrEqual(24_000);
+    expect(received().length).toBeLessThan(24_000 + 2_048);
+    await next;
+    port.deliver({ type: "played", position: 10_000 });
+    expect(received().length).toBeGreaterThanOrEqual(34_000);
+  });
+
   it("does not apply a change to the old preview while the next one is on its way", async () => {
     await start();
     const next = start({ port: new InstantPort() as unknown as MessagePort });

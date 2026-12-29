@@ -8,6 +8,12 @@ import { openSession, type OpenSession, type SessionDeps } from "./open-session"
 
 const FRAMES_PER_CHUNK = 2_048;
 
+/**
+ * How far ahead a preview is rendered that is about to be replaced. Getting the next one ready can keep
+ * a slow device busy for longer than the usual lead lasts.
+ */
+const PARTING_LEAD_SECONDS = 0.5;
+
 /** The one that is heard, the one to follow it, and one that has just been overtaken. */
 const MAX_OPEN_STREAMS = 3;
 
@@ -24,6 +30,7 @@ export class PreviewHost {
   async start(params: StartPreviewParams): Promise<void> {
     const start = ++this.starts;
     // From here on, a change is for the new one, which cannot take it yet.
+    this.current?.stockUp();
     this.current = null;
     const session = await openSession(this.deps, params.session, {
       mode: params.mode,
@@ -49,7 +56,7 @@ export class PreviewHost {
 class PreviewStream {
   private readonly resampler: Resampler;
   private readonly port: MessagePort;
-  private readonly leadFrames: number;
+  private leadFrames: number;
   /** The next frame to render, at the engine's rate. */
   private renderPosition: number;
   /** How much was sent and played, at the player's rate. */
@@ -60,8 +67,9 @@ class PreviewStream {
 
   constructor(
     private readonly session: OpenSession,
-    { fromFrame, sampleRate, leadSeconds, port }: StartPreviewParams,
+    private readonly params: StartPreviewParams,
   ) {
+    const { fromFrame, sampleRate, leadSeconds, port } = params;
     this.renderPosition = fromFrame;
     this.leadFrames = Math.ceil(leadSeconds * sampleRate);
     this.resampler = createResampler({
@@ -82,6 +90,12 @@ class PreviewStream {
     if (!this.isOpen) return false;
     this.session.renderer.updateMix(mix);
     return this.session.renderer.updateModules(modules);
+  }
+
+  /** Renders further ahead from now on. Changes would take longer to be heard, so none may follow. */
+  stockUp(): void {
+    this.leadFrames = Math.ceil(PARTING_LEAD_SECONDS * this.params.sampleRate);
+    this.fill(this.playedFrames);
   }
 
   close(): void {
