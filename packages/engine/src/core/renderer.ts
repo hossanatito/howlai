@@ -9,7 +9,7 @@ import type { ModuleRegistry } from "./module";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
 import { VocalTrack } from "./vocal-track";
-import { NO_VOICE, type VoiceAnalysis } from "./voice/analysis";
+import { atLevel, NO_VOICE, type VoiceAnalysis } from "./voice/analysis";
 
 const MAX_BLOCK_FRAMES = 512;
 const LEVEL_RAMP_FRAMES = SAMPLE_RATE / 100;
@@ -68,7 +68,8 @@ export interface Renderer {
 }
 
 export async function createRenderer(options: RendererOptions): Promise<Renderer> {
-  const { registry, voice } = options;
+  const { levels, registry } = options;
+  const voice = levels ? atLevel(options.voice, toGain(levels.vocalDb)) : options.voice;
   const { voiceModules, soundModules } = splitByStage(options.modules, registry);
   const limits = { sampleRate: SAMPLE_RATE, maxFrames: MAX_BLOCK_FRAMES };
   const voiceEffects = await createChain(voiceModules, registry, {

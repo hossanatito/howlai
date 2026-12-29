@@ -96,6 +96,7 @@ it("moves to new settings without a click", async () => {
     pitch: new Float32Array(400).fill(200, 300),
     pulses: Float64Array.of(-240),
     level,
+    noise: new Float32Array(0),
   };
   const renderer = await open(hum, { voice });
   play(renderer, 24_000);

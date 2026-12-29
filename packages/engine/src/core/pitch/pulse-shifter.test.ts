@@ -89,6 +89,7 @@ it("has all it needs in time, even for the deepest and most uneven voice", () =>
     pitch: new Float32Array(200).fill(60),
     pulses: Float64Array.from(pulses),
     level: new Float32Array(200).fill(-20),
+    noise: new Float32Array(0),
   };
   const input = noise(48_000);
   expect(shift(input, 0, deep)).toEqual(input);

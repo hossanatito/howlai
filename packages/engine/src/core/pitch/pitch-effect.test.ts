@@ -474,6 +474,23 @@ describe("a robot", () => {
     expect(centsOff(fifth, steady, 9)).toBeLessThan(5);
   });
 
+  it("is in the middle of its buzz after a jump", async () => {
+    const vocal = arraySource(singer);
+    const song = {
+      vocal,
+      voice: drain(studyVoice(vocal)),
+      // The lower the note, the longer the buzz takes.
+      modules: [use("pitch", { ...robotInA, shift: -12, buzz: 100 })],
+    };
+    const [whole] = await renderSong(song);
+    const from = 60_000;
+    const [part] = await renderSong({ ...song, from, to: from + 4_800 });
+    const expected = whole.subarray(from, from + 4_800);
+    const power = (audio: Float32Array) => audio.reduce((sum, value) => sum + value ** 2, 0);
+    const difference = part.map((value, i) => value - expected[i]);
+    expect(10 * Math.log10(power(difference) / power(expected))).toBeLessThan(-25);
+  });
+
   it("buzzes on the root when no note is known", async () => {
     const whisper = noise(96_000, 0.1);
     const output = await tune(whisper, { root: "D", scale: "minor", robot: true, buzz: 100 });

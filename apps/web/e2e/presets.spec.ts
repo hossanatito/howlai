@@ -129,7 +129,7 @@ test("a take that the last version studied is studied again", async ({ studio, p
       return null;
     });
   await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
-  await expect.poll(study).toMatchObject({ version: 2 });
+  await expect.poll(study).toMatchObject({ version: 4 });
   const current = await study();
   const { id } = await studio.stored();
   await page.goto("/projects");
@@ -139,16 +139,19 @@ test("a take that the last version studied is studied again", async ({ studio, p
     for await (const handle of folder.values()) {
       const file = handle as FileSystemFileHandle;
       const bytes = await (await file.getFile()).arrayBuffer();
-      const [, hops, pulses] = new Uint32Array(bytes);
-      // Version 1 did not know how loud each moment is, which now comes last.
-      const old = new Uint32Array(bytes.slice(0, 4 * (3 + hops + pulses)));
-      old[0] = 1;
+      const [, hops, count] = new Uint32Array(bytes);
+      const pulses = new Float64Array(bytes, 16, count);
+      const pitchesAndLevels = new Float32Array(bytes, 16 + 8 * count, 2 * hops);
+      // Version 2 had whole pulses, after the pitches, and knew nothing of the noise.
       const writer = await file.createWritable();
-      await writer.write(old);
+      await writer.write(Uint32Array.of(2, hops, count));
+      await writer.write(pitchesAndLevels.slice(0, hops));
+      await writer.write(Int32Array.from(pulses));
+      await writer.write(pitchesAndLevels.slice(hops));
       await writer.close();
     }
   });
-  expect(await study()).toMatchObject({ version: 1 });
+  expect(await study()).toMatchObject({ version: 2 });
 
   await page.goto(`/studio?project=${id}`);
   await studio.sound("Hard Tune").click();

@@ -4,10 +4,12 @@ import { HopLevels } from "./hop-levels";
 import { PitchListener } from "./pitch-listener";
 import { findPitch } from "./pitch-path";
 import { findPulses } from "./pulses";
+import { learnRoomNoise } from "./room-noise";
 
 /** Listening takes about this much of the time that studying a finished vocal takes. */
 const LISTENING_SHARE = 0.7;
 const PATH_SHARE = 0.1;
+const NOISE_SHARE = 0.05;
 
 /** Gets to know a vocal, as it comes in. */
 export class VoiceStudy {
@@ -23,8 +25,11 @@ export class VoiceStudy {
   /** Does the part that needs the whole vocal. Yields progress from 0 to 1. */
   *finish(source: FrameSource): Generator<number, VoiceAnalysis, void> {
     const pitch = yield* within(0, PATH_SHARE, findPitch(this.listener.finish()));
-    const pulses = yield* within(PATH_SHARE, 1, findPulses(source, pitch));
-    return { pitch, pulses, level: this.levels.finish() };
+    const pulses = yield* within(PATH_SHARE, 1 - NOISE_SHARE, findPulses(source, pitch));
+    const level = this.levels.finish();
+    const noise = yield* within(1 - NOISE_SHARE, 1, learnRoomNoise(source, { pitch, level }));
+    yield 1;
+    return { pitch, pulses, level, noise };
   }
 }
 

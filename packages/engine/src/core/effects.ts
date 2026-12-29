@@ -1,3 +1,4 @@
+import { cleanupEffect } from "./cleanup/cleanup-effect";
 import { gateEffect } from "./gate/gate-effect";
 import { createRegistry } from "./module";
 import { pitchEffect } from "./pitch/pitch-effect";
@@ -11,6 +12,7 @@ import { saturationEffect } from "./sound/saturation-effect";
 
 /** Every effect HowlsAI ships with. Voice effects run in this order. */
 export const effects = createRegistry([
+  cleanupEffect,
   gateEffect,
   pitchEffect,
   eqEffect,

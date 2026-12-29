@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { describeModuleContract, noise, runEffect, sine } from "../../testing";
 import type { ParamValues } from "../params";
+import { NO_VOICE } from "../voice/analysis";
 import { eqEffect } from "./eq-effect";
 
 /** How much louder a steady tone gets, in dB. */
@@ -59,7 +60,7 @@ it("ends up at the last of several changes in a row", async () => {
     maxFrames: 512,
     inputChannels: 1,
     outputChannels: 1,
-    voice: { pitch: new Float32Array(0), pulses: new Float64Array(0), level: new Float32Array(0) },
+    voice: NO_VOICE,
   });
   const flat = { lowCutHz: 20, lowShelfDb: 0, bell1Db: 0, bell2Db: 0, highShelfDb: 0 };
   const settings = { ...flat, lowShelfHz: 150, bell1Hz: 300, bell1Q: 1, bell2Hz: 3_000, bell2Q: 1 };

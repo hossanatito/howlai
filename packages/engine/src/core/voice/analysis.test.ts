@@ -1,14 +1,24 @@
 import { expect, it } from "vitest";
-import { decodeVoice, encodeVoice, type VoiceAnalysis } from "./analysis";
+import { atLevel, decodeVoice, encodeVoice, type VoiceAnalysis } from "./analysis";
 
 const voice: VoiceAnalysis = {
   pitch: Float32Array.of(0, 220.5, 221),
   pulses: Float64Array.of(-240, 0, 218.25, 960),
   level: Float32Array.of(-60.5, -20, -21),
+  noise: Float32Array.of(0.5, 0.25),
 };
 
 it("can be stored and read back", () => {
   expect(decodeVoice(encodeVoice(voice))).toEqual(voice);
+});
+
+it("can be stored without a known noise", () => {
+  const quiet = { ...voice, noise: new Float32Array(0) };
+  expect(decodeVoice(encodeVoice(quiet))).toEqual(quiet);
+});
+
+it("knows the noise at another level", () => {
+  expect(atLevel(voice, 2)).toEqual({ ...voice, noise: Float32Array.of(2, 1) });
 });
 
 it("reads from the middle of a larger buffer", () => {

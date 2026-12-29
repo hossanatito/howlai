@@ -1,8 +1,11 @@
 import { createBlock, type AudioBlock, type FrameSource } from "./audio";
 import type { Chain } from "./chain";
 
-/** How much earlier voice effects start than needed, so that they are well under way by then. */
-const RUN_UP_FRAMES = 2_048;
+/**
+ * How much earlier voice effects start than needed. By then the averages of the cleanup are right, and
+ * a robot buzzes.
+ */
+const RUN_UP_FRAMES = 8_192;
 
 /**
  * The vocal after its voice effects, laid out along the song. It can be moved while it plays, and the

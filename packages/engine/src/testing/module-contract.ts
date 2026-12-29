@@ -3,6 +3,7 @@ import { createBlock, type AudioBlock } from "../core/audio";
 import { countOutputChannels, type ModuleDefinition, type ModuleProcessor } from "../core/module";
 import { resolveParams } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
+import { BANDS } from "../core/voice/real-spectrum";
 import { impulse, loudest, noise, sine } from "./signals";
 
 const SAMPLE_RATE = 48_000;
@@ -15,11 +16,12 @@ const SLOWEST_SILENCE = 4;
 /** Enough for a busy machine. */
 const SILENCE_TIMEOUT_MS = 30_000;
 
-/** A voice that holds 200 Hz for 2 seconds. */
+/** A voice that holds 200 Hz for 2 seconds, in a room with a hiss of about -50 dB. */
 const STEADY_VOICE: VoiceAnalysis = {
   pitch: new Float32Array(400).fill(200),
   pulses: Float64Array.from({ length: 403 }, (_, i) => (i - 1) * VOICE_HOP_FRAMES),
   level: new Float32Array(400).fill(-20),
+  noise: new Float32Array(BANDS).fill(0.01),
 };
 
 interface ContractOptions {

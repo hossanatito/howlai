@@ -61,6 +61,7 @@ const cases: Record<
     modules: [],
     vocalPeaks: new Float32Array(10).fill(0.4),
   },
+  cleanup: { ...hoarseTake, modules: [use("cleanup", { amount: 12 })] },
   gate: { ...hoarseTake, modules: [use("gate")] },
   eq: { ...hoarseTake, modules: [use("eq", { lowCutHz: 120, bell1Db: -6, highShelfDb: 6 })] },
   compressor: {
@@ -79,6 +80,7 @@ const cases: Record<
     ...hoarseTake,
     mix: { ...inTime, vocalTrimDb: 2 },
     modules: [
+      use("cleanup", { amount: 9 }),
       use("gate", { depthDb: 12 }),
       use("pitch", { speedMs: 20, root: "C", scale: "major" }),
       use("eq", { lowCutHz: 110, bell1Db: -3, highShelfDb: 4 }),
