@@ -63,7 +63,7 @@ export interface Renderer {
   /** Fills `output` with the next `frames` frames; silence once everything has finished. */
   render(output: AudioBlock, frames: number): void;
   updateMix(mix: MixSettings): void;
-  /** Applies new effect settings. Returns false if the renderer must be rebuilt instead. */
+  /** Applies new effect settings. Returns false, changing nothing, if it must be rebuilt instead. */
   updateModules(modules: readonly PresetModule[]): boolean;
 }
 
@@ -189,7 +189,11 @@ class TrackRenderer implements Renderer {
 
   updateModules(modules: readonly PresetModule[]): boolean {
     const { voiceModules, soundModules } = splitByStage(modules, this.registry);
-    return this.voiceEffects.update(voiceModules) && this.soundEffects.update(soundModules);
+    return (
+      this.soundEffects.accepts(soundModules) &&
+      this.voiceEffects.update(voiceModules) &&
+      this.soundEffects.update(soundModules)
+    );
   }
 
   /** Gets the sound effects under way, so that what comes out next is for `position`. */

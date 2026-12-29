@@ -22,6 +22,8 @@ export interface Chain {
   readonly tailFrames: number;
   /** `input` and `output` must not share memory. */
   process(input: AudioBlock, output: AudioBlock, frames: number): void;
+  /** Whether new settings can be applied without building the chain anew. */
+  accepts(modules: readonly PresetModule[]): boolean;
   /** Applies new settings. Returns false, changing nothing, if the chain must be rebuilt instead. */
   update(modules: readonly PresetModule[]): boolean;
   /** Starts afresh. The next input frame is `frame` of the take. */
@@ -94,15 +96,19 @@ class SlotChain implements Chain {
     });
   }
 
-  update(modules: readonly PresetModule[]): boolean {
-    const fits =
+  accepts(modules: readonly PresetModule[]): boolean {
+    return (
       modules.length === this.slots.length &&
-      modules.every((module, index) => this.slots[index].accepts(module));
-    if (fits)
-      modules.forEach((module, index) => {
-        this.slots[index].apply(module);
-      });
-    return fits;
+      modules.every((module, index) => this.slots[index].accepts(module))
+    );
+  }
+
+  update(modules: readonly PresetModule[]): boolean {
+    if (!this.accepts(modules)) return false;
+    modules.forEach((module, index) => {
+      this.slots[index].apply(module);
+    });
+    return true;
   }
 
   reset(frame: number): void {

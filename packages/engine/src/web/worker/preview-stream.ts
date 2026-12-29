@@ -87,9 +87,10 @@ class PreviewStream {
   }
 
   update({ mix, modules }: PreviewSettings): boolean {
-    if (!this.isOpen) return false;
+    // Until its successor is ready, a preview that cannot take the change goes on as it was.
+    if (!this.isOpen || !this.session.renderer.updateModules(modules)) return false;
     this.session.renderer.updateMix(mix);
-    return this.session.renderer.updateModules(modules);
+    return true;
   }
 
   /** Renders further ahead from now on. Changes would take longer to be heard, so none may follow. */

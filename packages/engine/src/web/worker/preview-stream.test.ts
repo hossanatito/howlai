@@ -123,6 +123,14 @@ describe("PreviewHost", () => {
     ).toBe(true);
   });
 
+  it("goes on as it was when a change asks for a restart", async () => {
+    await start();
+    const louder = { ...mix, vocalTrimDb: 6 };
+    expect(host.update({ mix: louder, modules: [use("saturation")] })).toBe(false);
+    playThrough();
+    expect(received()).toEqual(vocal);
+  });
+
   it("knows the voice even while a voice effect is off, so it can be switched on", async () => {
     const prepare = vi.spyOn(voices, "prepare");
     session = { ...session, modules: [use("pitch", {}, true)] };

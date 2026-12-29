@@ -12,7 +12,15 @@ import { NO_VOICE } from "./voice/analysis";
 
 /** Passes the voice on, a little later. */
 const voiceDelay: ModuleDefinition = { ...testDelay, type: "voice-delay", stage: "voice" };
-const registry = createRegistry([testGain, testDelay, testEcho, testPosition, voiceDelay]);
+const voiceGain: ModuleDefinition = { ...testGain, type: "voice-gain", stage: "voice" };
+const registry = createRegistry([
+  testGain,
+  testDelay,
+  testEcho,
+  testPosition,
+  voiceDelay,
+  voiceGain,
+]);
 const unity: MixSettings = {
   vocalOffsetFrames: 0,
   beatGainDb: 0,
@@ -176,6 +184,13 @@ describe("changes while playing", () => {
     const renderer = await build({ vocal: arraySource(tone) });
     expect(renderer.updateModules([])).toBe(true);
     expect(renderer.updateModules([use("test-gain")])).toBe(false);
+  });
+
+  it("changes nothing when only some of the effects could be updated in place", async () => {
+    const renderer = await build({ vocal: arraySource(tone), modules: [use("voice-gain")] });
+    const louder = [use("voice-gain", { gainDb: 12 }), use("test-gain")];
+    expect(renderer.updateModules(louder)).toBe(false);
+    expect(renderAll(renderer)).toEqual([tone]);
   });
 });
 
