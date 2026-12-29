@@ -134,7 +134,7 @@ export class AssetWriter {
     for (let from = 0; from < frames;) {
       const count = Math.min(frames - from, FRAMES_PER_WRITE - this.pendingFrames);
       block.forEach((channel, index) => {
-        this.pending[index].set(channel.subarray(from, from + count), this.pendingFrames);
+        copyRepaired(channel.subarray(from, from + count), this.pending[index], this.pendingFrames);
       });
       this.pendingFrames += count;
       from += count;
@@ -170,6 +170,11 @@ export class AssetWriter {
       this.onStored = undefined;
     }
   }
+}
+
+/** Damaged files can hold samples that are not numbers. Silence takes their place. */
+function copyRepaired(from: Float32Array, to: Float32Array, start: number): void {
+  for (let i = 0; i < from.length; i++) to[start + i] = Number.isFinite(from[i]) ? from[i] : 0;
 }
 
 /** Mixes down to mono, or spreads to stereo. Surround audio keeps only its front pair. */

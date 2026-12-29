@@ -3,10 +3,14 @@ import { effects } from "../core/effects";
 import { createRenderer, type MixSettings, type RendererOptions } from "../core/renderer";
 import { NO_VOICE } from "../core/voice/analysis";
 
-type SongOptions = Partial<Omit<RendererOptions, "mix">> & { readonly mix?: Partial<MixSettings> };
+type SongOptions = Partial<Omit<RendererOptions, "mix">> & {
+  readonly mix?: Partial<MixSettings>;
+  /** The frame to start from, as when somebody presses Play in the middle. */
+  readonly from?: number;
+};
 
-/** Renders everything from start to end with the real effects. What is left out changes nothing. */
-export async function renderSong({ mix, ...options }: SongOptions): Promise<AudioBlock> {
+/** Renders everything up to the end with the real effects. What is left out changes nothing. */
+export async function renderSong({ mix, from = 0, ...options }: SongOptions): Promise<AudioBlock> {
   const renderer = await createRenderer({
     vocal: null,
     voice: NO_VOICE,
@@ -26,7 +30,8 @@ export async function renderSong({ mix, ...options }: SongOptions): Promise<Audi
     vocalPeaks: null,
     ...options,
   });
-  const output = createBlock(renderer.channels, renderer.totalFrames);
-  renderer.render(output, renderer.totalFrames);
+  const output = createBlock(renderer.channels, renderer.totalFrames - from);
+  renderer.seek(from);
+  renderer.render(output, output[0].length);
   return output;
 }

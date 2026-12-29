@@ -163,9 +163,13 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     /** Whether the user has left. The engine then belongs to the next studio. */
     let isClosed = false;
 
+    const withinSong = (position: number) =>
+      Math.min(Math.max(0, position), lengthInFrames(get().project));
+    const isAtEnd = (position: number) =>
+      position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
+
     player.onStopped((position) => {
-      const isAtEnd = position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
-      set({ playing: false, position: isAtEnd ? 0 : position });
+      set({ playing: false, position: isAtEnd(position) ? 0 : position });
     });
 
     function report(reason: unknown): void {
@@ -242,6 +246,18 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     function currentSession(): RenderSession {
       const { project, voice } = get();
       return toRenderSession(project, voice === "ready");
+    }
+
+    async function playFrom(position: number): Promise<void> {
+      const { phase, project } = get();
+      if (phase !== "idle" || lengthInFrames(project) === 0) return;
+      set({ playing: true, position, message: null });
+      try {
+        await player.play(currentSession(), position);
+      } catch (reason) {
+        set({ playing: false });
+        report(reason);
+      }
     }
 
     function updatePlayback(): void {
@@ -527,23 +543,17 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         }),
 
       play: async () => {
-        const { phase, project, position } = get();
-        if (phase !== "idle" || lengthInFrames(project) === 0) return;
-        set({ playing: true, message: null });
-        try {
-          await player.play(currentSession(), position);
-        } catch (reason) {
-          set({ playing: false });
-          report(reason);
-        }
+        const { position } = get();
+        await playFrom(isAtEnd(position) ? 0 : position);
       },
       pause: () => {
-        if (get().playing) set({ playing: false, position: player.pause() });
+        // What rings on after the end is no place to go on from.
+        if (get().playing) set({ playing: false, position: withinSong(player.pause()) });
       },
       seek: (frame) => {
-        const position = Math.min(Math.max(0, Math.round(frame)), lengthInFrames(get().project));
+        const position = withinSong(Math.round(frame));
         set({ position });
-        if (get().playing) void get().play();
+        if (get().playing) void playFrom(position);
       },
 
       setBeatGain: (decibels) => {
@@ -608,8 +618,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 
       live: {
         position: () => {
-          const { playing, position, project } = get();
-          return playing ? Math.min(player.position, lengthInFrames(project)) : position;
+          const { playing, position } = get();
+          return playing ? withinSong(player.position) : position;
         },
         recordedSeconds: () => recorder.elapsedSeconds,
         onInputLevel: (listener) => recorder.onLevel(listener),

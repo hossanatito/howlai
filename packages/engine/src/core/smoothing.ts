@@ -5,10 +5,11 @@ const NOTHING = 1e-20;
 
 /**
  * Lets a value that fades away end at 0. Without it, it would go on shrinking, and some processors are
- * up to 50 times slower with the tiny numbers that come before 0.
+ * up to 50 times slower with the tiny numbers that come before 0. It also ends what is not a number,
+ * which would otherwise go round in a filter forever.
  */
 export function settle(value: number): number {
-  return Math.abs(value) < NOTHING ? 0 : value;
+  return Math.abs(value) >= NOTHING ? value : 0;
 }
 
 /**

@@ -13,6 +13,11 @@ import { NO_VOICE, type VoiceAnalysis } from "./voice/analysis";
 
 const MAX_BLOCK_FRAMES = 512;
 const LEVEL_RAMP_FRAMES = SAMPLE_RATE / 100;
+/**
+ * How much earlier sound effects start than needed. A compressor that had not heard the voice yet
+ * would begin far too loud, and a room would be empty.
+ */
+const RUN_UP_FRAMES = SAMPLE_RATE / 5;
 
 export interface MixSettings {
   /** Where the vocal starts, counted from the start of the beat. Negative cuts into the vocal. */
@@ -186,13 +191,17 @@ class TrackRenderer implements Renderer {
     return this.voiceEffects.update(voiceModules) && this.soundEffects.update(soundModules);
   }
 
-  /** Runs the sound effects ahead by their delay, so that what comes out next is for `position`. */
+  /** Gets the sound effects under way, so that what comes out next is for `position`. */
   private cueVocal(vocal: VocalTrack): void {
-    vocal.cue(this.position);
-    this.soundEffects.reset(vocal.takeFrameAt(this.position));
-    const { latencyFrames } = this.soundEffects;
-    for (let done = 0; done < latencyFrames; done += MAX_BLOCK_FRAMES) {
-      this.playVocal(vocal, Math.min(MAX_BLOCK_FRAMES, latencyFrames - done));
+    // Before the take there is nothing to hear.
+    const heardFrames = Math.max(0, vocal.takeFrameAt(this.position));
+    const runUpFrames = Math.min(RUN_UP_FRAMES, heardFrames);
+    const start = this.position - runUpFrames;
+    vocal.cue(start);
+    this.soundEffects.reset(vocal.takeFrameAt(start));
+    const unheardFrames = runUpFrames + this.soundEffects.latencyFrames;
+    for (let done = 0; done < unheardFrames; done += MAX_BLOCK_FRAMES) {
+      this.playVocal(vocal, Math.min(MAX_BLOCK_FRAMES, unheardFrames - done));
     }
   }
 

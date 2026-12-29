@@ -1,4 +1,5 @@
 import { toGain } from "../decibels";
+import { quantile, trimSilence } from "../level/room";
 import { SILENT_LEVEL_DB, type VoiceAnalysis } from "../voice/analysis";
 
 export interface GateSettings {
@@ -19,7 +20,7 @@ const ROOM_SHARE = 0.1;
 const LOUD_SHARE = 0.95;
 /** With less than this to learn from, nobody knows what the room sounds like. */
 const MIN_REST_HOPS = 100;
-/** Quieter than this is digital silence, and says nothing about the room. */
+/** Quieter than this is digital silence. */
 const EMPTY_DB = SILENT_LEVEL_DB + 10;
 /** Words are never closer than this to the loudest parts, or the gate would take them for the room. */
 const WORDS_BELOW_LOUD_DB = 20;
@@ -44,14 +45,15 @@ export function gateCurve(voice: VoiceAnalysis, settings: GateSettings): Float32
   return gains;
 }
 
-/** The level above which a sound counts, even if no note was found in it. */
+/**
+ * The level above which a sound counts, even if no note was found in it. Digital silence before and
+ * after a take says nothing about the room. Between the words it does: somebody cut the pauses out, so
+ * whatever is left is there on purpose.
+ */
 function quietestWord({ pitch, level }: VoiceAnalysis, sensitivityDb: number): number {
-  const rests = level.filter((decibels, hop) => pitch[hop] === 0 && decibels > EMPTY_DB);
+  const unsung = level.filter((_, hop) => pitch[hop] === 0);
+  const rests = trimSilence(unsung, EMPTY_DB);
   if (rests.length < MIN_REST_HOPS) return -Infinity;
   const room = quantile(rests, ROOM_SHARE);
   return Math.min(room + sensitivityDb, quantile(level, LOUD_SHARE) - WORDS_BELOW_LOUD_DB);
-}
-
-function quantile(values: Float32Array, share: number): number {
-  return values.toSorted()[Math.floor(share * (values.length - 1))];
 }

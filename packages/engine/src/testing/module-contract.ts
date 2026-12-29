@@ -65,6 +65,16 @@ export function describeModuleContract(
         }
       });
 
+      it.each([NaN, Infinity])("gets over a broken sample (%d)", async (broken) => {
+        const input = noise(9_600 + latency);
+        input[2_400] = broken;
+        for (const channel of run(await start(), input)) {
+          const after = channel.subarray(4_800 + latency);
+          expect(after.every(Number.isFinite)).toBe(true);
+          expect(loudest(after)).toBeGreaterThan(0.01);
+        }
+      });
+
       it("does not depend on the block size", async () => {
         const input = noise(4_800);
         const expected = run(await start(), input, MAX_FRAMES);

@@ -597,6 +597,8 @@ describe("playback", () => {
     await state().play();
     state().seek(240_000);
     expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 240_000);
+    state().seek(500_000);
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 480_000);
     expect(state().playing).toBe(true);
   });
 
@@ -608,6 +610,20 @@ describe("playback", () => {
     await state().play();
     fakes.stopPlayback(479_900);
     expect(state()).toMatchObject({ playing: false, position: 0 });
+  });
+
+  it("starts over when it was paused in the echo after the end, or moved there", async () => {
+    await open({ vocal: oldVocal });
+    await state().play();
+    fakes.heard.position = 576_000;
+    state().pause();
+    expect(state().position).toBe(480_000);
+    await state().play();
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 0);
+    state().pause();
+    state().seek(480_000);
+    await state().play();
+    expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 0);
   });
 
   it("does nothing without audio", async () => {

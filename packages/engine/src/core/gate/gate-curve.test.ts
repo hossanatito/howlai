@@ -50,6 +50,28 @@ it("does not swallow quiet words when no notes are known", () => {
   expect(curve.every((gain) => gain === 1)).toBe(true);
 });
 
+it("does not take quiet words for the room when the pauses were cut out", () => {
+  const words = Array.from({ length: 10 }, () => [
+    [60, -40],
+    [40, -120],
+  ]).flat() as [number, number][];
+  const curve = gateCurve(voiceOf(...words, [400, -14, 200]), NORMAL);
+  for (let word = 0; word < 1_000; word += 100) {
+    expect(curve.subarray(word, word + 60).every((gain) => gain === 1)).toBe(true);
+  }
+});
+
+it("knows the room when there is silence before and after the take", () => {
+  const take = [
+    [200, -60],
+    [100, -20, 200],
+    [200, -60],
+  ] as [number, number][];
+  const curve = gateCurve(voiceOf([400, -120], ...take, [400, -120]), NORMAL);
+  expect(curve[500]).toBeCloseTo(CLOSED, 3);
+  expect(curve[890]).toBeCloseTo(CLOSED, 3);
+});
+
 it.each([
   ["a take without a pause", voiceOf([400, -20, 200])],
   ["a take that is silent", voiceOf([400, -120])],

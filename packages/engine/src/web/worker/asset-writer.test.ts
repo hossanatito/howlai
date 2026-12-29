@@ -36,6 +36,19 @@ describe("writeAsset", () => {
     expect(store.samples("a", 1)).toEqual([left]);
   });
 
+  it("puts silence in place of broken samples", async () => {
+    const store = new MemoryAudioStore();
+    const damaged = left.slice();
+    damaged.set([NaN, Infinity, -Infinity], 700);
+    const asset = await writeAsset(store, "a", "vocal", (writer) => {
+      writer.write([damaged], 5_000, 48_000);
+      return Promise.resolve();
+    });
+    const repaired = left.slice().fill(0, 700, 703);
+    expect(store.samples("a", 1)).toEqual([repaired]);
+    expect(asset.peaks.every(Number.isFinite)).toBe(true);
+  });
+
   it("spreads a mono beat over both sides, and uses the front pair of a surround one", async () => {
     const store = new MemoryAudioStore();
     await writeAsset(store, "mono", "beat", (writer) => {
