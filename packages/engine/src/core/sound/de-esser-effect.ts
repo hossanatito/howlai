@@ -1,7 +1,7 @@
 import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { hertz, percent, type ParamValues } from "../params";
 import { settle, shareFor, SmoothedValue } from "../smoothing";
 
 const DEEPEST_DB = 12;
@@ -27,10 +27,11 @@ const TAMING_FALL = shareFor(40);
 /** Makes every "s" softer, and only that. */
 export const deEsserEffect: ModuleDefinition = {
   type: "de-esser",
+  name: "De-esser",
   stage: "sound",
   params: {
-    amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 50, unit: "%" },
-    hz: { kind: "number", label: "Frequency", min: 4_000, max: 9_000, default: 5_500, unit: "Hz" },
+    amount: percent("Amount", 50),
+    hz: hertz("Frequency", [4_000, 9_000], 5_500),
   },
   output: () => "same",
   latencyFrames: () => 0,

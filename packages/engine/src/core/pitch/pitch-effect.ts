@@ -2,12 +2,12 @@ import type { AudioBlock } from "../audio";
 import { createBlock } from "../audio";
 import { toGain } from "../decibels";
 import type { ModuleDefinition, ModuleProcessor, ProcessContext } from "../module";
-import { resolveParams, type ParamSpec, type ParamValues } from "../params";
+import { percent, resolveParams, type ParamSpec, type ParamValues } from "../params";
 import type { PresetModule } from "../preset";
 import { SmoothedValue } from "../smoothing";
 import type { VoiceAnalysis } from "../voice/analysis";
 import { followsKey, harmonyNotes, INTERVALS, type Interval } from "./harmony";
-import { chooseNotes, KEY_NAMES, toHz, type SongKey } from "./melody";
+import { chooseNotes, KEY_LABELS, KEY_NAMES, toHz, type SongKey } from "./melody";
 import {
   SHIFTER_LATENCY_FRAMES,
   SHIFTER_TAIL_FRAMES,
@@ -34,34 +34,62 @@ const HARMONIES = [
 const HARMONY_CONSONANTS = 0.35;
 const FADE_FRAMES = 960;
 
+const keyLabels = Object.fromEntries(KEY_NAMES.map((name, root) => [name, KEY_LABELS[root]]));
+
 /**
  * Brings a voice in tune, moves it up or down, changes how large the singer sounds, and lets the
  * singer be joined by two others. Or it turns the singer into a robot, which knows only one note.
  */
 export const pitchEffect: ModuleDefinition = {
   type: "pitch",
+  name: "Pitch",
   stage: "voice",
   params: {
-    speedMs: { kind: "number", label: "Speed", min: 0, max: 400, default: 80, unit: "ms" },
-    amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 100, unit: "%" },
-    root: { kind: "choice", label: "Key", options: [NEAREST, ...KEY_NAMES], default: NEAREST },
-    scale: { kind: "choice", label: "Scale", options: ["major", "minor"], default: "major" },
-    shift: { kind: "number", label: "Pitch", min: -12, max: 12, default: 0, unit: "semitones" },
-    formant: { kind: "number", label: "Tone", min: -12, max: 12, default: 0, unit: "semitones" },
+    speedMs: {
+      kind: "number",
+      label: "Speed",
+      group: "Tune",
+      min: 0,
+      max: 400,
+      default: 80,
+      unit: "ms",
+      step: 1,
+    },
+    amount: percent("Amount", 100, "Tune"),
+    root: {
+      kind: "choice",
+      label: "Key",
+      group: "Tune",
+      options: [NEAREST, ...KEY_NAMES],
+      default: NEAREST,
+      isFromSong: true,
+    },
+    scale: {
+      kind: "choice",
+      label: "Scale",
+      group: "Tune",
+      options: ["major", "minor"],
+      default: "major",
+      isFromSong: true,
+    },
+    shift: semitonesParam("Pitch", 1),
+    formant: semitonesParam("Tone", 0.5),
     harmony1: intervalParam("Harmony 1"),
     harmony1Db: levelParam("Harmony 1 level"),
     harmony1Side: sideParam("Harmony 1 side", -60),
     harmony2: intervalParam("Harmony 2"),
     harmony2Db: levelParam("Harmony 2 level"),
     harmony2Side: sideParam("Harmony 2 side", 60),
-    robot: { kind: "switch", label: "Robot", default: false },
+    robot: { kind: "switch", label: "Robot", group: "Robot", default: false },
     robotNote: {
       kind: "choice",
-      label: "Robot note",
+      label: "Note",
+      group: "Robot",
       options: [ROOT_OF_KEY, ...KEY_NAMES],
       default: ROOT_OF_KEY,
+      optionLabels: { [ROOT_OF_KEY]: "The song's key", ...keyLabels },
     },
-    buzz: { kind: "number", label: "Buzz", min: 0, max: 100, default: 60, unit: "%" },
+    buzz: percent("Buzz", 60, "Robot"),
   },
   output: (values) => (lateness(values) > 0 ? "stereo" : "same"),
   latencyFrames: () => SHIFTER_LATENCY_FRAMES,
@@ -70,17 +98,33 @@ export const pitchEffect: ModuleDefinition = {
   create: (context) => new PitchEffect(context),
 };
 
+function semitonesParam(label: string, step: number): ParamSpec {
+  const range = { min: -12, max: 12, default: 0, unit: "semitones", step } as const;
+  return { kind: "number", label, group: "Voice", ...range };
+}
+
 function intervalParam(label: string): ParamSpec {
-  return { kind: "choice", label, options: INTERVALS, default: "off" };
+  const optionLabels = Object.fromEntries(
+    INTERVALS.map((interval) => [interval, interval[0].toUpperCase() + interval.slice(1)]),
+  );
+  return {
+    kind: "choice",
+    label,
+    group: "Harmony",
+    options: INTERVALS,
+    default: "off",
+    optionLabels,
+  };
 }
 
 function levelParam(label: string): ParamSpec {
-  return { kind: "number", label, min: -24, max: 0, default: -6, unit: "dB" };
+  const range = { min: -24, max: 0, default: -6, unit: "dB", step: 0.5 } as const;
+  return { kind: "number", label, group: "Harmony", ...range };
 }
 
 /** From -100, all the way to the left, to 100. */
 function sideParam(label: string, side: number): ParamSpec {
-  return { kind: "number", label, min: -100, max: 100, default: side };
+  return { kind: "number", label, group: "Harmony", min: -100, max: 100, default: side, step: 1 };
 }
 
 /** How late the last voice is. 0 without harmonies. */

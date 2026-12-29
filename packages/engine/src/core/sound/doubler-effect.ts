@@ -1,7 +1,7 @@
 import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { percent, type ParamValues } from "../params";
 import { SmoothedValue, SmoothedValues } from "../smoothing";
 import { WanderingLine } from "./wandering-line";
 
@@ -29,11 +29,12 @@ const TAIL_FRAMES = 1_430;
 /** Two looser copies beside the voice, as if it had been sung three times. */
 export const doublerEffect: ModuleDefinition = {
   type: "doubler",
+  name: "Doubler",
   stage: "sound",
   params: {
-    width: { kind: "number", label: "Width", min: 0, max: 100, default: 100, unit: "%" },
-    drift: { kind: "number", label: "Drift", min: 0, max: 100, default: 50, unit: "%" },
-    level: { kind: "number", label: "Level", min: 0, max: 100, default: 50, unit: "%" },
+    width: percent("Width", 100),
+    drift: percent("Drift", 50),
+    level: percent("Level", 50),
   },
   output: () => "stereo",
   latencyFrames: () => 0,

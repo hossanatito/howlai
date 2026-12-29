@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { amplitudeAt, describeModuleContract, impulse, noise, runEffect } from "../../testing";
-import type { ParamValues } from "../params";
+import { resolveParams, type ParamValues } from "../params";
+import { NO_VOICE } from "../voice/analysis";
 import { designFilter, FilterRun } from "./filter";
 import { reverbEffect } from "./reverb-effect";
 
@@ -112,4 +113,27 @@ it("is about as loud as the voice at any size and length", async () => {
 it("keeps the voice exactly as it is", async () => {
   const voice = noise(960);
   expect(await runEffect(reverbEffect, { mix: 100 }, [voice])).toEqual([voice, voice]);
+});
+
+it("works out another room before it has to be heard", async () => {
+  const processor = await reverbEffect.create({
+    sampleRate: SECOND,
+    maxFrames: 480,
+    inputChannels: 1,
+    outputChannels: 2,
+    voice: NO_VOICE,
+  });
+  processor.setParams(resolveParams(reverbEffect.params, {}));
+  processor.reset(0);
+  processor.setParams(resolveParams(reverbEffect.params, { size: 90, seconds: 4 }));
+
+  const input = [noise(480)];
+  const output = [new Float32Array(480), new Float32Array(480)];
+  const from = vi.spyOn(Array, "from");
+  const map = vi.spyOn(Array.prototype, "map");
+  for (let blocks = 0; blocks < 20; blocks++) processor.process(input, output, 480);
+  const calls = [from.mock.calls.length, map.mock.calls.length];
+  from.mockRestore();
+  map.mockRestore();
+  expect(calls).toEqual([0, 0]);
 });

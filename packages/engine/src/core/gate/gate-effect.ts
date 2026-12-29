@@ -10,6 +10,7 @@ const GLIDE_FRAMES = 480;
 /** Turns down the room between the words. */
 export const gateEffect: ModuleDefinition = {
   type: "gate",
+  name: "Gate",
   stage: "voice",
   params: {
     sensitivityDb: {
@@ -19,8 +20,17 @@ export const gateEffect: ModuleDefinition = {
       max: 24,
       default: 12,
       unit: "dB",
+      step: 0.5,
     },
-    depthDb: { kind: "number", label: "Depth", min: 0, max: 30, default: 18, unit: "dB" },
+    depthDb: {
+      kind: "number",
+      label: "Depth",
+      min: 0,
+      max: 30,
+      default: 18,
+      unit: "dB",
+      step: 0.5,
+    },
   },
   output: () => "same",
   latencyFrames: () => 0,

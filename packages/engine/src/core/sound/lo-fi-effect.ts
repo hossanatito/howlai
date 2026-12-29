@@ -2,7 +2,7 @@ import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import { toGain } from "../decibels";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { hertz, percent, type ParamValues } from "../params";
 import { randomAt } from "../random";
 import { settle, shareFor, SmoothedValue } from "../smoothing";
 import { FadingFilters } from "./fading-filters";
@@ -41,18 +41,12 @@ const HISS_FALLS = shareFor(100);
 /** Makes a voice sound like an old sampler or a worn tape. */
 export const loFiEffect: ModuleDefinition = {
   type: "lo-fi",
+  name: "Lo-fi",
   stage: "sound",
   params: {
-    rateHz: {
-      kind: "number",
-      label: "Sample rate",
-      min: 4_000,
-      max: SAMPLE_RATE,
-      default: 16_000,
-      unit: "Hz",
-    },
-    wobble: { kind: "number", label: "Wobble", min: 0, max: 100, default: 30, unit: "%" },
-    noise: { kind: "number", label: "Noise", min: 0, max: 100, default: 20, unit: "%" },
+    rateHz: hertz("Sample rate", [4_000, SAMPLE_RATE], 16_000),
+    wobble: percent("Wobble", 30),
+    noise: percent("Noise", 20),
   },
   output: () => "same",
   latencyFrames: () => LATENCY_FRAMES,

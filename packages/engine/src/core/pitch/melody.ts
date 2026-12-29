@@ -10,6 +10,12 @@ export interface SongKey {
 export const KEY_NAMES: readonly string[] =
   ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 
+/** For people: a black key has two names, and a singer may know either. */
+// prettier-ignore
+export const KEY_LABELS: readonly string[] = [
+  "C", "C♯ / D♭", "D", "D♯ / E♭", "E", "F", "F♯ / G♭", "G", "G♯ / A♭", "A", "A♯ / B♭", "B",
+];
+
 /** Semitones above the root. */
 export const SCALES = {
   major: [0, 2, 4, 5, 7, 9, 11],

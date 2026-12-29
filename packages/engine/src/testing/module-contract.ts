@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBlock, type AudioBlock } from "../core/audio";
 import { countOutputChannels, type ModuleDefinition, type ModuleProcessor } from "../core/module";
-import { resolveParams } from "../core/params";
+import { nearestStep, resolveParams } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
 import { BANDS } from "../core/voice/real-spectrum";
 import { impulse, loudest, noise, sine } from "./signals";
@@ -45,6 +45,23 @@ export function describeModuleContract(
   const everyCase = voices.flatMap((voice) =>
     [{}, ...cases].flatMap((raw) => [1, 2].map((channels) => ({ ...voice, raw, channels }))),
   );
+
+  describe(`${definition.type}'s controls`, () => {
+    const controls = Object.entries(definition.params);
+
+    it("have names to show", () => {
+      expect(definition.name).toMatch(/^[A-Z]/);
+      const labels = controls.map(([, { group, label }]) => `${group ?? ""} ${label}`);
+      for (const [, { label }] of controls) expect(label).toMatch(/^[A-Z]/);
+      expect(new Set(labels).size).toBe(labels.length);
+    });
+
+    it.each(controls)("reach the default and both ends in steps (%s)", (_, spec) => {
+      if (spec.kind !== "number") return;
+      const landmarks = [spec.min, spec.default, spec.max];
+      expect(landmarks.map((value) => nearestStep(spec, value))).toEqual(landmarks);
+    });
+  });
 
   describe.each(everyCase)(
     `${definition.type} with $raw on $channels channel(s) of $voiceName voice`,

@@ -9,6 +9,7 @@ import { NO_VOICE } from "./voice/analysis";
 
 const clip: ModuleDefinition = {
   type: "clip",
+  name: "Clip",
   stage: "sound",
   params: {},
   output: () => "same",
@@ -25,6 +26,7 @@ const clip: ModuleDefinition = {
 
 const spread: ModuleDefinition = {
   type: "spread",
+  name: "Spread",
   stage: "sound",
   params: { wide: { kind: "switch", label: "Wide", default: true } },
   output: ({ wide }) => (wide === true ? "stereo" : "same"),

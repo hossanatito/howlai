@@ -31,6 +31,8 @@ export interface ModuleProcessor {
 /** Describes an effect. Presets refer to it by `type`. */
 export interface ModuleDefinition {
   readonly type: string;
+  /** What people call it. */
+  readonly name: string;
   /**
    * "voice" effects work on the untouched vocal and always come first, in the order they are
    * registered. "sound" effects can come in any order after them.

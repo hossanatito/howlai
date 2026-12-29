@@ -19,8 +19,11 @@ export const use = (type: string, params: ParamValues = {}, bypass = false): Pre
 /** Changes the level. The simplest possible effect. */
 export const testGain: ModuleDefinition = {
   type: "test-gain",
+  name: "Gain",
   stage: "sound",
-  params: { gainDb: { kind: "number", label: "Gain", min: -60, max: 24, default: 0, unit: "dB" } },
+  params: {
+    gainDb: { kind: "number", label: "Gain", min: -60, max: 24, default: 0, unit: "dB", step: 0.5 },
+  },
   output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => 0,
@@ -46,8 +49,9 @@ export const testGain: ModuleDefinition = {
 /** Does nothing but arrive late, and says so. */
 export const testDelay: ModuleDefinition = {
   type: "test-delay",
+  name: "Lateness",
   stage: "sound",
-  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 480 } },
+  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 480, step: 1 } },
   output: () => "same",
   latencyFrames: (values) => numberOf(values, "frames"),
   tailFrames: () => 0,
@@ -73,8 +77,11 @@ export const testDelay: ModuleDefinition = {
 /** Repeats the input every 100 ms, so it rings on after the input stops. */
 export const testEcho: ModuleDefinition = {
   type: "test-echo",
+  name: "Echo",
   stage: "sound",
-  params: { feedback: { kind: "number", label: "Feedback", min: 0, max: 0.9, default: 0.5 } },
+  params: {
+    feedback: { kind: "number", label: "Feedback", min: 0, max: 0.9, default: 0.5, step: 0.1 },
+  },
   output: () => "same",
   latencyFrames: () => 0,
   tailFrames: (values) => {
@@ -111,8 +118,9 @@ export const testEcho: ModuleDefinition = {
 /** Instead of audio, puts out the frame of the take that each sample should belong to. */
 export const testPosition: ModuleDefinition = {
   type: "test-position",
+  name: "Position",
   stage: "voice",
-  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 0 } },
+  params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 0, step: 1 } },
   output: () => "same",
   latencyFrames: (values) => numberOf(values, "frames"),
   tailFrames: () => 0,

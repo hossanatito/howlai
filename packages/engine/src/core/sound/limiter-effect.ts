@@ -5,9 +5,18 @@ import type { ModuleDefinition } from "../module";
 /** Presses the voice against a ceiling, which makes it dense and loud. */
 export const limiterEffect: ModuleDefinition = {
   type: "limiter",
+  name: "Limiter",
   stage: "sound",
   params: {
-    ceilingDb: { kind: "number", label: "Ceiling", min: -18, max: 0, default: -1, unit: "dB" },
+    ceilingDb: {
+      kind: "number",
+      label: "Ceiling",
+      min: -18,
+      max: 0,
+      default: -1,
+      unit: "dB",
+      step: 0.5,
+    },
   },
   output: () => "same",
   latencyFrames: () => LIMITER_LATENCY_FRAMES,

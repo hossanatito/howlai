@@ -26,9 +26,10 @@ const FALLING = 0.3;
 /** Takes away the hiss of the room, also under the voice. */
 export const cleanupEffect: ModuleDefinition = {
   type: "cleanup",
+  name: "Noise cleanup",
   stage: "voice",
   params: {
-    amount: { kind: "number", label: "Amount", min: 0, max: 18, default: 9, unit: "dB" },
+    amount: { kind: "number", label: "Amount", min: 0, max: 18, default: 9, unit: "dB", step: 0.5 },
   },
   output: () => "same",
   latencyFrames: () => SPECTRUM_FRAMES,

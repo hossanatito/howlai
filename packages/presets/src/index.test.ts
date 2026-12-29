@@ -1,4 +1,17 @@
-import { effects, parsePreset, songKeyUse, studyVoice, type AudioBlock } from "@howlsai/engine";
+import {
+  effects,
+  nearestStep,
+  parsePreset,
+  songKeyUse,
+  studyVoice,
+  withEffect,
+  withEffectMoved,
+  withoutEffect,
+  withParam,
+  withSwitch,
+  type AudioBlock,
+  type Modules,
+} from "@howlsai/engine";
 import { arraySource, drain, renderSong, sing } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
 import { presets } from "./index";
@@ -44,10 +57,48 @@ describe("presets", () => {
     });
   });
 
+  it("only use values that the controls can show", () => {
+    for (const { type, params } of presets.flatMap(({ modules }) => modules)) {
+      for (const [name, spec] of Object.entries(effects.get(type)?.params ?? {})) {
+        if (spec.kind !== "number" || !(name in params)) continue;
+        expect(nearestStep(spec, Number(params[name])), `${type} ${name}`).toBe(params[name]);
+      }
+    }
+  });
+
+  it("use every effect once at most", () => {
+    for (const { modules } of presets) {
+      expect(new Set(modules.map(({ type }) => type)).size).toBe(modules.length);
+    }
+  });
+
   it("make use of every effect", () => {
     const used = new Set(parsed.flatMap(({ modules }) => modules.map(({ type }) => type)));
     expect([...used].sort()).toEqual([...effects.keys()].sort());
   });
+});
+
+it.each(presets)("$name is still a valid preset after any changes", (preset) => {
+  const types = [...effects.keys()];
+  /** The same row of numbers every time. */
+  let seed = 1;
+  const pick = <T>(list: readonly T[]): T => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return list[seed % list.length];
+  };
+  let modules: Modules = preset.modules;
+  for (let changes = 0; changes < 200; changes++) {
+    const type = pick(types);
+    modules = pick([
+      () => withParam(modules, type, pick(Object.keys(effects.get(type)?.params ?? {})), 0),
+      () => withSwitch(modules, type, pick([true, false])),
+      () => withEffect(modules, type),
+      () => withoutEffect(modules, type),
+      () => withEffectMoved(modules, type, pick([-1, 1] as const)),
+    ])();
+    expect(() => parsePreset({ ...preset, modules }, effects)).not.toThrow();
+    expect(new Set(modules.map((module) => module.type)).size).toBe(modules.length);
+  }
 });
 
 describe("playback from the middle", () => {

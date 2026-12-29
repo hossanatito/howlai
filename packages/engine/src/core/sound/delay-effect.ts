@@ -1,7 +1,7 @@
 import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { percent, type ParamValues } from "../params";
 import { settle, SmoothedValue } from "../smoothing";
 
 const LONGEST_MS = 1_000;
@@ -21,12 +21,30 @@ const RINGING_FRAMES = 480;
 /** Repeats the voice, quieter and duller every time. */
 export const delayEffect: ModuleDefinition = {
   type: "delay",
+  name: "Delay",
   stage: "sound",
   params: {
-    timeMs: { kind: "number", label: "Time", min: 20, max: LONGEST_MS, default: 250, unit: "ms" },
-    feedback: { kind: "number", label: "Feedback", min: 0, max: 70, default: 30, unit: "%" },
-    brightness: { kind: "number", label: "Brightness", min: 0, max: 100, default: 50, unit: "%" },
-    mix: { kind: "number", label: "Mix", min: 0, max: 100, default: 20, unit: "%" },
+    timeMs: {
+      kind: "number",
+      label: "Time",
+      min: 20,
+      max: LONGEST_MS,
+      default: 250,
+      unit: "ms",
+      step: 1,
+      scale: "log",
+    },
+    feedback: {
+      kind: "number",
+      label: "Feedback",
+      min: 0,
+      max: 70,
+      default: 30,
+      unit: "%",
+      step: 1,
+    },
+    brightness: percent("Brightness", 50),
+    mix: percent("Mix", 20),
     pingPong: { kind: "switch", label: "Ping-pong", default: false },
   },
   output: () => "stereo",

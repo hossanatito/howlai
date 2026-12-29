@@ -1,6 +1,6 @@
 import type { AudioBlock } from "../audio";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { percent, type ParamValues } from "../params";
 import { settle, shareFor, SmoothedValue } from "../smoothing";
 
 /** Around the threshold, the curve bends over this many dB. */
@@ -13,13 +13,40 @@ const DB_PER_NEPER = 20 / Math.LN10;
 /** Brings loud and quiet parts closer together. */
 export const compressorEffect: ModuleDefinition = {
   type: "compressor",
+  name: "Compressor",
   stage: "sound",
   params: {
-    thresholdDb: { kind: "number", label: "Threshold", min: -40, max: 0, default: -22, unit: "dB" },
-    ratio: { kind: "number", label: "Ratio", min: 1, max: 20, default: 3 },
-    attackMs: { kind: "number", label: "Attack", min: 0.5, max: 100, default: 10, unit: "ms" },
-    releaseMs: { kind: "number", label: "Release", min: 20, max: 1_000, default: 120, unit: "ms" },
-    amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 100, unit: "%" },
+    thresholdDb: {
+      kind: "number",
+      label: "Threshold",
+      min: -40,
+      max: 0,
+      default: -22,
+      unit: "dB",
+      step: 0.5,
+    },
+    ratio: { kind: "number", label: "Ratio", min: 1, max: 20, default: 3, step: 0.1 },
+    attackMs: {
+      kind: "number",
+      label: "Attack",
+      min: 0.5,
+      max: 100,
+      default: 10,
+      unit: "ms",
+      step: 0.1,
+      scale: "log",
+    },
+    releaseMs: {
+      kind: "number",
+      label: "Release",
+      min: 20,
+      max: 1_000,
+      default: 120,
+      unit: "ms",
+      step: 1,
+      scale: "log",
+    },
+    amount: percent("Amount", 100),
   },
   output: () => "same",
   latencyFrames: () => 0,

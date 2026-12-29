@@ -1,46 +1,49 @@
 import type { AudioBlock } from "../audio";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import { sameValues, type ParamSpec, type ParamValues } from "../params";
+import { hertz, sameValues, type ParamSpec, type ParamValues } from "../params";
 import { FadingFilters } from "./fading-filters";
 import { designFilter, ringingFrames, type FilterCoefficients } from "./filter";
 
 /** A low cut this deep is off. */
 const NO_CUT_HZ = 20;
 
-const hz = (label: string, min: number, max: number, preset: number): ParamSpec => ({
+const gain = (group: string): ParamSpec => ({
   kind: "number",
-  label,
-  min,
-  max,
-  default: preset,
-  unit: "Hz",
-});
-const gain = (label: string): ParamSpec => ({
-  kind: "number",
-  label,
+  label: "Gain",
+  group,
   min: -12,
   max: 12,
   default: 0,
   unit: "dB",
+  step: 0.5,
 });
-const q = (label: string): ParamSpec => ({ kind: "number", label, min: 0.7, max: 8, default: 1 });
+const sharpness = (group: string): ParamSpec => ({
+  kind: "number",
+  label: "Sharpness",
+  group,
+  min: 0.7,
+  max: 8,
+  default: 1,
+  step: 0.05,
+});
 
 /** Shapes the tone: a low cut, a shelf at each end and two bells between them. */
 export const eqEffect: ModuleDefinition = {
   type: "eq",
+  name: "EQ",
   stage: "sound",
   params: {
-    lowCutHz: hz("Low cut", NO_CUT_HZ, 400, NO_CUT_HZ),
-    lowShelfHz: hz("Low shelf", 50, 600, 150),
-    lowShelfDb: gain("Low shelf gain"),
-    bell1Hz: hz("Bell 1", 100, 6_000, 300),
-    bell1Db: gain("Bell 1 gain"),
-    bell1Q: q("Bell 1 Q"),
-    bell2Hz: hz("Bell 2", 100, 6_000, 3_000),
-    bell2Db: gain("Bell 2 gain"),
-    bell2Q: q("Bell 2 Q"),
-    highShelfHz: hz("High shelf", 1_500, 10_000, 8_000),
-    highShelfDb: gain("High shelf gain"),
+    lowCutHz: hertz("Frequency", [NO_CUT_HZ, 400], NO_CUT_HZ, "Low cut"),
+    lowShelfHz: hertz("Frequency", [50, 600], 150, "Low shelf"),
+    lowShelfDb: gain("Low shelf"),
+    bell1Hz: hertz("Frequency", [100, 6_000], 300, "Bell 1"),
+    bell1Db: gain("Bell 1"),
+    bell1Q: sharpness("Bell 1"),
+    bell2Hz: hertz("Frequency", [100, 6_000], 3_000, "Bell 2"),
+    bell2Db: gain("Bell 2"),
+    bell2Q: sharpness("Bell 2"),
+    highShelfHz: hertz("Frequency", [1_500, 10_000], 8_000, "High shelf"),
+    highShelfDb: gain("High shelf"),
   },
   output: () => "same",
   latencyFrames: () => 0,

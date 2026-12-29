@@ -1,7 +1,7 @@
 import type { AudioBlock } from "../audio";
 import { toGain } from "../decibels";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { hertz, percent, type ParamValues } from "../params";
 import { createSincFilter } from "../sinc-filter";
 import { SmoothedValue } from "../smoothing";
 import { FadingFilters } from "./fading-filters";
@@ -27,18 +27,12 @@ const GLIDE_FRAMES = 480;
 /** Adds warmth and edge, as tape and tubes do when they are driven hard. */
 export const saturationEffect: ModuleDefinition = {
   type: "saturation",
+  name: "Saturation",
   stage: "sound",
   params: {
-    drive: { kind: "number", label: "Drive", min: 0, max: 24, default: 6, unit: "dB" },
-    toneHz: {
-      kind: "number",
-      label: "Tone",
-      min: 2_000,
-      max: 16_000,
-      default: 12_000,
-      unit: "Hz",
-    },
-    mix: { kind: "number", label: "Mix", min: 0, max: 100, default: 30, unit: "%" },
+    drive: { kind: "number", label: "Drive", min: 0, max: 24, default: 6, unit: "dB", step: 0.5 },
+    toneHz: hertz("Tone", [2_000, 16_000], 12_000),
+    mix: percent("Mix", 30),
   },
   output: () => "same",
   latencyFrames: () => LATENCY_FRAMES,

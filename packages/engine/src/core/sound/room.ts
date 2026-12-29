@@ -15,6 +15,22 @@ export interface RoomFade {
   readonly brightness: number;
 }
 
+/** A room that is worked out, so that sound can enter it without any more work. */
+export interface RoomPlan {
+  readonly preDelayFrames: number;
+  readonly lines: readonly number[];
+  /** For each side. */
+  readonly diffusers: readonly (readonly number[])[];
+  readonly fade: FadePlan;
+}
+
+/** What each line does to the sound. */
+export interface FadePlan {
+  readonly kept: readonly number[];
+  readonly dullness: readonly number[];
+  readonly level: readonly [number];
+}
+
 /** Lengths in frames for a room of middle size. No two have a common factor, so echoes never pile up. */
 const LINES = [1_009, 1_193, 1_423, 1_657, 1_931, 2_269, 2_647, 3_079];
 const DIFFUSERS = [
@@ -43,6 +59,27 @@ const GLIDE_FRAMES = 480;
 /** Keeps the energy the same when all lines are mixed. */
 const MIX_GAIN = 1 / Math.sqrt(LINES.length);
 
+export function planRoom({ size, preDelayFrames }: RoomShape, fade: RoomFade): RoomPlan {
+  const scale = 0.5 * 4 ** size;
+  const lines = LINES.map((length) => nextPrime(length * scale));
+  const diffusers = DIFFUSERS.map((lengths) =>
+    lengths.map((length) => nextPrime(length * (0.6 + 0.4 * scale))),
+  );
+  return { preDelayFrames, lines, diffusers, fade: planFade(lines, fade) };
+}
+
+/** The sound of a room can fade faster or slower while there is sound in it. */
+export function planFade(lines: readonly number[], { seconds, brightness }: RoomFade): FadePlan {
+  const secondsOfHighs = seconds * (0.2 + 0.7 * brightness);
+  const keptAfter = (length: number, time: number) => 10 ** ((-3 * length) / (time * SAMPLE_RATE));
+  const kept = lines.map((length) => keptAfter(length, seconds));
+  const dullness = lines.map((length, line) =>
+    dullnessFor(keptAfter(length, secondsOfHighs) / kept[line]),
+  );
+  const energy = kept.reduce((sum, gain) => sum + gain * gain, 0) / kept.length;
+  return { kept, dullness, level: [Math.sqrt(1 - energy)] };
+}
+
 /**
  * A room that is full of echoes: sound goes round in eight delay lines of different length, and every
  * line feeds all the others.
@@ -52,7 +89,7 @@ export class Room {
   left = 0;
   right = 0;
 
-  private readonly sides = DIFFUSERS.map((lengths) => new Entrance(lengths));
+  private readonly sides = DIFFUSERS.map(() => new Entrance());
   private readonly lines = LINES.map(() => new Float32Array(LINE_MASK + 1));
   private readonly lengths = new Int32Array(LINES.length);
   /** What comes out of each line right now. */
@@ -70,29 +107,20 @@ export class Room {
   private readonly level = new SmoothedValues(1, GLIDE_FRAMES);
 
   /** Starts anew in another room, without a sound in it. */
-  build({ size, preDelayFrames }: RoomShape, fade: RoomFade): void {
-    const scale = 0.5 * 4 ** size;
-    LINES.forEach((length, line) => {
-      this.lengths[line] = nextPrime(length * scale);
+  enter(plan: RoomPlan): void {
+    this.lengths.set(plan.lines);
+    this.reach.set(plan.lines);
+    this.sides.forEach((side, i) => {
+      side.enter(plan.diffusers[i], plan.preDelayFrames);
     });
-    this.reach.set(this.lengths);
-    for (const side of this.sides) side.build(0.6 + 0.4 * scale, preDelayFrames);
-    this.setFade(fade);
+    this.setFade(plan.fade);
     this.reset();
   }
 
-  setFade({ seconds, brightness }: RoomFade): void {
-    const secondsOfHighs = seconds * (0.2 + 0.7 * brightness);
-    const keptAfter = (length: number, time: number) =>
-      10 ** ((-3 * length) / (time * SAMPLE_RATE));
-    const lengths = Array.from(this.lengths);
-    const kept = lengths.map((length) => keptAfter(length, seconds));
+  setFade({ kept, dullness, level }: FadePlan): void {
     this.kept.setTargets(kept);
-    this.dullness.setTargets(
-      lengths.map((length, line) => dullnessFor(keptAfter(length, secondsOfHighs) / kept[line])),
-    );
-    const energy = kept.reduce((sum, gain) => sum + gain * gain, 0) / kept.length;
-    this.level.setTargets([Math.sqrt(1 - energy)]);
+    this.dullness.setTargets(dullness);
+    this.level.setTargets(level);
   }
 
   reset(): void {
@@ -151,19 +179,15 @@ export class Room {
 /** The way of one side into the room: it waits, loses its lows and is smeared. */
 class Entrance {
   private readonly waiting = new Float32Array(LINE_MASK + 1);
-  private readonly diffusers: readonly Diffuser[];
+  private readonly diffusers = DIFFUSERS[0].map(() => new Diffuser());
   private preDelayFrames = 0;
   private lows = 0;
   private position = 0;
 
-  constructor(private readonly lengths: readonly number[]) {
-    this.diffusers = lengths.map(() => new Diffuser());
-  }
-
-  build(scale: number, preDelayFrames: number): void {
+  enter(lengths: readonly number[], preDelayFrames: number): void {
     this.preDelayFrames = preDelayFrames;
     this.diffusers.forEach((diffuser, i) => {
-      diffuser.length = nextPrime(this.lengths[i] * scale);
+      diffuser.length = lengths[i];
     });
   }
 
