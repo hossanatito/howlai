@@ -19,6 +19,16 @@ export const SHIFTER_TAIL_FRAMES = MAX_PULSE_GAP_FRAMES / 2;
 /** Samples used to work out what lies between two samples. */
 const TAPS = 8;
 
+/**
+ * After this many pulses in a row that are not sung, it no longer matters what was sung before. At
+ * the slowest, a voice skips six of them before it is back in step with the take.
+ */
+const PAUSE_PULSES = 10;
+/** Where in such a pause to begin. */
+const IN_STEP_PULSES = 7;
+/** Nobody sings for longer without a pause. Looking further back could hold up the sound. */
+const LONGEST_NOTE_FRAMES = 30 * SAMPLE_RATE;
+
 /** How far from its place a copy of what is not sung may be read. */
 const SCATTER_FRAMES = 120;
 
@@ -122,8 +132,11 @@ export class Singer {
   /** The next frame that goes into the window is `frame` of the take. */
   reset(frame: number): void {
     for (const channel of this.sung) channel.fill(0);
-    this.pulse = this.pulses.lastUpTo(frame);
+    // Within a note, every copy goes where the one before it leaves off. So this goes through all
+    // copies since the last pause, or the voice would sound different depending on where it starts.
+    this.pulse = this.lastPauseBefore(frame);
     this.target = this.pulses.at(this.pulse);
+    while (this.target < frame - MAX_PULSE_GAP_FRAMES) this.placeNextPulse(false);
   }
 
   /** Starts singing now, as if this voice had been singing along for a while. */
@@ -149,7 +162,25 @@ export class Singer {
     });
   }
 
-  private placeNextPulse(): void {
+  /** A pulse in the last pause that is long enough. Before the take, there is nothing but pause. */
+  private lastPauseBefore(frame: number): number {
+    let pulse = this.pulses.lastUpTo(frame);
+    let unsung = 0;
+    while (unsung < PAUSE_PULSES) {
+      const at = this.pulses.at(pulse);
+      if (at < frame - LONGEST_NOTE_FRAMES) break;
+      unsung = this.pitchAt(at) === 0 ? unsung + 1 : 0;
+      pulse--;
+    }
+    return pulse + IN_STEP_PULSES;
+  }
+
+  /** What was sung at a frame of the take, in Hz; 0 for nothing. */
+  private pitchAt(frame: number): number {
+    return this.voice.pitch[Math.round(frame / VOICE_HOP_FRAMES)] ?? 0;
+  }
+
+  private placeNextPulse(isHeard = true): void {
     const { pulses, speed } = this;
     while (pulses.at(this.pulse + 1) - this.target <= this.target - pulses.at(this.pulse)) {
       this.pulse++;
@@ -157,27 +188,26 @@ export class Singer {
     const source = pulses.at(this.pulse);
     const before = source - pulses.at(this.pulse - 1);
     const after = pulses.at(this.pulse + 1) - source;
-    const hop = Math.round(source / VOICE_HOP_FRAMES);
-    const pitch = this.voice.pitch[hop] ?? 0;
+    const pitch = this.pitchAt(source);
     if (pitch === 0) {
-      this.placeUnsung(source, before, after);
+      this.placeUnsung(source, before, after, isHeard);
       return;
     }
-    const shift = this.settings.curve[hop];
+    const shift = this.settings.curve[Math.round(source / VOICE_HOP_FRAMES)];
     const ratio = 2 ** (shift / 12);
     // More copies per second add up to more sound, and longer copies do as well.
     const gain = Math.sqrt(speed) / Math.sqrt(ratio);
-    if (speed === 1) this.copy(source, before, after, gain);
-    else this.copyStretched(source, before, after, gain, fadeIn);
+    if (isHeard && speed === 1) this.copy(source, before, after, gain);
+    else if (isHeard) this.copyStretched(source, before, after, gain, fadeIn);
     this.target += shift === 0 ? after : SAMPLE_RATE / (pitch * ratio);
   }
 
   /** Breaths and consonants belong exactly where they were. */
-  private placeUnsung(source: number, before: number, after: number): void {
+  private placeUnsung(source: number, before: number, after: number, isHeard: boolean): void {
     const { unsungGain } = this.settings;
     if (this.speed === 1) {
       this.target = source;
-      this.copy(source, before, after, unsungGain);
+      if (isHeard) this.copy(source, before, after, unsungGain);
       this.target += after;
       return;
     }
@@ -187,7 +217,9 @@ export class Singer {
     const index = Math.round(this.target / distance);
     this.target = index * distance;
     const from = this.target + SCATTER_FRAMES * randomAt(index);
-    this.copyStretched(from, VOICE_HOP_FRAMES, VOICE_HOP_FRAMES, unsungGain, fadeInEvenly);
+    if (isHeard) {
+      this.copyStretched(from, VOICE_HOP_FRAMES, VOICE_HOP_FRAMES, unsungGain, fadeInEvenly);
+    }
     this.target += distance;
   }
 

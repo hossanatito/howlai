@@ -259,6 +259,24 @@ describe("moving a voice", () => {
     const [part] = await renderSong({ ...song, from: 40_001 });
     expect(part).toEqual(whole.subarray(40_001));
   });
+
+  it.each<ParamValues>([
+    { shift: -12 },
+    { shift: 5, formant: 3 },
+    { amount: 0, shift: -7, formant: -3 },
+    { harmony1: "octave below", harmony2: "third above" },
+  ])("sounds the same from the middle of a long note with %j", async (params) => {
+    const long = Float32Array.from({ length: 500 }, (_, hop) =>
+      hop < 100 ? 0 : hz(57 + 0.4 * Math.sin(hop / 5.8)),
+    );
+    const vocal = arraySource(sing(long, { breath: 0.01 }));
+    const song = { vocal, voice: drain(studyVoice(vocal)), modules: [use("pitch", params)] };
+    const whole = await renderSong(song);
+    for (const from of [60_000, 100_003]) {
+      const part = await renderSong({ ...song, from, to: from + 9_600 });
+      expect(part).toEqual(whole.map((channel) => channel.subarray(from, from + 9_600)));
+    }
+  });
 });
 
 describe("harmonies", () => {
