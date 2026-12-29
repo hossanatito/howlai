@@ -267,8 +267,8 @@ test("a project from before loudness was measured is balanced") // delete `loudn
 ```
 
 - [ ] "A vocal without notes is not changed by Hard Tune" now compares shape instead of bytes: likeness over 0.99999, because a tuned vocal is levelled.
-- [ ] `real-singing.test.ts`, for each clip: Original at standard level is within 0.5 LU of −16 unless the boost hit 24 dB, Hard Tune within 1 LU of Original, a mix with noise at −18 LUFS as the beat between −16 and −12, true peak below −1 dB. Run it on the 71 clips in four parts side by side. Then let ffmpeg measure six exports from the browser: loudness within 0.5 LU of ours, true peak below −1 dB.
-- [ ] Time a 3-minute mix in the browser: export, and gaps in playback with the engine slowed 5 times, as in Tune. Expected: no gaps, and export at most 20% slower than before. Note the numbers in the ledger.
+- [ ] `real-singing.test.ts`, for each clip: Hard Tune within 1 LU of Original, true peak below −1 dB, and, unless the boost hit 24 dB, Original at standard level within 0.5 LU of −16 and a mix with noise at −18 LUFS as the beat between −16 and −12. Run it on the 71 clips in four parts side by side. Then let ffmpeg measure six exports from the browser: loudness within 0.5 LU of ours, true peak below −1 dB.
+- [ ] Time a 3-minute mix in the browser: export, and gaps in playback with the engine slowed 5 times, as in Tune. Expected: no gaps, and an export that takes at most 1 second longer than before (the limiter alone needs about 0.4 s). Note the numbers in the ledger.
 - [ ] Phone checklist: one take whispered and one shouted over the same loud beat. Both sit on top of it without touching a slider, and nothing crackles.
 - [ ] Make a listening file for the founder with the real engine: a quiet and a loud singer over a synthetic beat, each first as Phase 0 mixed them and then levelled.
 - [ ] Everything passes, forced: `pnpm turbo run lint typecheck test build --force`, `pnpm format:check`, `pnpm test:e2e`. Commit and push; CI is green.
