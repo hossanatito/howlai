@@ -1,6 +1,7 @@
 import { open, readFile } from "node:fs/promises";
 import type { Browser, Page } from "@playwright/test";
 import { likeness, song, writeWav } from "./audio";
+import { watchLiveMemory } from "./live-memory";
 import { expect, test } from "./studio";
 
 const RATE = 48_000;
@@ -8,7 +9,7 @@ const MINUTES = 10;
 /** How far memory may rise during one step. Ten minutes of vocal, beat and mix are about 575 MB. */
 const MAX_RISE_MB = 150;
 /** How much may still be in use after a step. Holding on to just the vocal would be 115 MB. */
-const MAX_KEPT_MB = 100;
+const MAX_KEPT_MB = 40;
 
 test.skip(process.platform !== "linux", "Reads the memory of a process the way Linux reports it");
 
@@ -59,8 +60,9 @@ async function watchMemory(browser: Browser, page: Page) {
     await page.waitForTimeout(300);
     return usedMb();
   };
-  const start = await usedMbWithoutGarbage();
-  expect(start).toBeGreaterThan(0);
+  const liveMb = await watchLiveMemory(page);
+  expect(await usedMbWithoutGarbage()).toBeGreaterThan(0);
+  expect(await liveMb()).toBeGreaterThan(0);
 
   return async <T>(step: string, run: () => Promise<T>): Promise<T> => {
     const before = await usedMbWithoutGarbage();
@@ -73,7 +75,7 @@ async function watchMemory(browser: Browser, page: Page) {
     const result = await run().finally(() => {
       clearInterval(timer);
     });
-    const kept = (await usedMbWithoutGarbage()) - start;
+    const kept = await liveMb();
     const description = `+${Math.round(highest - before)} MB at most, +${Math.round(kept)} MB kept`;
     test.info().annotations.push({ type: step, description });
     expect(highest - before, `${step}: rise in MB`).toBeLessThan(MAX_RISE_MB);
