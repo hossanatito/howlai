@@ -28,6 +28,7 @@ import {
   withLoudness,
   withoutBeat,
   withoutEdit,
+  withPickedKey,
   withTake,
   withUploadedVocal,
   type PendingTake,
@@ -138,7 +139,7 @@ export interface StudioState {
   /** Brings the chosen preset back to how it was. */
   readonly resetSound: () => void;
   readonly hearOriginal: (isOn: boolean) => void;
-  readonly setKey: (key: SongKey | null) => void;
+  readonly setKey: (key: SongKey | "nearest") => void;
   /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
   readonly studyVoice: () => Promise<void>;
   readonly rename: (name: string) => void;
@@ -619,7 +620,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         editVoice(withoutEdit(get().project));
       },
       setKey: (key) => {
-        editVoice({ key });
+        editVoice(withPickedKey(get().project, key));
       },
       hearOriginal,
       studyVoice,

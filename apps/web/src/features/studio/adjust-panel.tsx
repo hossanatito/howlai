@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { PanelContent } from "@/components/ui/panel";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "cn";
-import { isChanged, soundOf } from "../projects/project";
+import { isChanged, soundOf } from "../projects/chosen-sound";
 import { CompareButton } from "./compare-button";
 import { EffectControls } from "./effect-controls";
 import { PlayButton } from "./play-button";

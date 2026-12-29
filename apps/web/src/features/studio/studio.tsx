@@ -7,7 +7,7 @@ import { useStore } from "zustand";
 import { MessageBar } from "@/components/message-bar";
 import { Notice } from "@/components/notice";
 import { Panel, panelRoomStyles } from "@/components/ui/panel";
-import { soundOf } from "../projects/project";
+import { soundOf } from "../projects/chosen-sound";
 import { AdjustPanel } from "./adjust-panel";
 import { createBrowserDeps } from "./browser-deps";
 import { ChooseTakeDialog } from "./choose-take-dialog";

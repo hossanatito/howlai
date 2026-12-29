@@ -1,7 +1,8 @@
 import { withoutEffect, withParam, type Modules } from "@howlsai/engine";
 import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProject, isChanged, withBeat, type Project } from "../projects/project";
+import { isChanged } from "../projects/chosen-sound";
+import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
 import { asset, createFakes, deferred, unmeasured } from "./fakes";
 import { createStudioStore } from "./studio-store";
@@ -783,7 +784,7 @@ describe("sound", () => {
     state().setPreset("afro-glide");
     state().setKey(key);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(fakes.saved.get(id)).toMatchObject({ presetId: "afro-glide", key });
+    expect(fakes.saved.get(id)).toMatchObject({ presetId: "afro-glide", pickedKey: key });
   });
 
   it("is heard at once when changed", async () => {

@@ -1,7 +1,7 @@
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PanelTrigger } from "@/components/ui/panel";
-import { soundOf } from "../projects/project";
+import { soundOf } from "../projects/chosen-sound";
 import { SoundCards } from "./sound-cards";
 import { useStudio } from "./studio-context";
 import { VoiceStatus } from "./voice-status";

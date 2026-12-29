@@ -2,6 +2,7 @@ import { KEY_LABELS } from "@howlsai/engine";
 import { useId } from "react";
 import { Select } from "@/components/ui/select";
 import { keyUse } from "../projects/project";
+import { songKey } from "../projects/song-facts";
 import { useStudio } from "./studio-context";
 
 const NEAREST_NOTE = "nearest";
@@ -9,7 +10,7 @@ const NEAREST_NOTE = "nearest";
 /** The key of the song. Only shown when the sound uses it. */
 export function KeyMenu() {
   const use = useStudio((state) => keyUse(state.project));
-  const key = useStudio((state) => state.project.key);
+  const key = useStudio((state) => songKey(state.project).key);
   const isIdle = useStudio((state) => state.phase === "idle");
   const setKey = useStudio((state) => state.setKey);
   const hintId = useId();
@@ -26,7 +27,7 @@ export function KeyMenu() {
           disabled={!isIdle}
           onChange={({ target: { value } }) => {
             const scale = key?.scale ?? "major";
-            setKey(value === NEAREST_NOTE ? null : { root: Number(value), scale });
+            setKey(value === NEAREST_NOTE ? NEAREST_NOTE : { root: Number(value), scale });
           }}
         >
           <option value={NEAREST_NOTE}>Nearest note</option>

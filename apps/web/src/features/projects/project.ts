@@ -1,26 +1,30 @@
 import {
   effects,
+  hasSameNotes,
   MAX_NUDGE_MS,
   parsePreset,
   PresetError,
   sameSound,
   SAMPLE_RATE,
   songKeyUse,
-  withSongKey,
+  withSongTuning,
+  withTempo,
+  type BeatStudy,
   type KeyUse,
   type Modules,
   type PresetModule,
   type SongKey,
 } from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
-import { presets, type SoundCard } from "@howlsai/presets";
+import { presets } from "@howlsai/presets";
+import { original, presetOf, soundOf } from "./chosen-sound";
+import { songTempo, songTuning } from "./song-facts";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
 export const MAX_DUCK_DB = 12;
-
-/** The untouched vocal. There is nothing about it to change. */
-const original = presets[0];
+export const MIN_TEMPO = 40;
+export const MAX_TEMPO = 240;
 
 const DEFAULT_NAME = "Untitled take";
 const DEFAULT_DUCK_DB = 3;
@@ -28,6 +32,13 @@ const FRAMES_PER_MS = SAMPLE_RATE / 1_000;
 
 export interface Beat extends AudioAsset {
   readonly name: string;
+  /** Missing until somebody has listened to it. */
+  readonly study?: BeatStudy;
+}
+
+export interface Vocal extends AudioAsset {
+  /** Missing until somebody has listened for it, and null when that did not make it clear. */
+  readonly sungKey?: SongKey | null;
 }
 
 /** A recording that has been started. It stays on the project until the take is safely saved. */
@@ -42,7 +53,7 @@ export interface Project {
   readonly name: string;
   readonly createdAt: number;
   readonly updatedAt: number;
-  readonly vocal: AudioAsset | null;
+  readonly vocal: Vocal | null;
   readonly beat: Beat | null;
   /** Where the vocal starts, counted from the start of the beat, by the device's own reckoning. */
   readonly vocalOffsetFrames: number;
@@ -57,10 +68,22 @@ export interface Project {
   readonly presetId: string;
   /** The effects of each preset that was changed by hand, by the id of the preset. */
   readonly edits: Readonly<Partial<Record<string, Modules>>>;
-  /** The key to tune to, or null for the nearest note, whichever that is. */
-  readonly key: SongKey | null;
+  /** The key somebody chose, which can also be none: then each note goes to the nearest one. */
+  readonly pickedKey: SongKey | "nearest" | null;
+  /** The tempo somebody typed, in beats a minute. */
+  readonly pickedTempo: number | null;
+  /** The key of a new beat that differs from the picked one, until somebody decides. */
+  readonly offeredKey: SongKey | null;
+  /**
+   * Whether the key and the tempo that were heard count. They do not in projects from before the
+   * studio could listen, until their audio changes, so that they keep their sound.
+   */
+  readonly isHeard: boolean;
   readonly pendingTake: PendingTake | null;
 }
+
+/** Before the studio could listen, a project had the one key that was picked. */
+type StoredProject = Project & { readonly key?: SongKey | null };
 
 export function createProject(now = Date.now()): Project {
   return {
@@ -78,20 +101,29 @@ export function createProject(now = Date.now()): Project {
     duckDb: DEFAULT_DUCK_DB,
     presetId: original.id,
     edits: {},
-    key: null,
+    pickedKey: null,
+    pickedTempo: null,
+    offeredKey: null,
+    isHeard: true,
     pendingTake: null,
   };
 }
 
 /** Fills in what a project from an older version does not have, and drops what is no longer valid. */
-export function completeProject(stored: Project): Project {
-  const { key, duckDb, edits } = stored as Partial<Project>;
+export function completeProject(stored: StoredProject): Project {
+  const { key, ...project } = stored;
+  const { duckDb, edits } = project as Partial<Project>;
   return {
-    ...stored,
-    key: key ?? null,
+    ...(isFromBeforeListening(project)
+      ? { ...project, pickedKey: key ?? null, pickedTempo: null, offeredKey: null, isHeard: false }
+      : project),
     duckDb: duckDb ?? DEFAULT_DUCK_DB,
     edits: validEdits(edits ?? {}),
   };
+}
+
+function isFromBeforeListening(project: Partial<Project>): boolean {
+  return project.pickedKey === undefined;
 }
 
 /** Changes that cannot be used any more are left out, so that the preset plays as it is. */
@@ -128,6 +160,7 @@ export function withTake(
   return {
     ...project,
     vocal,
+    isHeard: true,
     isSungToBeat,
     vocalOffsetFrames: isSungToBeat ? vocalOffsetFrames : 0,
     nudgeMs: isSungToBeat ? nudgeMs : 0,
@@ -140,6 +173,7 @@ export function withUploadedVocal(project: Project, vocal: AudioAsset, fileName:
     ...project,
     name: nameAfter(project, titleOf(fileName)),
     vocal,
+    isHeard: true,
     isSungToBeat: false,
     vocalOffsetFrames: 0,
     nudgeMs: 0,
@@ -147,13 +181,47 @@ export function withUploadedVocal(project: Project, vocal: AudioAsset, fileName:
 }
 
 export function withBeat(project: Project, beat: Beat): Project {
-  return { ...withoutBeat(project), name: nameAfter(project, beat.name), beat };
+  return { ...withoutBeat(project), name: nameAfter(project, beat.name), beat, isHeard: true };
 }
 
 /** The slider stays for the next beat, unless it counted from the level of one never measured. */
 export function withoutBeat(project: Project): Project {
   const { beat, beatGainDb } = project;
-  return { ...project, beat: null, beatGainDb: beat && !isMeasured(beat) ? 0 : beatGainDb };
+  return {
+    ...project,
+    beat: null,
+    beatGainDb: beat && !isMeasured(beat) ? 0 : beatGainDb,
+    pickedTempo: null,
+    offeredKey: null,
+  };
+}
+
+/** Adds what was heard about a beat. A key that was picked stays, and the one heard is offered. */
+export function withBeatStudy(project: Project, beatId: string, study: BeatStudy): Project {
+  const { beat, pickedKey } = project;
+  if (beat?.id !== beatId) return project;
+  const { key } = study;
+  const isNews =
+    key !== null &&
+    pickedKey !== null &&
+    (pickedKey === "nearest" || !hasSameNotes(key, pickedKey));
+  return { ...project, beat: { ...beat, study }, offeredKey: isNews ? key : null };
+}
+
+/** Adds the key that was sung, or null if it is not clear. */
+export function withSungKey(project: Project, vocalId: string, sungKey: SongKey | null): Project {
+  const { vocal } = project;
+  return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, sungKey } } : project;
+}
+
+/** Whoever picks a key has also answered the offer of another one. */
+export function withPickedKey(project: Project, pickedKey: SongKey | "nearest"): Project {
+  return { ...project, pickedKey, offeredKey: null };
+}
+
+export function withPickedTempo(project: Project, tempo: number): Project {
+  const pickedTempo = Math.round(clamp(tempo, MIN_TEMPO, MAX_TEMPO) * 100) / 100;
+  return { ...project, pickedTempo };
 }
 
 /** Adds the loudness of audio that was stored before loudness was kept with it. */
@@ -180,9 +248,10 @@ function nameAfter({ name }: Project, title: string): string {
 
 /** Voice effects are left out while the voice is not known, as they would have to wait for it. */
 export function toRenderSession(project: Project, isVoiceKnown: boolean): RenderSession {
-  const { vocal, beat, beatGainDb, beatMuted, duckDb, key } = project;
+  const { vocal, beat, beatGainDb, beatMuted, duckDb } = project;
   const sound = soundOf(project);
-  const modules = withSongKey(sound.modules, key);
+  const tuned = withSongTuning(sound.modules, songTuning(project));
+  const modules = withTempo(tuned, songTempo(project));
   return {
     vocal,
     beat,
@@ -206,17 +275,6 @@ export function keyUse(project: Project): KeyUse {
   return songKeyUse(soundOf(project).modules);
 }
 
-/** The chosen preset with the changes made to it. */
-export function soundOf(project: Pick<Project, "presetId" | "edits">): SoundCard {
-  const preset = presetOf(project);
-  const modules = project.edits[preset.id];
-  return modules ? { ...preset, modules } : preset;
-}
-
-export function isChanged({ edits }: Pick<Project, "edits">, presetId: string): boolean {
-  return edits[presetId] !== undefined;
-}
-
 /** Changes the effects of the chosen preset. Once nothing differs from it, it counts as unchanged. */
 export function withEdit(project: Project, change: (modules: Modules) => Modules): Project {
   const preset = presetOf(project);
@@ -231,11 +289,6 @@ export function withoutEdit(project: Project): Project {
   const { id } = presetOf(project);
   const others = Object.entries(project.edits).filter(([presetId]) => presetId !== id);
   return { ...project, edits: Object.fromEntries(others) };
-}
-
-/** The untouched vocal if the chosen preset is no longer there. */
-function presetOf({ presetId }: Pick<Project, "presetId">): SoundCard {
-  return presets.find(({ id }) => id === presetId) ?? original;
 }
 
 function isVoiceEffect({ type }: PresetModule): boolean {

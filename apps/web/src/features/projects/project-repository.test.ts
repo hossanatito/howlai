@@ -28,12 +28,14 @@ it("opens a project from before keys and ducking existed", async () => {
   const projects = openProjectRepository();
   const project = { ...createProject(1_000), id: "old" };
   await projects.save(project);
-  const isOld = ([name]: [string, unknown]) => name !== "key" && name !== "duckDb";
+  const news = ["pickedKey", "pickedTempo", "offeredKey", "isHeard", "duckDb"];
+  const isOld = ([name]: [string, unknown]) => !news.includes(name);
   const stored = Object.fromEntries(Object.entries(project).filter(isOld));
   const database = await openDB("howlsai");
   await database.put("projects", stored);
   database.close();
 
-  expect(await projects.get("old")).toEqual(project);
-  expect(await projects.list()).toContainEqual(project);
+  const opened = { ...project, isHeard: false };
+  expect(await projects.get("old")).toEqual(opened);
+  expect(await projects.list()).toContainEqual(opened);
 });

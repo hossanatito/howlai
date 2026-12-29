@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { Ear } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { soundOf } from "../projects/project";
+import { soundOf } from "../projects/chosen-sound";
 import { useStudio } from "./studio-context";
 
 interface CompareButtonProps {

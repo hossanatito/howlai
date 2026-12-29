@@ -2,14 +2,13 @@ import { withEffect, withParam, withSwitch } from "@howlsai/engine";
 import { presets } from "@howlsai/presets";
 import { describe, expect, it } from "vitest";
 import { unmeasured } from "../studio/fakes";
+import { isChanged, soundOf } from "./chosen-sound";
 import {
   assetIdsOf,
   completeProject,
   createProject,
-  isChanged,
   keyUse,
   lengthInFrames,
-  soundOf,
   toRenderSession,
   withBeat,
   withEdit,
@@ -96,7 +95,7 @@ describe("project", () => {
 
   it("puts the key of the song into the preset", () => {
     const project = { ...blank, vocal, presetId: "afro-snap" };
-    const inKey = { ...project, key: { root: 9, scale: "minor" as const } };
+    const inKey = { ...project, pickedKey: { root: 9, scale: "minor" as const } };
     const params = (from: Project) =>
       toRenderSession(from, true).modules.find(({ type }) => type === "pitch")?.params;
     expect(params(inKey)).toMatchObject({ speedMs: 0, root: "A", scale: "minor" });
@@ -191,7 +190,7 @@ describe("changes to a sound", () => {
     const telephone = {
       ...blank,
       presetId: "telephone",
-      key: { root: 9, scale: "minor" } as const,
+      pickedKey: { root: 9, scale: "minor" } as const,
     };
     const joined = withEdit(telephone, (modules) =>
       withParam(withSwitch(modules, "pitch", true), "pitch", "harmony1", "third above"),

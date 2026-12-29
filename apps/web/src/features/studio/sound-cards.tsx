@@ -3,7 +3,7 @@ import { packs, presets, type Pack, type SoundCard } from "@howlsai/presets";
 import { RadioGroup, Tabs } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Howl } from "@/components/howl";
-import { isChanged, soundOf } from "../projects/project";
+import { isChanged, soundOf } from "../projects/chosen-sound";
 import { KeyMenu } from "./key-menu";
 import { useStudio } from "./studio-context";
 
