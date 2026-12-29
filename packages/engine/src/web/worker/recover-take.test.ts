@@ -15,6 +15,7 @@ async function storeWithTake(frames: number) {
 
 it("rebuilds the same take from the file alone", async () => {
   const { store, asset } = await storeWithTake(110_000);
+  expect(asset.loudness).toBeLessThan(0);
   expect(await recoverTake(store, "take")).toEqual(asset);
 });
 

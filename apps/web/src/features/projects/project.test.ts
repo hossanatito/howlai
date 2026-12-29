@@ -15,6 +15,7 @@ const asset = (id: string, frames: number, channels: 1 | 2 = 1) => ({
   frames,
   channels,
   peaks: new Float32Array(),
+  loudness: -20,
 });
 const vocal = asset("vocal", 48_000);
 const beat = { ...asset("beat", 96_000, 2), name: "Afro 104" };

@@ -11,27 +11,25 @@ export interface AudioAsset {
   readonly frames: number;
   /** The loudest sample of every 1,024 frames, for drawing the waveform. */
   readonly peaks: Float32Array;
+  /** In LUFS, or null if there is nothing to hear. */
+  readonly loudness: number | null;
 }
 
 /** Points at a stored asset. */
 export type AssetRef = Pick<AudioAsset, "id" | "channels" | "frames">;
 
+/** A stored asset to play. Its loudness decides how much louder or quieter it is played. */
+export type TrackRef = AssetRef & Pick<AudioAsset, "loudness">;
+
 /** Everything that decides how a project sounds. */
 export interface RenderSession {
-  readonly vocal: AssetRef | null;
-  readonly beat: AssetRef | null;
+  readonly vocal: TrackRef | null;
+  readonly beat: TrackRef | null;
   readonly mix: MixSettings;
   readonly modules: readonly PresetModule[];
 }
 
 export type ExportMode = Extract<RenderMode, "mix" | "vocal">;
-
-export interface ExportedWav {
-  /** Lives on disk, so holding on to it costs no memory. It is removed a few minutes later. */
-  readonly file: File;
-  /** Whether the mix was louder than a file can hold. */
-  readonly clipped: boolean;
-}
 
 /** "storage-failed" is trouble with the disk other than lack of space. */
 export type TakeEndReason = PcmEndReason | "storage-full" | "storage-failed";
@@ -80,7 +78,10 @@ export interface EngineApi {
   startPreview(params: StartPreviewParams): void;
   /** Returns false if playback has to be restarted for the change to take effect. */
   updatePreview(settings: PreviewSettings): boolean;
-  exportWav(params: { session: RenderSession; mode: ExportMode }): ExportedWav;
+  /** The file lives on disk, so holding on to it costs no memory. It is removed after a while. */
+  exportWav(params: { session: RenderSession; mode: ExportMode }): File;
+  /** Measures audio that was stored before loudness was kept with it. */
+  measureLoudness(asset: AssetRef): number | null;
   recoverTake(id: string): AudioAsset | null;
   deleteAssets(ids: readonly string[]): void;
   sweepAssets(keep: readonly string[]): void;

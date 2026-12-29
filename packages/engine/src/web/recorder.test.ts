@@ -69,7 +69,7 @@ class FakeTrack extends EventTarget {
 const nodes = new Map<string, FakeNode>();
 const contexts: FakeContext[] = [];
 const beat = {
-  asset: { id: "beat", channels: 2, frames: 480_000 },
+  asset: { id: "beat", channels: 2, frames: 480_000, loudness: -9 },
   gainDb: 0,
   muted: false,
 } as const;

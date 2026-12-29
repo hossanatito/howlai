@@ -6,7 +6,7 @@ import { inputLatencySeconds, outputLatencySeconds } from "./latency";
 import { openMicrophone } from "./microphone";
 import type { PcmEndReason, PcmMessage } from "./pcm-stream";
 import { PlaybackNode } from "./playback-node";
-import type { AssetRef, AudioAsset, EngineApi, TakeEndReason } from "./protocol";
+import type { AudioAsset, EngineApi, TakeEndReason, TrackRef } from "./protocol";
 import type { RpcClient } from "./rpc";
 
 /** The beat cannot change while recording, so it can be prepared well ahead. */
@@ -21,7 +21,7 @@ export interface RecordOptions {
   readonly assetId: string;
   /** What the singer hears. */
   readonly beat: {
-    readonly asset: AssetRef;
+    readonly asset: TrackRef;
     readonly gainDb: number;
     readonly muted: boolean;
   } | null;

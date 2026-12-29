@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIMITER_LATENCY_FRAMES } from "../../core/level/limiter";
 import { createResampler } from "../../core/resampler";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
@@ -11,7 +12,8 @@ import { writeAsset } from "./asset-writer";
 import { PreviewHost } from "./preview-stream";
 import { VoiceLibrary } from "./voice-library";
 
-const vocal = noise(48_000);
+/** Quiet enough for the limiter to leave it alone. */
+const vocal = noise(48_000, 0.3);
 const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
 
 let host: PreviewHost;
@@ -29,7 +31,8 @@ beforeEach(async () => {
   const pool = new AssetPool(store);
   voices = new VoiceLibrary(pool, new MemoryAudioStore());
   host = new PreviewHost({ pool, voices });
-  session = { vocal: asset, beat: null, mix, modules: [] };
+  // At its standard loudness, so it comes out as it went in.
+  session = { vocal: { ...asset, loudness: -16 }, beat: null, mix, modules: [] };
   port = new InstantPort();
 });
 
@@ -82,6 +85,11 @@ describe("PreviewHost", () => {
     }
   });
 
+  it("plays the vocal at its standard loudness", async () => {
+    await start({ session: { ...session, vocal: { ...asset, loudness: -10 } } });
+    expect(received()[1_000]).toBeCloseTo(vocal[1_000] * 10 ** (-6 / 20), 6);
+  });
+
   it("starts anywhere in the song", async () => {
     await start({ fromFrame: 40_000 });
     playThrough();
@@ -102,7 +110,7 @@ describe("PreviewHost", () => {
   });
 
   it("applies level changes to what has not been rendered yet", async () => {
-    session = { ...session, vocal: null, beat: { ...asset } };
+    session = { ...session, vocal: null, beat: { ...asset, loudness: -18 } };
     await start({ mode: "beat" });
     const before = received().length;
     expect(host.update({ mix: { ...mix, beatMuted: true }, modules: [] })).toBe(true);
@@ -110,7 +118,7 @@ describe("PreviewHost", () => {
     expect(received().slice(0, before)).toEqual(vocal.slice(0, before));
     expect(
       received()
-        .slice(before + 480)
+        .slice(before + LIMITER_LATENCY_FRAMES + 480)
         .every((value) => value === 0),
     ).toBe(true);
   });

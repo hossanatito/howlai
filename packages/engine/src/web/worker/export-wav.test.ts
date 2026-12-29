@@ -3,11 +3,13 @@ import { createWavHeader, WAV_HEADER_BYTES } from "../../core/wav";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { studyVoice } from "../../core/voice/study";
 import { drain } from "../../testing/drain";
+import { loudnessOf } from "../../testing/loudness-of";
 import { decodePcm24 } from "../../testing/pcm24";
+import { loudest, noise } from "../../testing/signals";
 import { sing } from "../../testing/singer";
 import { arraySource } from "../../testing/sources";
 import { use } from "../../testing/test-modules";
-import type { RenderSession } from "../protocol";
+import type { ExportMode, RenderSession } from "../protocol";
 import { AssetPool } from "./asset-pool";
 import { writeAsset } from "./asset-writer";
 import { exportWav } from "./export-wav";
@@ -18,6 +20,9 @@ const pcm24 = (frames: number, scale = 0.5) =>
   Float32Array.from({ length: frames }, (_, i) =>
     Math.fround(Math.round(Math.sin(i * 0.05) * scale * 2 ** 23) / 2 ** 23),
   );
+
+const pcm24Noise = (frames: number, scale: number, seed: number) =>
+  noise(frames, scale, seed).map((value) => Math.round(value * 2 ** 23) / 2 ** 23);
 
 const tone = pcm24(50_001);
 const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
@@ -60,21 +65,66 @@ function markAsRecent(store: MemoryAudioStore, recentId: string) {
 describe("exportWav", () => {
   it("writes a mono WAV that matches the vocal sample for sample", async () => {
     const { deps, session, exports, context } = await setUp();
-    const { id, clipped } = await exportWav(deps, { session, mode: "mix" }, context);
+    const id = await exportWav(deps, { session, mode: "mix" }, context);
     const bytes = exports.files.get(id) ?? new Uint8Array();
     const header = createWavHeader({ sampleRate: 48_000, channels: 1, frames: tone.length });
     expect(bytes.slice(0, WAV_HEADER_BYTES)).toEqual(header);
     expect(bytes).toHaveLength(WAV_HEADER_BYTES + tone.length * 3 + 1);
     expect(decodePcm24(bytes.subarray(WAV_HEADER_BYTES), 1)).toEqual([tone]);
-    expect(clipped).toBe(false);
   });
 
-  it("says when the mix is too loud", async () => {
-    const { deps, session, exports, context } = await setUp({ beat: pcm24(50_001, 0.9) });
-    const result = await exportWav(deps, { session, mode: "mix" }, context);
-    expect(result.clipped).toBe(true);
-    const audio = (exports.files.get(result.id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
-    expect(Math.max(...decodePcm24(audio, 2)[0])).toBeCloseTo(1, 5);
+  describe("loudness", () => {
+    const quiet = pcm24Noise(96_000, 0.02, 1);
+    const loud = pcm24Noise(96_000, 0.9, 2);
+    const switchedOff = use("pitch", {}, true);
+
+    async function exportOf(
+      sources: SetUp,
+      { mode = "mix", ...changes }: Partial<RenderSession> & { mode?: ExportMode } = {},
+    ) {
+      const { deps, session, exports, context } = await setUp(sources);
+      const id = await exportWav(deps, { session: { ...session, ...changes }, mode }, context);
+      const bytes = exports.files.get(id) ?? new Uint8Array();
+      const channels = new DataView(bytes.buffer).getUint16(22, true);
+      return decodePcm24(bytes.subarray(WAV_HEADER_BYTES), channels);
+    }
+
+    it("is left alone when the original comes out by itself", async () => {
+      expect(await exportOf({ vocal: quiet })).toEqual([quiet]);
+      expect(await exportOf({ vocal: quiet }, { modules: [switchedOff] })).toEqual([quiet]);
+      expect(await exportOf({ vocal: quiet, beat: loud }, { mode: "vocal" })).toEqual([quiet]);
+    });
+
+    it.each([
+      ["a mix", { beat: loud }, {}, -13.9],
+      ["a mix with the beat muted", { beat: loud }, { mix: { ...mix, beatMuted: true } }, -16],
+      ["a vocal with an effect", {}, { modules: [use("pitch")] }, -16],
+      [
+        "that vocal without its beat",
+        { beat: loud },
+        { modules: [use("pitch")], mode: "vocal" },
+        -16,
+      ],
+    ] as const)("is evened out in %s", async (_, sources, changes, expected) => {
+      const audio = await exportOf({ vocal: quiet, ...sources }, changes);
+      const spoken = audio.map((channel) => channel.slice(0, quiet.length));
+      expect(Math.abs(loudnessOf(spoken) - expected)).toBeLessThan(0.3);
+    });
+
+    it("never goes over the ceiling", async () => {
+      const louder = { mix: { ...mix, beatGainDb: 6 }, modules: [] };
+      const { deps, session, exports, context } = await setUp({ vocal: loud, beat: loud });
+      const tooQuiet = {
+        ...session,
+        ...louder,
+        vocal: session.vocal && { ...session.vocal, loudness: -30 },
+      };
+      const id = await exportWav(deps, { session: tooQuiet, mode: "mix" }, context);
+      const bytes = (exports.files.get(id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
+      const peak = loudest(decodePcm24(bytes, 2)[0]);
+      expect(peak).toBeGreaterThan(0.6);
+      expect(peak).toBeLessThan(10 ** (-1 / 20));
+    });
   });
 
   it("reports progress up to the end", async () => {
@@ -92,7 +142,7 @@ describe("exportWav", () => {
     it("tunes an export that starts before the study is done", async () => {
       const { deps, session, exports, context } = await setUp({ vocal: flat });
       const tuned = { ...session, modules: hardTune };
-      const { id } = await exportWav(deps, { session: tuned, mode: "mix" }, context);
+      const id = await exportWav(deps, { session: tuned, mode: "mix" }, context);
       const bytes = (exports.files.get(id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
       const [audio] = decodePcm24(bytes, 1);
       const { pitch } = drain(studyVoice(arraySource(audio)));
@@ -129,17 +179,17 @@ describe("exportWav", () => {
     const { deps, session, exports, context } = await setUp();
     const old = await exportWav(deps, { session, mode: "mix" }, context);
     const recent = await exportWav(deps, { session, mode: "mix" }, context);
-    exports.files.set(old.id, new Uint8Array(1));
-    markAsRecent(exports, recent.id);
-    const { id } = await exportWav(deps, { session, mode: "mix" }, context);
-    expect([...exports.files.keys()]).toEqual([recent.id, id]);
+    exports.files.set(old, new Uint8Array(1));
+    markAsRecent(exports, recent);
+    const id = await exportWav(deps, { session, mode: "mix" }, context);
+    expect([...exports.files.keys()]).toEqual([recent, id]);
   });
 
   it("removes even a recent export when space is short", async () => {
     const { deps, session, exports, context } = await setUp({ exportCapacity: 200_000 });
     const recent = await exportWav(deps, { session, mode: "mix" }, context);
-    markAsRecent(exports, recent.id);
-    const { id } = await exportWav(deps, { session, mode: "mix" }, context);
+    markAsRecent(exports, recent);
+    const id = await exportWav(deps, { session, mode: "mix" }, context);
     expect([...exports.files.keys()]).toEqual([id]);
   });
 

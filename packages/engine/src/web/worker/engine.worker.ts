@@ -4,6 +4,7 @@ import { AssetPool } from "./asset-pool";
 import { captureTake } from "./capture-take";
 import { DOWNLOAD_MS, exportWav } from "./export-wav";
 import { importFile, importPcm } from "./import-audio";
+import { measureLoudness } from "./measure-loudness";
 import { OpfsAudioStore } from "./opfs-audio-store";
 import { PreviewHost } from "./preview-stream";
 import { recoverTake } from "./recover-take";
@@ -32,10 +33,9 @@ serveRpc<EngineApi>(self, {
   },
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
-  exportWav: async (params, context) => {
-    const { id, clipped } = await exportWav({ pool, voices, exports }, params, context);
-    return { file: await exports.toFile(id), clipped };
-  },
+  exportWav: async (params, context) =>
+    exports.toFile(await exportWav({ pool, voices, exports }, params, context)),
+  measureLoudness: (asset) => measureLoudness(pool, asset),
   recoverTake: (id) => recoverTake(audio, id),
   deleteAssets: async (ids) => {
     // First, because a vocal that is being studied is open.

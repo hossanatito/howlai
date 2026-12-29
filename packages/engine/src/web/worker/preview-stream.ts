@@ -20,7 +20,10 @@ export class PreviewHost {
     const start = ++this.starts;
     this.current?.close();
     this.current = null;
-    const session = await openSession(this.deps, params.session, { mode: params.mode });
+    const session = await openSession(this.deps, params.session, {
+      mode: params.mode,
+      isLevelled: true,
+    });
     if (start !== this.starts) {
       session.close();
       throw new EngineError("cancelled");

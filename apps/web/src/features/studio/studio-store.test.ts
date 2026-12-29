@@ -819,13 +819,6 @@ describe("exporting", () => {
     );
     expect(state()).toMatchObject({ phase: "idle", message: { tone: "info" } });
   });
-
-  it("warns when the mix was too loud", async () => {
-    await open({ vocal: oldVocal, beat });
-    fakes.engine.exportWav.mockResolvedValue({ file: file(), clipped: true });
-    await state().exportWav("mix");
-    expect(state().message?.text).toMatch(/lower the beat/i);
-  });
 });
 
 describe("messages", () => {

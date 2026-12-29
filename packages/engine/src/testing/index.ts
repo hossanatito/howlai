@@ -1,5 +1,6 @@
 export * from "./drain";
 export * from "./golden";
+export * from "./loudness-of";
 export * from "./module-contract";
 export * from "./signals";
 export * from "./singer";

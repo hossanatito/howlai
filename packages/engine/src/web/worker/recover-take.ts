@@ -1,4 +1,5 @@
 import { SAMPLE_RATE } from "../../core/constants";
+import { LoudnessMeter } from "../../core/level/loudness";
 import { PeakBuilder } from "../../core/peaks";
 import { toEngineError } from "../errors";
 import type { AudioAsset } from "../protocol";
@@ -19,11 +20,13 @@ export async function recoverTake(store: AudioStore, id: string): Promise<AudioA
 
   const frames = Math.floor(file.getSize() / BYTES_PER_SAMPLE);
   const peaks = new PeakBuilder();
+  const meter = new LoudnessMeter();
   const buffer = new Float32Array(FRAMES_PER_READ);
   for (let from = 0; from < frames; from += FRAMES_PER_READ) {
     const count = Math.min(FRAMES_PER_READ, frames - from);
     file.read(buffer.subarray(0, count), { at: from * BYTES_PER_SAMPLE });
     peaks.add([buffer], count);
+    meter.add([buffer], count);
   }
   file.close();
 
@@ -31,5 +34,5 @@ export async function recoverTake(store: AudioStore, id: string): Promise<AudioA
     await store.remove(id);
     return null;
   }
-  return { id, channels: 1, frames, peaks: peaks.finish() };
+  return { id, channels: 1, frames, peaks: peaks.finish(), loudness: meter.finish() };
 }

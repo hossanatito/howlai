@@ -544,18 +544,14 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
           const { project, voice } = get();
           // The engine waits for a study that is still under way.
           const session = toRenderSession(project, voice !== "failed");
-          const { file, clipped } = await engine.exportWav(session, mode, {
+          const file = await engine.exportWav(session, mode, {
             signal: taskControl.signal,
             onProgress: (progress) => {
               set({ progress });
             },
           });
           deps.saveFile(file, exportName(project.name, mode));
-          if (clipped && project.beat && mode === "mix") {
-            inform(
-              "Your WAV is saved, but the loudest parts are distorted. Lower the beat and export again.",
-            );
-          } else if (voice === "failed" && usesVoiceEffects(project)) {
+          if (voice === "failed" && usesVoiceEffects(project)) {
             inform("Your WAV is saved with your original voice. Look in your downloads.");
           } else {
             inform("Your WAV is saved. Look in your downloads.");

@@ -8,6 +8,7 @@ export const asset = (id: string, frames = 480_000, channels: 1 | 2 = 1): AudioA
   frames,
   channels,
   peaks: new Float32Array(),
+  loudness: -20,
 });
 
 /** A promise that the test settles by hand. */
@@ -62,9 +63,8 @@ export function createFakes() {
     importFile: vi.fn<EngineClient["importFile"]>((_, kind) =>
       Promise.resolve(asset(`${kind}-${++ids}`, 480_000, kind === "beat" ? 2 : 1)),
     ),
-    exportWav: vi.fn<EngineClient["exportWav"]>(() =>
-      Promise.resolve({ file: new File([], "export"), clipped: false }),
-    ),
+    exportWav: vi.fn<EngineClient["exportWav"]>(() => Promise.resolve(new File([], "export"))),
+    measureLoudness: vi.fn<EngineClient["measureLoudness"]>(() => Promise.resolve(-20)),
     prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),
     recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),
     deleteAssets: vi.fn<EngineClient["deleteAssets"]>((deleted) => {

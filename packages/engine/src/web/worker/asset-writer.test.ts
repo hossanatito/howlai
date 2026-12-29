@@ -1,12 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_TAKE_FRAMES } from "../../core/constants";
+import { LoudnessMeter } from "../../core/level/loudness";
 import { createResampler } from "../../core/resampler";
+import { loudnessOf } from "../../testing/loudness-of";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
 import { writeAsset } from "./asset-writer";
 
 const left = noise(5_000, 0.5, 1);
 const right = noise(5_000, 0.5, 2);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("writeAsset", () => {
   it("averages a stereo vocal to mono", async () => {
@@ -54,6 +60,32 @@ describe("writeAsset", () => {
     const expected = [resampler.process([left], 5_000), resampler.flush()].flatMap(([c]) => [...c]);
     expect(store.samples("a", 1)).toEqual([Float32Array.from(expected)]);
     expect(asset.frames).toBe(expected.length);
+  });
+
+  it.each([
+    ["vocal", 1],
+    ["beat", 2],
+  ] as const)("measures how loud a %s is", async (kind, channels) => {
+    const store = new MemoryAudioStore();
+    const input = [noise(100_000, 0.1, 1), noise(100_000, 0.3, 2)];
+    const asset = await writeAsset(store, "a", kind, (writer) => {
+      writer.write(input, 100_000, 48_000);
+      return Promise.resolve();
+    });
+    expect(asset.loudness).toBe(loudnessOf(store.samples("a", channels)));
+  });
+
+  it("keeps a take that cannot be measured", async () => {
+    vi.spyOn(LoudnessMeter.prototype, "add").mockImplementation(() => {
+      throw new Error("Broken");
+    });
+    const store = new MemoryAudioStore();
+    const asset = await writeAsset(store, "a", "vocal", (writer) => {
+      writer.write([left], 5_000, 48_000);
+      return Promise.resolve();
+    });
+    expect(asset).toMatchObject({ frames: 5_000, loudness: null });
+    expect(store.samples("a", 1)).toEqual([left]);
   });
 
   it("writes to disk in large pieces, however small the ones coming in", async () => {

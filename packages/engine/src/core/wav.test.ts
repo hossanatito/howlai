@@ -9,18 +9,14 @@ describe("encodePcm24", () => {
     const integers = [0, 1, -1, 255, -256, 65_536, 8_388_607, -8_388_608, 1_234_567];
     const input = Float32Array.from(integers, (value) => value / 2 ** 23);
     const bytes = new Uint8Array(input.length * 3);
-    expect(encodePcm24([input], input.length, bytes)).toBe(0);
+    encodePcm24([input], input.length, bytes);
     expect(decode(bytes)).toEqual([...input]);
   });
 
-  it("limits samples beyond full scale and counts them", () => {
+  it("limits samples beyond full scale", () => {
     const bytes = new Uint8Array(9);
-    expect(encodePcm24([Float32Array.of(1.5, -1.5, 0.5)], 3, bytes)).toBe(2);
+    encodePcm24([Float32Array.of(1.5, -1.5, 0.5)], 3, bytes);
     expect(decode(bytes)).toEqual([(2 ** 23 - 1) / 2 ** 23, -1, 0.5]);
-  });
-
-  it("does not count exactly full scale as clipped", () => {
-    expect(encodePcm24([Float32Array.of(1, -1)], 2, new Uint8Array(6))).toBe(0);
   });
 
   it("interleaves channels", () => {

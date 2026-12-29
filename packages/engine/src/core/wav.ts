@@ -45,22 +45,18 @@ export function createWavHeader({
   return header;
 }
 
-/** Writes interleaved 24-bit samples into `output`. Returns how many went beyond full scale. */
-export function encodePcm24(input: AudioBlock, frames: number, output: Uint8Array): number {
-  let clipped = 0;
+/** Writes interleaved 24-bit samples into `output`. */
+export function encodePcm24(input: AudioBlock, frames: number, output: Uint8Array): void {
   let offset = 0;
   for (let i = 0; i < frames; i++) {
     for (const channel of input) {
-      const sample = channel[i];
-      if (sample > 1 || sample < -1) clipped++;
       const value = Math.max(
         -FULL_SCALE,
-        Math.min(FULL_SCALE - 1, Math.round(sample * FULL_SCALE)),
+        Math.min(FULL_SCALE - 1, Math.round(channel[i] * FULL_SCALE)),
       );
       output[offset++] = value;
       output[offset++] = value >> 8;
       output[offset++] = value >> 16;
     }
   }
-  return clipped;
 }

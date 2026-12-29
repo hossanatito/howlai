@@ -5,7 +5,7 @@ import { createProject } from "./project";
 import { openProjectRepository } from "./project-repository";
 
 const peaks = Float32Array.of(0.1, 0.9);
-const vocal = { id: "vocal", channels: 1 as const, frames: 48_000, peaks };
+const vocal = { id: "vocal", channels: 1 as const, frames: 48_000, peaks, loudness: -20 };
 
 it("stores, lists and removes projects", async () => {
   const projects = openProjectRepository();

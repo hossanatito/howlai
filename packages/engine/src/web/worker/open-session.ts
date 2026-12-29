@@ -1,4 +1,5 @@
 import { effects } from "../../core/effects";
+import { chooseLevels } from "../../core/level/levels";
 import { createRenderer, type Renderer, type RenderMode } from "../../core/renderer";
 import { NO_VOICE } from "../../core/voice/analysis";
 import { EngineError } from "../errors";
@@ -18,6 +19,8 @@ export interface SessionDeps {
 
 interface OpenOptions {
   readonly mode: RenderMode;
+  /** Whether to bring each track to its standard loudness, or to leave the audio as it is. */
+  readonly isLevelled: boolean;
   readonly signal?: AbortSignal;
   /** Called from 0 to 1 while a vocal has to be studied first. */
   readonly onStudyProgress?: (progress: number) => void;
@@ -27,7 +30,7 @@ interface OpenOptions {
 export async function openSession(
   { pool, voices }: SessionDeps,
   { vocal, beat, mix, modules }: RenderSession,
-  { mode, signal, onStudyProgress }: OpenOptions,
+  { mode, isLevelled, signal, onStudyProgress }: OpenOptions,
 ): Promise<OpenSession> {
   const opened: OpenAsset[] = [];
   const close = () => {
@@ -52,7 +55,7 @@ export async function openSession(
       modules,
       registry: effects,
       mode,
-      levels: null,
+      levels: isLevelled ? chooseLevels(vocal, beat) : null,
     });
     return { renderer, close };
   } catch (reason) {

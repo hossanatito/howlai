@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { loudnessOf } from "../testing/loudness-of";
 import { loudest, noise, sine } from "../testing/signals";
 import { arraySource } from "../testing/sources";
 import { truePeakDb } from "../testing/true-peak";
 import { testDelay, testEcho, testGain, testPosition, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
 import { chooseLevels } from "./level/levels";
-import { LoudnessMeter } from "./level/loudness";
 import { createRegistry, type ModuleDefinition } from "./module";
 import { createRenderer, type MixSettings, type Renderer, type RendererOptions } from "./renderer";
 import { NO_VOICE } from "./voice/analysis";
@@ -353,9 +353,3 @@ const atLevel = (signal: Float32Array, decibels: number) =>
 
 const furthestApart = (a: Float32Array, b: Float32Array) =>
   a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
-
-function loudnessOf(signal: Float32Array[]): number {
-  const meter = new LoudnessMeter();
-  meter.add(signal, signal[0].length);
-  return meter.finish() ?? NaN;
-}
