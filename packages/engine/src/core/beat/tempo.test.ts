@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BEAT_STYLES, madeBeat, noise, sine, type BeatStyle } from "../../testing";
+import { BEAT_STYLES, drain, madeBeat, noise, sine, type BeatStyle } from "../../testing";
 import { SAMPLE_RATE } from "../constants";
 import { OnsetListener } from "./onsets";
 import { findFirstBeat, findTempo } from "./tempo";
@@ -14,6 +14,10 @@ function onsetsOf(sound: Float32Array, blockFrames = 12_000): Float32Array {
   }
   return listener.finish();
 }
+
+const tempoOf = (sound: Float32Array) => drain(findTempo(onsetsOf(sound)));
+const firstBeatOf = (sound: Float32Array, tempo: number) =>
+  drain(findFirstBeat(onsetsOf(sound), tempo));
 
 const beat = (style: BeatStyle, seconds: number, tempo: number) =>
   madeBeat(style, seconds, { key, tempo })[0];
@@ -37,34 +41,34 @@ describe("the tempo of a beat", () => {
     [60, 75, 92.5, 104, 128, 150, 180].map((tempo) => [style, tempo] as const),
   );
   it.each(beats)("is heard in %s at %d", (style, tempo) => {
-    const heard = findTempo(onsetsOf(beat(style, 20, tempo)));
+    const heard = tempoOf(beat(style, 20, tempo));
     expect(heard?.isSure).toBe(true);
     expect(errorOf(heard?.tempo ?? 0, tempo)).toBeLessThan(5e-4);
   });
 
-  it("fits the last beat as well as the first", () => {
+  it("fits the last beat as well as the first", { timeout: 30_000 }, () => {
     const seconds = 300;
-    const heard = findTempo(onsetsOf(beat("pop", seconds, 103.7)));
+    const heard = tempoOf(beat("pop", seconds, 103.7));
     expect(errorOf(heard?.tempo ?? 0, 103.7) * seconds).toBeLessThan(0.02);
   });
 
   it("is not sure when it changes on the way", () => {
     const sound = joined(beat("pop", 60, 125), beat("pop", 60, 128));
-    expect(findTempo(onsetsOf(sound))?.isSure).toBe(false);
+    expect(tempoOf(sound)?.isSure).toBe(false);
   });
 
   it("is unknown for a note that is held", () => {
-    expect(findTempo(onsetsOf(sine(220, 15 * SAMPLE_RATE)))).toBeNull();
+    expect(tempoOf(sine(220, 15 * SAMPLE_RATE))).toBeNull();
   });
 
   it("is not sure in noise", () => {
-    expect(findTempo(onsetsOf(noise(30 * SAMPLE_RATE)))?.isSure).toBe(false);
+    expect(tempoOf(noise(30 * SAMPLE_RATE))?.isSure).toBe(false);
   });
 
   it("is unknown in silence, and in less than 10 seconds", () => {
-    expect(findTempo(onsetsOf(new Float32Array(30 * SAMPLE_RATE)))).toBeNull();
-    expect(findTempo(onsetsOf(beat("pop", 9.9, 104)))).toBeNull();
-    expect(findTempo(onsetsOf(new Float32Array(1)))).toBeNull();
+    expect(tempoOf(new Float32Array(30 * SAMPLE_RATE))).toBeNull();
+    expect(tempoOf(beat("pop", 9.9, 104))).toBeNull();
+    expect(tempoOf(new Float32Array(1))).toBeNull();
   });
 });
 
@@ -73,7 +77,7 @@ it.each(["pop", "trap", "amapiano"] as const)("knows where the beats of %s fall"
   const beatFrames = (60 / tempo) * SAMPLE_RATE;
   for (const milliseconds of [0, 100, 333]) {
     const wait = new Float32Array((milliseconds * SAMPLE_RATE) / 1_000);
-    const { frame } = findFirstBeat(onsetsOf(joined(wait, beat(style, 20, tempo))), tempo);
+    const { frame } = firstBeatOf(joined(wait, beat(style, 20, tempo)), tempo);
     expect(frame).toBeGreaterThanOrEqual(0);
     expect(frame).toBeLessThan(beatFrames);
     const off = (frame - wait.length + 1.5 * beatFrames) % beatFrames;

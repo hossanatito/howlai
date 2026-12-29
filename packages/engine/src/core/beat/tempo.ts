@@ -53,11 +53,19 @@ export interface HeardTempo {
 /** How strongly something repeats, at a number of times a second. */
 type Rhythm = (perSecond: number) => number;
 
+/** A job that takes a break now and then, as playback must not wait for all of it. */
+type InSteps<Result> = Generator<undefined, Result, void>;
+
 /** Finds the one tempo that fits the whole song. Null if there is nothing to go by. */
-export function findTempo(onsets: Float32Array): HeardTempo | null {
-  const curve = curveOf(onsets);
-  if (!curve || curve.length < MIN_MOMENTS) return null;
-  const rhythm = rhythmOf(curve, SONG_VALUES, createTransform(SONG_VALUES));
+export function* findTempo(onsets: Float32Array): InSteps<HeardTempo | null> {
+  if (onsets.length < MIN_MOMENTS * ONSET_BANDS) return null;
+  const curve = curveOf(yield* rangesOf(onsets));
+  if (!curve) return null;
+  yield;
+  const transform = createTransform(SONG_VALUES);
+  yield;
+  const rhythm = rhythmOf(curve, SONG_VALUES, transform);
+  yield;
   const scoreOf = (tempo: number) =>
     likelihoodOf(tempo) *
     LAYERS.reduce((sum, [times, weight]) => sum + weight * rhythm((times * tempo) / 60), 0);
@@ -67,16 +75,17 @@ export function findTempo(onsets: Float32Array): HeardTempo | null {
   const from = coarse / step;
   const tempo = best(2 * FINE_STEPS + 1, (i) => from * step ** (i / FINE_STEPS), scoreOf);
   const strength = scoreOf(tempo);
-  const fit = fitOf(curve, tempo / 60);
+  yield;
+  const fit = yield* fitOf(curve, tempo / 60);
   return { tempo, strength, fit, isSure: strength > SURE_STRENGTH && fit > SURE_FIT };
 }
 
 /** Where the first beat falls, and how much stronger it is than the moments between beats. */
-export function findFirstBeat(
+export function* findFirstBeat(
   onsets: Float32Array,
   tempo: number,
-): { readonly frame: number; readonly sureness: number } {
-  const ranges = rangesOf(onsets);
+): InSteps<{ readonly frame: number; readonly sureness: number }> {
+  const ranges = yield* rangesOf(onsets);
   const moments = onsets.length / ONSET_BANDS;
   const momentsPerBeat = (60 / tempo) * ONSET_RATE;
   const sums = new Float64Array(PARTS_OF_BEAT);
@@ -106,23 +115,25 @@ export function findFirstBeat(
  * The ranges with something in them, each as strong as the others, without single loud hits. None if
  * there are no hits at all.
  */
-function rangesOf(onsets: Float32Array): Float64Array[] {
+function* rangesOf(onsets: Float32Array): InSteps<Float64Array[]> {
   const moments = onsets.length / ONSET_BANDS;
-  const ranges = Array.from({ length: ONSET_BANDS }, (_, range) =>
+  const all = Array.from({ length: ONSET_BANDS }, (_, range) =>
     Float64Array.from({ length: moments }, (_, i) => onsets[i * ONSET_BANDS + range]),
   );
-  const means = ranges.map(meanOf);
-  if (!(Math.max(...means) > WEAKEST_HITS)) return [];
-  return ranges.flatMap((values, range) => {
-    if (means[range] < SILENT) return [];
+  const means = all.map(meanOf);
+  const ranges: Float64Array[] = [];
+  if (!(Math.max(...means) > WEAKEST_HITS)) return ranges;
+  for (const [range, values] of all.entries()) {
+    yield;
+    if (means[range] < SILENT) continue;
     const loudest = values.toSorted()[Math.floor(LOUDEST * (moments - 1))];
-    return [values.map((value) => Math.min(value, loudest) / means[range])];
-  });
+    ranges.push(values.map((value) => Math.min(value, loudest) / means[range]));
+  }
+  return ranges;
 }
 
 /** One curve for the whole sound. It swings around 0, and by as much in every song. */
-function curveOf(onsets: Float32Array): Float64Array | null {
-  const ranges = rangesOf(onsets);
+function curveOf(ranges: readonly Float64Array[]): Float64Array | null {
   if (ranges.length === 0) return null;
   const sum = ranges[0].map((_, i) => ranges.reduce((total, range) => total + range[i], 0));
   const curve = withoutTrend(sum);
@@ -163,15 +174,17 @@ function rhythmOf(curve: Float64Array, size: number, transform: Transform): Rhyt
 }
 
 /** Whether one grid fits the whole song. An intro or a break without drums may stay out of it. */
-function fitOf(curve: Float64Array, beatsPerSecond: number): number {
+function* fitOf(curve: Float64Array, beatsPerSecond: number): InSteps<number> {
   const transform = createTransform(QUARTER_VALUES);
   const length = Math.floor(curve.length / 4);
-  const fits = [0, 1, 2, 3].map((quarter) => {
+  const fits: number[] = [];
+  for (let quarter = 0; quarter < 4; quarter++) {
+    yield;
     const part = curve.subarray(quarter * length, (quarter + 1) * length);
     const rhythm = rhythmOf(part, QUARTER_VALUES, transform);
-    return Math.max(...[1, 2, 4].map((times) => fitAt(rhythm, times * beatsPerSecond)));
-  });
-  return fits.toSorted((a, b) => a - b)[1];
+    fits.push(Math.max(...[1, 2, 4].map((times) => fitAt(rhythm, times * beatsPerSecond))));
+  }
+  return fits.sort((a, b) => a - b)[1];
 }
 
 /** How strong a rhythm is, against the strongest one nearby. */

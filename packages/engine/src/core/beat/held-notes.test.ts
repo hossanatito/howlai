@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loudest, madeBeat, sine } from "../../testing";
+import { drain, loudest, madeBeat, sine } from "../../testing";
 import { toHz } from "../pitch/melody";
 import { NoteListener } from "./held-notes";
 
@@ -10,7 +10,7 @@ function notesOf(sound: Float32Array, blockFrames = 12_000) {
   for (let at = 0; at < sound.length; at += blockFrames) {
     listener.add(sound.subarray(at, at + blockFrames));
   }
-  return listener.finish();
+  return drain(listener.finish());
 }
 
 function chord(notes: readonly number[], cents = 0): Float32Array {

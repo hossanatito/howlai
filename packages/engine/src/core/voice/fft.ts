@@ -9,11 +9,15 @@ export type Transform = (real: Float64Array, imaginary: Float64Array) => void;
  */
 export function createTransform(size: number): Transform {
   // The turns by 0 to three quarters of a circle, in steps of one part in `size`.
-  const turns = Array.from({ length: (3 * size) / 4 }, (_, i) => (2 * Math.PI * i) / size);
-  const cosines = Float64Array.from(turns, Math.cos);
-  const sines = Float64Array.from(turns, Math.sin);
-  const bits = Math.log2(size);
-  const reversed = Uint32Array.from({ length: size }, (_, i) => reverseBits(i, bits));
+  const cosines = new Float64Array((3 * size) / 4);
+  const sines = new Float64Array(cosines.length);
+  for (let i = 0; i < cosines.length; i++) {
+    cosines[i] = Math.cos((2 * Math.PI * i) / size);
+    sines[i] = Math.sin((2 * Math.PI * i) / size);
+  }
+  /** Every place with its bits in reverse, which follows from the place half as far along. */
+  const reversed = new Uint32Array(size);
+  for (let i = 1; i < size; i++) reversed[i] = (reversed[i >> 1] >> 1) | (i & 1 ? size / 2 : 0);
 
   return (real, imaginary) => {
     for (let i = 0; i < size; i++) {
@@ -69,12 +73,6 @@ export function createTransform(size: number): Transform {
 
 /** For signals of `FFT_SIZE` values. */
 export const transform = createTransform(FFT_SIZE);
-
-function reverseBits(value: number, bits: number): number {
-  let reversed = 0;
-  for (let bit = 0; bit < bits; bit++) reversed |= ((value >> bit) & 1) << (bits - 1 - bit);
-  return reversed;
-}
 
 function swap(values: Float64Array, a: number, b: number): void {
   const kept = values[a];

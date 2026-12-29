@@ -88,7 +88,12 @@ test("licences link to their full texts", async ({ page }) => {
     expect(answer.ok()).toBe(true);
     expect(await answer.text()).toContain(text);
   }
-  for (const address of ["https://lame.sourceforge.io", "https://github.com/Vanilagy/mediabunny"]) {
+  for (const address of [
+    "https://lame.sourceforge.io",
+    "https://github.com/Vanilagy/mediabunny",
+    "https://doi.org/10.5281/zenodo.4153506",
+    "https://creativecommons.org/licenses/by-sa/4.0/legalcode",
+  ]) {
     await expect(page.locator(`a[href="${address}"]`)).toBeVisible();
   }
 });

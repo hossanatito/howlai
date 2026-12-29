@@ -22,6 +22,13 @@ export const SCALES = {
   minor: [0, 2, 3, 5, 7, 8, 10],
 };
 
+export const ALL_KEYS: readonly SongKey[] = KEY_NAMES.flatMap((_, root) =>
+  (["major", "minor"] as const).map((scale) => ({ root, scale })),
+);
+
+/** A minor key has the notes of the major key this many semitones higher. */
+const RELATIVE_MAJOR = 3;
+
 /**
  * What a change of note costs, against 1 for every semitone and hop that a note is off. It keeps
  * vibrato on one note, and still lets runs through with notes of 60 ms, two semitones apart.
@@ -29,6 +36,15 @@ export const SCALES = {
 const CHANGE_PRICE = 9;
 /** Notes this far outside what was sung are considered too, as the key may skip the nearest ones. */
 const MARGIN = 2;
+
+/** Whether two keys have the same notes, like C major and A minor. For tuning they are the same. */
+export function hasSameNotes(a: SongKey, b: SongKey): boolean {
+  return majorRoot(a) === majorRoot(b);
+}
+
+function majorRoot({ root, scale }: SongKey): number {
+  return scale === "major" ? root : (root + RELATIVE_MAJOR) % 12;
+}
 
 /** The pitch as a MIDI note, with a fraction. 69 is the A at 440 Hz. */
 export function toNote(hz: number): number {
@@ -73,7 +89,7 @@ function bestMelody(sung: Float64Array, notes: readonly number[]): Uint8Array {
   /** For every hop and note: the note before it in the cheapest melody that gets there. */
   const cameFrom = new Uint8Array(sung.length * notes.length);
   sung.forEach((note, hop) => {
-    const cheapest = costs.indexOf(Math.min(...costs));
+    const cheapest = lowestOf(costs);
     const costOfChange = costs[cheapest] + CHANGE_PRICE;
     for (let i = 0; i < notes.length; i++) {
       const stays = costs[i] <= costOfChange;
@@ -83,10 +99,17 @@ function bestMelody(sung: Float64Array, notes: readonly number[]): Uint8Array {
   });
 
   const melody = new Uint8Array(sung.length);
-  let index = costs.indexOf(Math.min(...costs));
+  let index = lowestOf(costs);
   for (let hop = sung.length - 1; hop >= 0; hop--) {
     melody[hop] = notes[index];
     index = cameFrom[hop * notes.length + index];
   }
   return melody;
+}
+
+/** The place of the lowest value, or of the first one of several. */
+function lowestOf(values: Float64Array): number {
+  let lowest = 0;
+  for (let i = 1; i < values.length; i++) if (values[i] < values[lowest]) lowest = i;
+  return lowest;
 }

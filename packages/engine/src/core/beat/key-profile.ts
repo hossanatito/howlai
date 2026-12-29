@@ -1,9 +1,7 @@
-import type { SongKey } from "../pitch/melody";
+import { ALL_KEYS, hasSameNotes, type SongKey } from "../pitch/melody";
 import type { HeldNotes } from "./held-notes";
 
 const NOTES = 12;
-/** A minor key has the notes of the major key this many semitones higher. */
-const RELATIVE_MAJOR = 3;
 
 const SURE = 0.65;
 /** Drums can look like a key by chance. Then hardly anything holds its pitch, or nothing is in tune. */
@@ -44,12 +42,7 @@ export interface HeardKey {
 
 /** Finds the key that goes best with these notes. */
 export function findKey(notes: HeldNotes): HeardKey {
-  const candidates = Array.from({ length: NOTES }, (_, root) =>
-    (["major", "minor"] as const).map((scale) => ({
-      key: { root, scale },
-      score: scoreOf({ root, scale }, notes),
-    })),
-  ).flat();
+  const candidates = ALL_KEYS.map((key) => ({ key, score: scoreOf(key, notes) }));
   const best = candidates.reduce((a, b) => (b.score > a.score ? b : a));
   const chanceOf = ({ score }: { score: number }) => Math.exp(score - best.score);
   const all = candidates.reduce((sum, candidate) => sum + chanceOf(candidate), 0);
@@ -59,15 +52,6 @@ export function findKey(notes: HeldNotes): HeardKey {
   const sureness = same / all;
   const isMusic = notes.heldShare > MIN_HELD_SHARE && notes.tuningSureness > MIN_TUNING_SURENESS;
   return { key: best.key, sureness, isSure: isMusic && sureness > SURE };
-}
-
-/** Whether two keys have the same notes, like C major and A minor. For tuning they are the same. */
-export function hasSameNotes(a: SongKey, b: SongKey): boolean {
-  return majorRoot(a) === majorRoot(b);
-}
-
-function majorRoot({ root, scale }: SongKey): number {
-  return scale === "major" ? root : (root + RELATIVE_MAJOR) % NOTES;
 }
 
 /** Every note counts by how much more there is of it than if all twelve were equal. */

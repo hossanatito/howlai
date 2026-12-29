@@ -1,7 +1,7 @@
 import { createBlock, type AudioBlock, type FrameSource } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import type { SongKey } from "../pitch/melody";
-import { NoteListener } from "./held-notes";
+import { NoteListener, type HeldNotes } from "./held-notes";
 import { findKey } from "./key-profile";
 import { OnsetListener } from "./onsets";
 import { findFirstBeat, findTempo } from "./tempo";
@@ -47,9 +47,9 @@ export function* studyBeat(source: FrameSource): Generator<number, BeatStudy, vo
     notes.add(sound);
     yield (LISTENING_SHARE * (position + frames)) / source.frames;
   }
-  const harmony = studyNotes(notes);
-  yield (LISTENING_SHARE + 1) / 2;
-  const rhythm = studyOnsets(onsets.finish());
+  const harmony = studyNotes(yield* finishing(notes.finish()));
+  yield LISTENING_SHARE;
+  const rhythm = yield* studyOnsets(onsets.finish());
   yield 1;
   return {
     ...harmony.facts,
@@ -58,8 +58,7 @@ export function* studyBeat(source: FrameSource): Generator<number, BeatStudy, vo
   };
 }
 
-function studyNotes(listener: NoteListener) {
-  const notes = listener.finish();
+function studyNotes(notes: HeldNotes) {
   const { key, sureness, isSure } = findKey(notes);
   const cents = Math.round(notes.tuningCents);
   const isOff = notes.tuningSureness > SURE_OF_TUNING && Math.abs(cents) >= MIN_CENTS;
@@ -69,8 +68,8 @@ function studyNotes(listener: NoteListener) {
   };
 }
 
-function studyOnsets(onsets: Float32Array) {
-  const heard = findTempo(onsets);
+function* studyOnsets(onsets: Float32Array) {
+  const heard = yield* finishing(findTempo(onsets));
   const sureness = heard ? Math.min(1, heard.strength * heard.fit) : 0;
   if (!heard?.isSure) {
     return {
@@ -78,17 +77,29 @@ function studyOnsets(onsets: Float32Array) {
       sureness: { tempo: sureness, firstBeat: 0 },
     };
   }
-  const firstBeat = findFirstBeat(onsets, heard.tempo);
+  const firstBeat = yield* finishing(findFirstBeat(onsets, heard.tempo));
   return {
     facts: { tempo: heard.tempo, firstBeatFrame: firstBeat.frame },
     sureness: { tempo: sureness, firstBeat: firstBeat.sureness },
   };
 }
 
+/** Takes the same breaks as `steps`, which are too short to be worth any progress. */
+function* finishing<Result>(
+  steps: Generator<unknown, Result, void>,
+): Generator<number, Result, void> {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    yield LISTENING_SHARE;
+  }
+}
+
 /** Both sides together, as they are heard from a distance. */
 function mixDown(block: AudioBlock, frames: number): Float32Array {
-  return Float32Array.from(
-    { length: frames },
-    (_, i) => block.reduce((sum, channel) => sum + channel[i], 0) / block.length,
-  );
+  const mix = new Float32Array(frames);
+  for (const channel of block) {
+    for (let i = 0; i < frames; i++) mix[i] += channel[i] / block.length;
+  }
+  return mix;
 }

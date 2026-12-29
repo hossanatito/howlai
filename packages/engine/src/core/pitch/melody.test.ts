@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { chooseNotes, KEY_NAMES, type SongKey } from "./melody";
+import { chooseNotes, hasSameNotes, KEY_NAMES, type SongKey } from "./melody";
 
 /** One hop per value, given as MIDI notes; null is a rest. */
 const sung = (...notes: (number | null)[]) =>
@@ -51,4 +51,12 @@ it("chooses anew after a rest, and nothing during it", () => {
   const notes = chooseNotes(sung(...hold(60, 20), ...hold(null, 5), ...hold(61, 9)), null);
   expect([...notes]).toEqual([...hold(60, 20), ...hold(0, 5), ...hold(61, 9)]);
   expect(chooseNotes(new Float32Array(0), null)).toHaveLength(0);
+});
+
+it.each<[string, SongKey, string, SongKey, boolean]>([
+  ["C major", { root: 0, scale: "major" }, "A minor", { root: 9, scale: "minor" }, true],
+  ["C major", { root: 0, scale: "major" }, "C minor", { root: 0, scale: "minor" }, false],
+  ["F♯ major", { root: 6, scale: "major" }, "E♭ minor", { root: 3, scale: "minor" }, true],
+])("knows whether %s has the notes of %3$s", (_, a, _name, b, isSame) => {
+  expect(hasSameNotes(a, b)).toBe(isSame);
 });
