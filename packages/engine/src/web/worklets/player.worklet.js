@@ -30,6 +30,9 @@ const PATIENCE_SECONDS = 0.5;
 class PlayerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
+    /** The context frame that this step begins on, and the one that the next should begin on. */
+    this.now = 0;
+    this.next = 0;
     /** What the page asked for last. @type {Stream | null} */
     this.stream = null;
     /** What is heard until that is ready. @type {Stream | null} */
@@ -102,6 +105,9 @@ class PlayerProcessor extends AudioWorkletProcessor {
    * @param {Float32Array[][]} outputs
    */
   process(_inputs, [output]) {
+    // A browser under load can report an old frame for a step. The clock never goes back.
+    this.now = Math.max(this.next, currentFrame);
+    this.next = this.now + output[0].length;
     if (this.stream && !this.stream.isHeard) this.tryToBegin(this.stream, output[0].length);
     if (this.leaving.length > 0) this.fadeAway(output);
     if (this.previous && this.play(this.previous, output)) this.previous = null;
@@ -122,16 +128,16 @@ class PlayerProcessor extends AudioWorkletProcessor {
     if (!stream.isStarted) return;
     if (stream.startFrame === null) {
       if (stream.chunks.length === 0) return;
-      stream.startFrame = currentFrame;
+      stream.startFrame = this.now;
     }
-    const position = positionOf(stream);
+    const position = this.positionOf(stream);
     if (position + frames <= 0) return;
     if (this.previous) {
       // To fade from one to the other, the new one has to be there from the first frame on.
       if (position < 0) return;
       const reserve = position < PATIENCE_SECONDS * sampleRate ? RESERVE_SECONDS * sampleRate : 0;
       const isShort = !reaches(stream, position + Math.max(frames, reserve));
-      if (isShort && reaches(this.previous, positionOf(this.previous) + frames)) {
+      if (isShort && reaches(this.previous, this.positionOf(this.previous) + frames)) {
         moveOn(stream, position + frames);
         return;
       }
@@ -150,7 +156,7 @@ class PlayerProcessor extends AudioWorkletProcessor {
    * @param {Float32Array[]} output
    */
   play(stream, output) {
-    const nextPosition = add(stream, output, 1);
+    const nextPosition = add(stream, output, this.positionOf(stream), 1);
     if (nextPosition < stream.end) {
       moveOn(stream, nextPosition);
       return false;
@@ -162,18 +168,18 @@ class PlayerProcessor extends AudioWorkletProcessor {
 
   /** @param {Float32Array[]} output */
   fadeAway(output) {
-    for (const stream of this.leaving) add(stream, output, 0);
+    for (const stream of this.leaving) add(stream, output, this.positionOf(stream), 0);
     this.leaving = this.leaving.filter(({ level }) => level > 0);
   }
-}
 
-/**
- * How far a stream has got. Negative before it begins.
- *
- * @param {Stream} stream
- */
-function positionOf(stream) {
-  return currentFrame - (stream.startFrame ?? currentFrame);
+  /**
+   * How far a stream has got. Negative before it begins.
+   *
+   * @param {Stream} stream
+   */
+  positionOf(stream) {
+    return this.now - (stream.startFrame ?? this.now);
+  }
 }
 
 /** @param {PlayerChunk} chunk */
@@ -210,11 +216,11 @@ function moveOn(stream, position) {
  *
  * @param {Stream} stream
  * @param {Float32Array[]} output
+ * @param {number} position How far the stream has got.
  * @param {number} targetLevel
  */
-function add(stream, output, targetLevel) {
+function add(stream, output, position, targetLevel) {
   const frames = output[0].length;
-  const position = positionOf(stream);
   const step = Math.sign(targetLevel - stream.level) / (FADE_SECONDS * sampleRate);
   for (const chunk of stream.chunks) addOverlap(chunk, output, position, stream.level, step);
   stream.level = within01(stream.level + step * frames);

@@ -66,6 +66,26 @@ describe("player worklet", () => {
     expect(worklet.run(2)).toEqual(cut(512, 768));
   });
 
+  it("does not mind when the browser reports an old frame for a step", () => {
+    stream.deliver(chunk(0, 2_000));
+    worklet.send({ type: "start", id: 1, atFrame: null });
+    const before = worklet.run(3);
+    worklet.currentFrame -= QUANTUM;
+    const during = worklet.run(1);
+    worklet.currentFrame += QUANTUM;
+    const after = worklet.run(4);
+    const heard = before.map((channel, c) => [...channel, ...during[c], ...after[c]]);
+    expect(heard).toEqual(cut(0, 8 * QUANTUM).map((channel) => [...channel]));
+  });
+
+  it("stays on the clock when the browser skips some steps", () => {
+    stream.deliver(chunk(0, 2_000));
+    worklet.send({ type: "start", id: 1, atFrame: null });
+    worklet.run(3);
+    worklet.currentFrame += 2 * QUANTUM;
+    expect(worklet.run(2)).toEqual(cut(5 * QUANTUM, 7 * QUANTUM));
+  });
+
   it("asks for more as it plays", () => {
     stream.deliver(chunk(0, 4_000));
     worklet.send({ type: "start", id: 1, atFrame: null });
