@@ -180,7 +180,7 @@ test("a corrected key and a typed tempo are still there after a reload", async (
 
 test("the beat can be removed while the studio listens", async ({ studio, page }) => {
   const once = beat(BEAT_SECONDS, { root: 33, scale: "minor", tempo: 96 }, RATE);
-  const long = new Float32Array(12 * once.length);
+  const long = new Float32Array(6 * once.length);
   for (let at = 0; at < long.length; at += once.length) long.set(once, at);
   const file = writeWav({ sampleRate: RATE, bitDepth: 16, channels: [long] });
   await studio.upload("Add beat", wavUpload("Long.wav", file));
