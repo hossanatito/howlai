@@ -119,6 +119,28 @@ describe("the notes that were missed", () => {
     expect(Math.abs((notes[5].miss?.cents ?? 0) + 45)).toBeLessThan(6);
   });
 
+  it.each([
+    [2, 0.5, -45],
+    [2, 0.5, -80],
+    [3, 0.7, -60],
+    [3, 0.7, 60],
+    [4, 0.5, -45],
+    [4, 1, -45],
+    [4, 1, -80],
+  ])("can be a note of %d s whose last %d s are %d cents off", (length, last, cents) => {
+    const song = sing({
+      count: 6,
+      length,
+      moved: (seconds, inNote, place) =>
+        0.5 * vibrato(seconds) + (place === 1 && inNote >= length - last ? cents : 0),
+    });
+    const { notes } = study(song);
+    expect(notes).toHaveLength(6);
+    expect(notes.filter(({ miss }) => miss)).toHaveLength(1);
+    expect(notes[1]).toMatchObject({ note: 62, miss: { where: "end" } });
+    expect(Math.abs((notes[1].miss?.cents ?? 0) - cents)).toBeLessThan(15);
+  });
+
   it("are all of them for somebody 35 cents flat to a beat, and none for the same voice alone", () => {
     const flat = sing({ moved: () => -35 });
     expect(missed(study(flat, beat).notes)).toHaveLength(40);
@@ -158,6 +180,17 @@ describe("a note outside the key", () => {
       [62, 4],
     ]);
     expect(notes.filter(({ miss }) => miss)).toEqual([]);
+  });
+
+  it("can be short, and a little off itself", () => {
+    const quick = Float32Array.from({ length: 3 * 70 }, (_, hop) =>
+      toHz([60, 60.95, 64][Math.floor(hop / 70)]),
+    );
+    expect(study(quick).notes.map(({ note, miss }) => [note, miss])).toEqual([
+      [60, null],
+      [61, null],
+      [64, null],
+    ]);
   });
 
   it("is a missed note of the key when it is closer to that", () => {

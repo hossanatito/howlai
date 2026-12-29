@@ -25,7 +25,7 @@ it has strong vibrato or is a loud scale. Some of those really are off. Nobody h
 | Question                                                             | Result                                               |
 | -------------------------------------------------------------------- | ---------------------------------------------------- |
 | Notes marked as off, plain singing                                   | 46 of 649 (7%)                                       |
-| Notes marked as off, strong vibrato and loud scales                  | 85 of 675 (13%)                                      |
+| Notes marked as off, strong vibrato and loud scales                  | 86 of 674 (13%)                                      |
 | Real notes moved by 40 cents, with key and pitch known, as from beat | 88% found                                            |
 | The same, compared with the singer's own pitch                       | 69% found                                            |
 | Songs and scales without any held notes                              | None                                                 |
@@ -49,7 +49,7 @@ Slow tuning leaves most vibrato alone anyway. "Keep vibrato" matters for the fas
 - **Notes:** the nearest notes of the key, or a semitone outside it if the voice clearly holds that. Such a
   note counts as meant.
 - **Misses:** only the parts of a note that are held count, never a glide. A note is off as a whole, or
-  only at its start or end.
+  only at its start or end, which are at most 0.4 seconds long.
 - **Own pitch:** without a beat, the notes follow where the singer drifts, slowly. Sinking by a semitone
   in a minute marks nothing.
 
