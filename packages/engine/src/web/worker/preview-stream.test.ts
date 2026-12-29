@@ -172,9 +172,19 @@ describe("PreviewHost", () => {
     await next;
   });
 
+  it("keeps the one that is heard while others come and go", async () => {
+    await start();
+    for (let i = 0; i < 10; i++) {
+      const next = new InstantPort();
+      await start({ port: next as unknown as MessagePort });
+      next.deliver({ type: "stop" });
+    }
+    expect(port.closed).toBe(false);
+  });
+
   it("closes a preview that the player forgot about", async () => {
     await start();
-    for (let i = 0; i < 2; i++) await start({ port: new InstantPort() as unknown as MessagePort });
+    for (let i = 0; i < 3; i++) await start({ port: new InstantPort() as unknown as MessagePort });
     expect(port.closed).toBe(true);
   });
 

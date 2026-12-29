@@ -3,6 +3,9 @@ import { arraySource, drain, renderSong, sing } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
 import { presets } from "./index";
 
+/** 20 ms. */
+const WINDOW_FRAMES = 960;
+
 describe("presets", () => {
   const parsed = presets.map((preset) => parsePreset(preset, effects));
 
@@ -26,8 +29,8 @@ describe("presets", () => {
 });
 
 describe("playback from the middle", () => {
-  /** Four notes over and over, with vibrato, for 4 seconds. */
-  const melody = Float32Array.from({ length: 800 }, (_, hop) => {
+  /** Four notes over and over, with vibrato. */
+  const melody = Float32Array.from({ length: 600 }, (_, hop) => {
     const semitones = [0, 4, 7, 5][Math.floor(hop / 40) % 4] + 0.3 * Math.sin(hop / 5.8);
     return 220 * 2 ** (semitones / 12);
   });
@@ -36,9 +39,9 @@ describe("playback from the middle", () => {
 
   it.each(presets)("does not begin with a burst with $name", async ({ modules }) => {
     const song = { vocal, voice, modules };
-    const whole = await renderSong(song);
+    const whole = await renderSong({ ...song, to: 131_000 });
     for (const from of [52_800, 76_800, 100_800, 130_000]) {
-      const part = await renderSong({ ...song, from });
+      const part = await renderSong({ ...song, from, to: from + WINDOW_FRAMES });
       const louderDb = energyDb(part, 0) - energyDb(whole, from);
       expect(louderDb).toBeLessThan(1);
       // It may be softer, because a large room takes long to fill.
@@ -47,10 +50,10 @@ describe("playback from the middle", () => {
   });
 });
 
-/** The energy of 20 ms, on all channels together. */
+/** The energy of one window, on all channels together. */
 function energyDb(block: AudioBlock, from: number): number {
   const energies = block.map((channel) =>
-    channel.subarray(from, from + 960).reduce((sum, value) => sum + value ** 2, 0),
+    channel.subarray(from, from + WINDOW_FRAMES).reduce((sum, value) => sum + value ** 2, 0),
   );
   return 10 * Math.log10(energies.reduce((sum, energy) => sum + energy));
 }

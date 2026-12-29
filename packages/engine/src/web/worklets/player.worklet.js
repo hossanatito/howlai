@@ -120,11 +120,14 @@ class PlayerProcessor extends AudioWorkletProcessor {
       if (stream.chunks.length === 0) return;
       stream.startFrame = currentFrame;
     }
-    const nextPosition = currentFrame - stream.startFrame + frames;
-    if (nextPosition <= 0) return;
+    const position = positionOf(stream);
+    if (position + frames <= 0) return;
     if (this.previous) {
-      if (!reaches(stream, nextPosition)) {
-        moveOn(stream, nextPosition);
+      // To fade from one to the other, the new one has to be there from the first frame on.
+      if (position < 0) return;
+      const isLate = !reaches(stream, position + frames);
+      if (isLate && reaches(this.previous, positionOf(this.previous) + frames)) {
+        moveOn(stream, position + frames);
         return;
       }
       this.letGo(this.previous);
@@ -157,6 +160,15 @@ class PlayerProcessor extends AudioWorkletProcessor {
     for (const stream of this.leaving) add(stream, output, 0);
     this.leaving = this.leaving.filter(({ level }) => level > 0);
   }
+}
+
+/**
+ * How far a stream has got. Negative before it begins.
+ *
+ * @param {Stream} stream
+ */
+function positionOf(stream) {
+  return currentFrame - (stream.startFrame ?? currentFrame);
 }
 
 /** @param {PlayerChunk} chunk */
@@ -197,7 +209,7 @@ function moveOn(stream, position) {
  */
 function add(stream, output, targetLevel) {
   const frames = output[0].length;
-  const position = currentFrame - (stream.startFrame ?? currentFrame);
+  const position = positionOf(stream);
   const step = Math.sign(targetLevel - stream.level) / (FADE_SECONDS * sampleRate);
   for (const chunk of stream.chunks) addOverlap(chunk, output, position, stream.level, step);
   stream.level = within01(stream.level + step * frames);

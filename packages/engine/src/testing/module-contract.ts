@@ -66,13 +66,16 @@ export function describeModuleContract(
       });
 
       it.each([NaN, Infinity])("gets over a broken sample (%d)", async (broken) => {
-        const input = noise(9_600 + latency);
+        // Long enough for an echo of the broken sample to come round.
+        const input = noise(48_000 + latency);
+        const whole = run(await start(), input);
         input[2_400] = broken;
-        for (const channel of run(await start(), input)) {
+        run(await start(), input).forEach((channel, index) => {
           const after = channel.subarray(4_800 + latency);
           expect(after.every(Number.isFinite)).toBe(true);
-          expect(loudest(after)).toBeGreaterThan(0.01);
-        }
+          const usual = loudest(whole[index].subarray(4_800 + latency));
+          expect(loudest(after)).toBeGreaterThan(usual / 4);
+        });
       });
 
       it("does not depend on the block size", async () => {

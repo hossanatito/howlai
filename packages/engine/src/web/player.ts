@@ -6,6 +6,8 @@ import type { RpcClient } from "./rpc";
 
 /** Together with the device's own delay, this keeps changes audible within about 200 ms. */
 const LEAD_SECONDS = 0.16;
+/** A change that needs a new start waits this long, so that it begins with all of that lead. */
+const CHANGE_OVER_SECONDS = 0.1;
 /** How long to keep the audio device awake after playback, so the last sounds get out. */
 const IDLE_MS = 500;
 
@@ -96,7 +98,7 @@ export class EnginePlayer implements Player {
       return;
     }
     const { currentTime, sampleRate } = this.context;
-    const atFrame = Math.round(currentTime * sampleRate);
+    const atFrame = Math.round((currentTime + CHANGE_OVER_SECONDS) * sampleRate);
     const seconds = atFrame / sampleRate - this.startedAt;
     await this.begin(session, this.startFrame + Math.round(seconds * SAMPLE_RATE), atFrame);
   }

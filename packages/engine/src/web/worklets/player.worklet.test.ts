@@ -152,6 +152,29 @@ describe("player worklet", () => {
       expect(stream.closed).toBe(true);
     });
 
+    it("takes over in time, also in the middle of a step", () => {
+      const next = open(2);
+      next.deliver({ ...chunk(1_000, 4_000), position: 0 });
+      worklet.send({ type: "start", id: 2, atFrame: 1_000 });
+      const [left] = worklet.run(3);
+      expect(stream.closed).toBe(false);
+      const [after] = worklet.run(8);
+      expect(stream.closed).toBe(true);
+      [...left, ...after].forEach((value, i) => {
+        expect(value).toBeCloseTo(audio[0][512 + i], 6);
+      });
+    });
+
+    it("does not wait for a late one if the old one has run dry", () => {
+      const next = open(2);
+      next.deliver(chunk(0, 200));
+      worklet.send({ type: "start", id: 2, atFrame: 0 });
+      worklet.run(27);
+      expect(stream.closed).toBe(false);
+      worklet.run(1);
+      expect(stream.closed).toBe(true);
+    });
+
     it("lets a new one that is late catch up first", () => {
       const next = open(2);
       next.deliver(chunk(0, 200));

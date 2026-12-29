@@ -86,24 +86,22 @@ it("goes on without a break when the engine can apply a change", async () => {
   expect(started).toHaveLength(1);
 });
 
-it.each([
-  [48_000, 24_000],
-  [44_100, 22_050],
-])("changes over in time at %i Hz, wherever the old sound has got to", async (rate, half) => {
+it.each([48_000, 44_100])("changes over a moment later, in time, at %i Hz", async (rate) => {
   await player.play(session("soft"), 10_000);
   context.sampleRate = rate;
   port.onmessage?.({ data: { type: "started", id: 1, contextFrame: 1_000 } });
-  context.currentTime = (1_000 + half) / rate;
+  context.currentTime = 1_000 / rate + 0.5;
   expect(player.position).toBe(34_000);
 
   const change = player.update(session("hard"));
   answers[0](false);
   await change;
-  expect(started.at(-1)).toMatchObject({ session: session("hard"), fromFrame: 34_000 });
-  expect(commands.at(-1)).toEqual({ type: "start", id: 2, atFrame: 1_000 + half });
+  expect(started.at(-1)).toMatchObject({ session: session("hard"), fromFrame: 38_800 });
+  const atFrame = 1_000 + 0.6 * rate;
+  expect(commands.at(-1)).toEqual({ type: "start", id: 2, atFrame });
 
   // The song goes on as if nothing had happened.
-  port.onmessage?.({ data: { type: "started", id: 2, contextFrame: 1_000 + half } });
+  port.onmessage?.({ data: { type: "started", id: 2, contextFrame: atFrame } });
   context.currentTime += 0.25;
   expect(player.position).toBe(46_000);
 });

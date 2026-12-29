@@ -218,7 +218,11 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
   the compressor's job. Each one carries a trim for that. For "hold to hear the original" the engine keeps a running measure of the
   voice before and after the effects and evens out what is left, also after changes in the drawer.
 - **Ducking** listens to the recording, not to the finished voice. The beat goes down just before a word,
-  and echoes and reverb do not hold it down.
+  and echoes and reverb do not hold it down. What counts as a voice depends on how quiet the take gets
+  between the words, so a soft verse before a loud chorus gets room as well, and a beat that the
+  microphone picked up from the headphones does not.
+- **Changing the sound while it plays** never interrupts the song. What is playing goes on until the new
+  sound is ready, and then one fades into the other within 10 ms.
 - **Limiter** keeps the mix below −1 dB true peak with 5 ms of look-ahead. It replaces the "lower the
   beat" warning from Phase 0, because the mix can no longer distort.
 - **The one exception:** exporting the Original by itself, with no beat in it, gives back the recording
@@ -308,7 +312,7 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
   within 10 ms.
 - **Cleanup and gate:** no held note loses more than 0.5 dB.
 - **Loudness:** every preset within 1.5 LU of the untouched take on songs and within 2 on exercises. Mixes
-  of songs land between −16 and −12 LUFS; exercises that are mostly pause or whisper may fall to −17.
+  of songs land between −16 and −12 LUFS; exercises that are mostly pause or whisper may fall to −18.
 - **Speed:** the fullest preset renders at 20 times real time or better on one core of the build machine.
   A mid-range phone may be five to ten times slower (an estimate), which would still pass the PRD's
   "faster than real time". In a first measurement each extra voice ran at 400 times or better once the

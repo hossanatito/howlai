@@ -7,10 +7,17 @@ type SongOptions = Partial<Omit<RendererOptions, "mix">> & {
   readonly mix?: Partial<MixSettings>;
   /** The frame to start from, as when somebody presses Play in the middle. */
   readonly from?: number;
+  /** The frame to stop at, if not at the end. */
+  readonly to?: number;
 };
 
-/** Renders everything up to the end with the real effects. What is left out changes nothing. */
-export async function renderSong({ mix, from = 0, ...options }: SongOptions): Promise<AudioBlock> {
+/** Renders a song with the real effects. What is left out changes nothing. */
+export async function renderSong({
+  mix,
+  from = 0,
+  to,
+  ...options
+}: SongOptions): Promise<AudioBlock> {
   const renderer = await createRenderer({
     vocal: null,
     voice: NO_VOICE,
@@ -30,7 +37,7 @@ export async function renderSong({ mix, from = 0, ...options }: SongOptions): Pr
     vocalPeaks: null,
     ...options,
   });
-  const output = createBlock(renderer.channels, renderer.totalFrames - from);
+  const output = createBlock(renderer.channels, (to ?? renderer.totalFrames) - from);
   renderer.seek(from);
   renderer.render(output, output[0].length);
   return output;
