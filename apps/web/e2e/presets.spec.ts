@@ -1,7 +1,7 @@
 import { presets } from "@howlsai/presets";
 import type { Page } from "@playwright/test";
-import { likeness, noteAt, song, sungNotes, writeWav } from "./audio";
-import { expect, test, wavUpload } from "./studio";
+import { likeness, noteAt, song, strength, sungNotes, toHz, writeWav } from "./audio";
+import { expect, test, wavUpload, type Studio } from "./studio";
 
 const RATE = 48_000;
 /** Where the limiter keeps a mix: 1 dB below full scale. */
@@ -95,7 +95,98 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   }).toEqual({ breaks: [], skips: [] });
 });
 
-test("the gate quiets the room between words", async ({ studio }) => {
+test("switching to a preset with harmonies while playing does not interrupt the beat", async ({
+  studio,
+}) => {
+  await tapOutput(studio.page);
+  await studio.open();
+  const melody = [57, 60, 64, 62, 60, 64, 65, 62, 60, 57];
+  const tone = Float32Array.from(
+    { length: 20 * RATE },
+    (_, i) => 0.25 * Math.sin((2 * Math.PI * 200 * i) / RATE),
+  );
+  await studio.upload("Upload vocal", wavUpload("Song.wav", wavOf(sungNotes(melody, 2, RATE))));
+  await studio.upload("Add beat", wavUpload("Tone.wav", wavOf(tone)));
+  await studio.sound("Worship Harmony").click();
+  await studio.sound("Original").click();
+  await studio.button("Play").click();
+  const position = studio.slider("Playback position");
+  const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
+  await expect.poll(seconds).toBeGreaterThanOrEqual(2);
+  const from = (await heard(studio.page)).samples.length;
+  for (let round = 0; round < 4; round++) {
+    for (const name of ["Worship Harmony", "Original", "Worship Harmony", "Octave Twins"]) {
+      await studio.sound(name).click();
+      await studio.page.waitForTimeout(250);
+    }
+  }
+  const { samples, skips } = await heard(studio.page);
+  const output = samples.slice(from);
+  expect(output.length).toBeGreaterThan(3 * RATE);
+  expect({
+    silences: silencesIn(output),
+    skips: skips.map(({ at, frames }) => ({ at: seconds3(at - from), frames })),
+  }).toEqual({ silences: [], skips: [] });
+});
+
+test("Helium sings an octave higher and Deep Voice an octave lower, as long as before", async ({
+  studio,
+}) => {
+  const notes = [57, 62, 60];
+  await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(sungNotes(notes, 0.6, RATE))));
+  for (const [name, octave] of [
+    ["Helium", 12],
+    ["Deep Voice", -12],
+  ] as const) {
+    await studio.sound(name).click();
+    const [sound] = (await studio.export()).wav.channels;
+    notes.forEach((note, index) => {
+      const sung = noteAt(sound, (index + 0.5) * 0.6, RATE);
+      expect(Math.abs(sung - (note + octave)), `${name}, note ${index}: ${sung}`).toBeLessThan(0.1);
+    });
+    // The voice ends where it did.
+    expect(levelDb(sound, 1.65, 1.75)).toBeGreaterThan(-30);
+    expect(sound.length / RATE).toBeLessThan(1.9);
+  }
+});
+
+test("a key turns the harmonies of Worship Harmony into thirds", async ({ studio }) => {
+  const [c, e, g] = [60, 64, 67].map(toHz);
+  await studio.upload("Upload vocal", wavUpload("C.wav", wavOf(sungNotes([60], 2, RATE))));
+  await studio.sound("Worship Harmony").click();
+  /** How strong these notes are next to the singer's, in dB. */
+  const harmonies = async () => {
+    const { wav } = await studio.export();
+    expect(wav.channels).toHaveLength(2);
+    const [sound] = wav.channels.map((channel) => channel.subarray(0.5 * RATE, 1.5 * RATE));
+    const inDb = (hz: number) =>
+      20 * Math.log10(strength(sound, hz, RATE) / strength(sound, c, RATE));
+    return { third: inDb(e), fifth: inDb(g) };
+  };
+  const withoutKey = await harmonies();
+  expect(withoutKey.fifth).toBeGreaterThan(-15);
+  expect(withoutKey.third).toBeLessThan(-30);
+  await studio.menu("Key").selectOption("C");
+  const inC = await harmonies();
+  expect(inC.third).toBeGreaterThan(-15);
+  expect(inC.fifth).toBeLessThan(-30);
+});
+
+test("the gate quiets the room between words in Trap Snap", async ({ studio }) => {
+  const before = await quietInOriginal(studio);
+  await studio.sound("Trap Snap").click();
+  expect(await quietBetweenWords(studio)).toBeGreaterThan(before + 3);
+});
+
+test("cleanup quiets the room between words in Natural", async ({ studio }) => {
+  const before = await quietInOriginal(studio);
+  await studio.sound("Natural").click();
+  // The gate alone gets half as far.
+  expect(await quietBetweenWords(studio)).toBeGreaterThan(before + 12);
+});
+
+/** Uploads two words from a room that hisses. Returns how quiet it is between them. */
+async function quietInOriginal(studio: Studio): Promise<number> {
   let seed = 1;
   const hiss = () => {
     seed = (seed * 48_271) % 2_147_483_647;
@@ -104,16 +195,14 @@ test("the gate quiets the room between words", async ({ studio }) => {
   const words = sungNotes([60, 60, 64], 2, RATE);
   const take = words.map((sample, i) => (i >= 2 * RATE && i < 4 * RATE ? 0 : sample) + hiss());
   await studio.upload("Upload vocal", wavUpload("Room.wav", wavOf(take)));
+  return quietBetweenWords(studio);
+}
 
-  /** How far the room is below the voice, late in the pause. */
-  const quiet = async () => {
-    const [sound] = (await studio.export()).wav.channels;
-    return levelDb(sound, 0.5, 1.5) - levelDb(sound, 3.2, 3.7);
-  };
-  const before = await quiet();
-  await studio.sound("Natural").click();
-  expect(await quiet()).toBeGreaterThan(before + 3);
-});
+/** How far the room is below the voice in the export, late in the pause, in dB. */
+async function quietBetweenWords(studio: Studio): Promise<number> {
+  const [sound] = (await studio.export()).wav.channels;
+  return levelDb(sound, 0.5, 1.5) - levelDb(sound, 3.2, 3.7);
+}
 
 test("a take that the last version studied is studied again", async ({ studio, page }) => {
   /** The version and size of what is known about the voice. */
@@ -178,6 +267,21 @@ function breaksInTone(output: readonly number[], hz: number) {
     end = i + silentFrames + 480;
   }
   return breaks;
+}
+
+/** Where nothing at all was heard for a while. There is always some sound in a song. */
+function silencesIn(output: readonly number[]) {
+  const silences: { at: number; frames: number }[] = [];
+  let frames = 0;
+  output.forEach((sample, i) => {
+    if (sample === 0) {
+      frames++;
+      return;
+    }
+    if (frames >= 16) silences.push({ at: seconds3(i - frames), frames });
+    frames = 0;
+  });
+  return silences;
 }
 
 const seconds3 = (frames: number) => Number((frames / RATE).toFixed(3));
