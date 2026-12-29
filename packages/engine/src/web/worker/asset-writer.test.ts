@@ -75,8 +75,8 @@ describe("writeAsset", () => {
     expect(asset.loudness).toBe(loudnessOf(store.samples("a", channels)));
   });
 
-  it("keeps a take that cannot be measured", async () => {
-    vi.spyOn(LoudnessMeter.prototype, "add").mockImplementation(() => {
+  it.each(["add", "finish"] as const)("keeps a take if measuring fails at %s", async (step) => {
+    vi.spyOn(LoudnessMeter.prototype, step).mockImplementation(() => {
       throw new Error("Broken");
     });
     const store = new MemoryAudioStore();

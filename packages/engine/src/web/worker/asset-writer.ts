@@ -1,11 +1,11 @@
 import { createBlock, type AudioBlock } from "../../core/audio";
 import { MAX_TAKE_FRAMES, SAMPLE_RATE } from "../../core/constants";
-import { LoudnessMeter } from "../../core/level/loudness";
 import { PeakBuilder } from "../../core/peaks";
 import { createResampler, type Resampler } from "../../core/resampler";
 import { EngineError, toEngineError } from "../errors";
 import type { AudioAsset, TrackKind } from "../protocol";
 import { writeFully, type AudioFile, type AudioStore } from "./audio-store";
+import { CarefulMeter } from "./careful-meter";
 
 /** Vocals are kept in mono and beats in stereo. */
 const CHANNELS_BY_KIND = { vocal: 1, beat: 2 } as const satisfies Record<TrackKind, number>;
@@ -52,7 +52,7 @@ export async function writeAsset(
  */
 export class AssetWriter {
   private readonly peaks = new PeakBuilder();
-  private meter: LoudnessMeter | null = new LoudnessMeter();
+  private readonly meter = new CarefulMeter();
   private readonly pending: AudioBlock;
   private readonly interleaved: Float32Array<ArrayBuffer>;
   private pendingFrames = 0;
@@ -119,7 +119,7 @@ export class AssetWriter {
       channels: this.channels,
       frames: this.stored,
       peaks: this.peaks.finish(),
-      loudness: this.meter?.finish() ?? null,
+      loudness: this.meter.finish(),
     };
   }
 
@@ -158,17 +158,8 @@ export class AssetWriter {
     }
     this.peaks.add(this.pending, frames);
     this.stored += frames;
-    this.measure(frames);
+    this.meter.add(this.pending, frames);
     this.tellListener(frames);
-  }
-
-  /** A take that cannot be measured is still a take. */
-  private measure(frames: number): void {
-    try {
-      this.meter?.add(this.pending, frames);
-    } catch {
-      this.meter = null;
-    }
   }
 
   /** Nothing a listener does may cost the singer their take, so one that fails is let go. */

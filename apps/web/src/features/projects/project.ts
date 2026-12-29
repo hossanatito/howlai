@@ -7,7 +7,7 @@ import {
   type PresetModule,
   type SongKey,
 } from "@howlsai/engine";
-import type { AssetRef, AudioAsset, RenderSession } from "@howlsai/engine/web";
+import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
 
 export const MIN_BEAT_GAIN_DB = -30;
@@ -102,29 +102,26 @@ export function withUploadedVocal(project: Project, vocal: AudioAsset, fileName:
 }
 
 export function withBeat(project: Project, beat: Beat): Project {
-  return { ...project, name: nameAfter(project, beat.name), beat };
+  return { ...withoutBeat(project), name: nameAfter(project, beat.name), beat };
 }
 
-/** Measures audio from before loudness was kept with it. Returns the same project if there is none. */
-export async function withLoudness(
-  project: Project,
-  measure: (asset: AssetRef) => Promise<number | null>,
-): Promise<Project> {
-  const { vocal, beat, beatGainDb } = project;
-  if (isMeasured(vocal) && isMeasured(beat)) return project;
-  const measured = async <T extends AudioAsset>(asset: T | null) =>
-    asset && !isMeasured(asset) ? { ...asset, loudness: await measure(asset) } : asset;
-  return {
-    ...project,
-    vocal: await measured(vocal),
-    beat: await measured(beat),
-    // Until now, this counted from the beat's own level.
-    beatGainDb: isMeasured(beat) ? beatGainDb : 0,
-  };
+/** The slider stays for the next beat, unless it counted from the level of one never measured. */
+export function withoutBeat(project: Project): Project {
+  const { beat, beatGainDb } = project;
+  return { ...project, beat: null, beatGainDb: beat && !isMeasured(beat) ? 0 : beatGainDb };
 }
 
-function isMeasured(asset: AudioAsset | null): boolean {
-  return !asset || "loudness" in asset;
+/** Adds the loudness of audio that was stored before loudness was kept with it. */
+export function withLoudness(project: Project, assetId: string, loudness: number | null): Project {
+  const { vocal, beat } = project;
+  if (vocal?.id === assetId) return { ...project, vocal: { ...vocal, loudness } };
+  // Until now, the slider counted from the beat's own level.
+  if (beat?.id === assetId) return { ...project, beat: { ...beat, loudness }, beatGainDb: 0 };
+  return project;
+}
+
+export function isMeasured(asset: AudioAsset): boolean {
+  return "loudness" in asset;
 }
 
 /** A file's name without its extension. */

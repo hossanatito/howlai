@@ -488,6 +488,55 @@ describe("reopening", () => {
     expect(state().playing).toBe(true);
   });
 
+  it("keeps edits made while an older project is measured", async () => {
+    const loudness = deferred<number>();
+    fakes.engine.measureLoudness.mockReturnValue(loudness.promise);
+    const project = { ...createProject(0), vocal: unmeasured(oldVocal) };
+    fakes.saved.set(project.id, project);
+    const opening = state().open(project.id);
+    await vi.waitUntil(() => fakes.engine.measureLoudness.mock.calls.length > 0);
+    state().rename("My hit");
+    await state().save();
+    state().setNudge(-30);
+    loudness.resolve(-31);
+    await opening;
+    const expected = { name: "My hit", nudgeMs: -30, vocal: { loudness: -31 } };
+    expect(state().project).toMatchObject(expected);
+    await state().save();
+    expect(fakes.saved.get(project.id)).toMatchObject(expected);
+  });
+
+  it("measures one track of an older project if the other is gone", async () => {
+    fakes.engine.measureLoudness.mockImplementation(({ id }) =>
+      id === "beat" ? Promise.resolve(-8) : Promise.reject(new EngineError("asset-missing")),
+    );
+    const old = { vocal: unmeasured(oldVocal), beat: unmeasured(beat), beatGainDb: -12 };
+    const { id } = await open(old);
+    const expected = { vocal: old.vocal, beat: { loudness: -8 }, beatGainDb: 0 };
+    expect(fakes.saved.get(id)).toMatchObject(expected);
+    expect(fakes.saved.get(id)?.vocal).not.toHaveProperty("loudness");
+  });
+
+  it("lets go of an older project at once when it is closed while being measured", async () => {
+    const release = vi.fn();
+    fakes.deps.lockProject.mockResolvedValue(release);
+    fakes.engine.measureLoudness.mockImplementation(
+      (_, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            reject(new EngineError("cancelled"));
+          });
+        }),
+    );
+    const project = { ...createProject(0), vocal: unmeasured(oldVocal) };
+    fakes.saved.set(project.id, project);
+    const opening = state().open(project.id);
+    await vi.waitUntil(() => fakes.engine.measureLoudness.mock.calls.length > 0);
+    await Promise.all([opening, state().close()]);
+    expect(release).toHaveBeenCalledOnce();
+    expect(fakes.saved.get(project.id)).toEqual(project);
+  });
+
   it("does not keep the project locked when it is closed while still opening", async () => {
     const lock = deferred<() => void>();
     const release = vi.fn();

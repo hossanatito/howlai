@@ -38,7 +38,7 @@ export interface EngineClient {
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
   exportWav(session: RenderSession, mode: ExportMode, options?: TaskOptions): Promise<File>;
   /** Measures audio that was stored before loudness was kept with it, in LUFS. */
-  measureLoudness(asset: AssetRef): Promise<number | null>;
+  measureLoudness(asset: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<number | null>;
   /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
   recoverTake(assetId: string): Promise<AudioAsset | null>;
   deleteAssets(ids: readonly string[]): Promise<void>;
@@ -58,7 +58,7 @@ export function createEngineClient(): EngineClient {
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),
     exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),
-    measureLoudness: (asset) => rpc.call("measureLoudness", asset),
+    measureLoudness: (asset, options) => rpc.call("measureLoudness", asset, options),
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),
     sweepAssets: (keep) => rpc.call("sweepAssets", keep),

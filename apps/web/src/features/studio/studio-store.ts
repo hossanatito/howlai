@@ -2,6 +2,7 @@ import { MAX_TAKE_FRAMES, SAMPLE_RATE, type SongKey } from "@howlsai/engine";
 import {
   EngineError,
   toEngineError,
+  type EngineErrorCode,
   type AudioAsset,
   type EngineClient,
   type ExportMode,
@@ -15,12 +16,14 @@ import {
   clampBeatGain,
   clampNudge,
   createProject,
+  isMeasured,
   lengthInFrames,
   titleOf,
   toRenderSession,
   usesVoiceEffects,
   withBeat,
   withLoudness,
+  withoutBeat,
   withTake,
   withUploadedVocal,
   type PendingTake,
@@ -147,6 +150,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     /** The task under way. Only one runs at a time. */
     let task: Promise<void> = Promise.resolve();
     let taskControl = new AbortController();
+    /** Calls off what can wait until the next visit. */
+    let opening = new AbortController();
     let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
     let unlock: (() => void) | null = null;
     /** The latest write to the project database. */
@@ -162,10 +167,15 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     });
 
     function report(reason: unknown): void {
+      const text = describeError(log(reason));
+      if (text) set({ message: { tone: "error", text } });
+    }
+
+    /** Only what should never happen goes to the console. */
+    function log(reason: unknown): EngineErrorCode {
       const { code } = toEngineError(reason);
       if (code === "internal") console.error(reason);
-      const text = describeError(code);
-      if (text) set({ message: { tone: "error", text } });
+      return code;
     }
 
     function inform(text: string | null): void {
@@ -360,13 +370,22 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       return true;
     }
 
+    /** Audio that cannot be measured plays at its own level. The next visit tries again. */
     async function measureOlderAudio(): Promise<void> {
-      const { project } = get();
-      const measured = await withLoudness(project, (asset) => engine.measureLoudness(asset));
-      if (measured !== project) await commit(() => measured);
+      const { vocal, beat } = get().project;
+      for (const asset of [vocal, beat]) {
+        if (!asset || isMeasured(asset)) continue;
+        try {
+          const loudness = await engine.measureLoudness(asset, { signal: opening.signal });
+          await commit((project) => withLoudness(project, asset.id, loudness));
+        } catch (reason) {
+          log(reason);
+        }
+      }
     }
 
     async function openProject(id: string): Promise<void> {
+      opening = new AbortController();
       set({ phase: "loading" });
       try {
         unlock = await deps.lockProject(id);
@@ -377,8 +396,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         }
         set({ project, isStored: true });
         if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
-        // Audio that cannot be measured plays at its own level. The next visit tries again.
-        await measureOlderAudio().catch(() => undefined);
+        await measureOlderAudio();
         set({ phase: "idle" });
         resumeStudy();
       } catch (reason) {
@@ -474,7 +492,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       removeBeat: () =>
         runWhenSettled("saving", async () => {
           const { beat } = get().project;
-          await commit((project) => ({ ...project, beat: null }));
+          await commit(withoutBeat);
           await discard(beat);
         }),
       cancelTask: () => {
@@ -573,6 +591,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       save,
       close: async () => {
         isClosed = true;
+        opening.abort();
         get().stopRecording();
         get().pause();
         await task;

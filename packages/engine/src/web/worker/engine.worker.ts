@@ -35,7 +35,7 @@ serveRpc<EngineApi>(self, {
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
   exportWav: async (params, context) =>
     exports.toFile(await exportWav({ pool, voices, exports }, params, context)),
-  measureLoudness: (asset) => measureLoudness(pool, asset),
+  measureLoudness: (asset, { signal }) => measureLoudness(pool, asset, signal),
   recoverTake: (id) => recoverTake(audio, id),
   deleteAssets: async (ids) => {
     // First, because a vocal that is being studied is open.

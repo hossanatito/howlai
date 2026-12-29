@@ -6,6 +6,8 @@ const HOPS_PER_BLOCK = 4;
 const SILENCE_LUFS = -70;
 /** Blocks this much quieter than the rest are pauses, and do not count. */
 const PAUSE_LU = 10;
+/** Far below anything that could be heard. */
+const NOTHING = 1e-30;
 
 /**
  * Measures how loud audio sounds, in LUFS, the way ITU-R BS.1770-4 defines it. It is heard from two
@@ -101,6 +103,10 @@ class EarFilter {
   takeEnergy(): number {
     const { energy } = this;
     this.energy = 0;
+    // In silence these fade towards 0 forever, and some processors are slow with tiny numbers.
+    for (const name of ["y1", "y2", "z1", "z2"] as const) {
+      if (Math.abs(this[name]) < NOTHING) this[name] = 0;
+    }
     return energy;
   }
 }

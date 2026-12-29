@@ -1,10 +1,10 @@
 import { SAMPLE_RATE } from "../../core/constants";
-import { LoudnessMeter } from "../../core/level/loudness";
 import { PeakBuilder } from "../../core/peaks";
 import { toEngineError } from "../errors";
 import type { AudioAsset } from "../protocol";
 import { BYTES_PER_SAMPLE } from "./asset-writer";
 import type { AudioStore } from "./audio-store";
+import { CarefulMeter } from "./careful-meter";
 
 const SHORTEST_TAKE_FRAMES = SAMPLE_RATE / 2;
 const FRAMES_PER_READ = SAMPLE_RATE;
@@ -20,7 +20,7 @@ export async function recoverTake(store: AudioStore, id: string): Promise<AudioA
 
   const frames = Math.floor(file.getSize() / BYTES_PER_SAMPLE);
   const peaks = new PeakBuilder();
-  const meter = new LoudnessMeter();
+  const meter = new CarefulMeter();
   const buffer = new Float32Array(FRAMES_PER_READ);
   for (let from = 0; from < frames; from += FRAMES_PER_READ) {
     const count = Math.min(FRAMES_PER_READ, frames - from);

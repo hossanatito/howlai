@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sine } from "../../testing/signals";
+import { noise, sine } from "../../testing/signals";
 import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import { LoudnessMeter } from "./loudness";
@@ -51,6 +51,21 @@ describe("LoudnessMeter", () => {
   ])("hears nothing in %s", (_, signal) => {
     expect(measure(signal)).toBeNull();
   });
+});
+
+it("is about as quick on silence as on sound", () => {
+  // Once a filter has died away to almost nothing, some processors are many times slower.
+  const sound = noise(120 * SAMPLE_RATE);
+  const silence = sound.map((sample, frame) => (frame < SAMPLE_RATE ? sample : 0));
+  const time = (signal: Float32Array) =>
+    Math.min(
+      ...[1, 2, 3].map(() => {
+        const start = performance.now();
+        measure([signal]);
+        return performance.now() - start;
+      }),
+    );
+  expect(time(silence)).toBeLessThan(5 * time(sound));
 });
 
 function expectLoudness(actual: number | null, expected: number) {

@@ -1,5 +1,5 @@
-import type { AudioAsset } from "@howlsai/engine/web";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { unmeasured } from "../studio/fakes";
 import {
   assetIdsOf,
   createProject,
@@ -7,6 +7,7 @@ import {
   toRenderSession,
   withBeat,
   withLoudness,
+  withoutBeat,
   withTake,
   withUploadedVocal,
   type Project,
@@ -53,15 +54,29 @@ describe("project", () => {
     expect(withTake(blank, vocal, -1_440, -20)).toMatchObject({ vocalOffsetFrames: 0, nudgeMs: 0 });
   });
 
-  it("measures only what was not measured before, and leaves other sliders alone", async () => {
-    const measure = vi.fn(() => Promise.resolve(-35));
-    const old = { id: "vocal", channels: 1, frames: 48_000, peaks: new Float32Array() } as const;
-    const silent = { ...beat, loudness: null };
-    const project = { ...withBeat(blank, silent), vocal: old as AudioAsset, beatGainDb: -12 };
-    const measured = await withLoudness(project, measure);
-    expect(measured).toEqual({ ...project, vocal: { ...old, loudness: -35 } });
-    expect(measure).toHaveBeenCalledExactlyOnceWith(old);
-    expect(await withLoudness(measured, measure)).toBe(measured);
+  it("adds the loudness of audio from before it was measured", () => {
+    const project = { ...withBeat(blank, beat), vocal, beatGainDb: -12 };
+    expect(withLoudness(project, "vocal", -35)).toEqual({
+      ...project,
+      vocal: { ...vocal, loudness: -35 },
+    });
+    // The slider counted from the beat's own level, and now counts from just under the voice.
+    expect(withLoudness(project, "beat", -8)).toEqual({
+      ...project,
+      beat: { ...beat, loudness: -8 },
+      beatGainDb: 0,
+    });
+    expect(withLoudness(project, "gone", -8)).toBe(project);
+  });
+
+  it("keeps the slider for the next beat, unless the last one was never measured", () => {
+    const next = { ...beat, id: "next" };
+    const project = { ...withBeat(blank, beat), beatGainDb: -12 };
+    expect(withBeat(project, next).beatGainDb).toBe(-12);
+    expect(withoutBeat(project)).toEqual({ ...project, beat: null });
+    const old = { ...project, beat: unmeasured(beat) };
+    expect(withBeat(old, next).beatGainDb).toBe(0);
+    expect(withoutBeat(old)).toEqual({ ...project, beat: null, beatGainDb: 0 });
   });
 
   it("starts an uploaded vocal together with the beat", () => {

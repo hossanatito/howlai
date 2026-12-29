@@ -46,6 +46,12 @@ A throwaway prototype ran on the 71 VocalSet clips and on a dense synthetic beat
 | Measuring 10 minutes | 0.33 s in mono, 0.54 s in stereo |
 | Loudness of a tuned take against the untouched one, 36 clips | Soft Tune within 0.2 LU, Hard Tune within 0.5 LU |
 
+## Changed while building
+
+- The limiter looks between samples with 48 taps instead of 32, so it is 264 frames late, not 256. One noise signal had made 32 look good enough; over 36 of them it missed up to 0.59 dB.
+- On real singing, a mix may come out at −16.2 LUFS (one clip that sings a quarter of the time) and Original up to 0.8 LU below −16 (three clips with high notes that stick out).
+- An older project saves the loudness of each track by itself, so one missing file does not keep the other from being levelled.
+
 ## Review Focus
 
 1. A silent take, a whisper, or one much shorter than a second: silence stays silent, nothing turns into NaN, and a whisper gets at most 24 dB. (Task 1, Task 3)
