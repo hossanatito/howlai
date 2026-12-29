@@ -77,7 +77,10 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
-  const from = (await heard(studio.page)).samples.length;
+  // Counted in the page: fetching all of it is enough work to interrupt the beat on a slow machine.
+  const from = await studio.page.evaluate(
+    () => (window as unknown as { heard: Heard }).heard.samples.length,
+  );
   for (const { name } of [...presets, ...presets]) {
     await studio.sound(name).click();
     await studio.page.waitForTimeout(250);
