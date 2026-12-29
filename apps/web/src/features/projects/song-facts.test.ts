@@ -16,7 +16,15 @@ import {
   withUploadedVocal,
   type Project,
 } from "./project";
-import { heardKey, isUnsureOfKey, songKey, songTempo, songTuning, usesTempo } from "./song-facts";
+import {
+  heardKey,
+  isUnsureOfKey,
+  pitchReference,
+  songKey,
+  songTempo,
+  songTuning,
+  usesTempo,
+} from "./song-facts";
 
 const A_MINOR: SongKey = { root: 9, scale: "minor" };
 const C_MAJOR: SongKey = { root: 0, scale: "major" };
@@ -239,5 +247,50 @@ describe("a project from before the studio could listen", () => {
     expect(withUploadedVocal(opened, asset("new"), "new.wav").isHeard).toBe(true);
     expect(withTake(opened, asset("new"), 0, 0).isHeard).toBe(true);
     expect(completeProject(withBeat(opened, beat("next"))).isHeard).toBe(true);
+  });
+});
+
+describe("what a voice is compared with", () => {
+  const clear = study({
+    key: A_MINOR,
+    likelyKey: A_MINOR,
+    tuningCents: 20,
+    sureness: SURE_OF_PITCH,
+  });
+
+  it("is the beat when its pitch is clear", () => {
+    const sung = withSungKey(song, "vocal", { key: A_MINOR, cents: -12 });
+    const withClearBeat = withBeatStudy(sung, "beat", clear);
+    expect(pitchReference(withClearBeat)).toEqual({ key: A_MINOR, cents: 20, isOwn: false });
+  });
+
+  it("is the singer's own pitch without a beat, and with drums", () => {
+    const sung = withSungKey(song, "vocal", { key: F_MINOR, cents: -12 });
+    const own = { key: F_MINOR, cents: -12, isOwn: true };
+    expect(pitchReference(withoutBeat(sung))).toEqual(own);
+    const drums = study({ tuningCents: 40 });
+    expect(pitchReference(withBeatStudy(sung, "beat", drums))).toEqual(own);
+    const unknown = withSungKey(withoutBeat(song), "vocal", null);
+    expect(pitchReference(unknown)).toEqual({ key: null, cents: 0, isOwn: true });
+  });
+
+  it("is the picked key", () => {
+    const known = withBeatStudy(song, "beat", clear);
+    expect(pitchReference(withPickedKey(known, C_MAJOR)).key).toEqual(C_MAJOR);
+    expect(pitchReference(withPickedKey(known, "nearest")).key).toBeNull();
+    // Sung 45 cents above A minor, which is 55 below B flat minor.
+    const between = withSungKey(withoutBeat(song), "vocal", { key: A_MINOR, cents: 45 });
+    expect(pitchReference(withPickedKey(between, B_FLAT_MINOR))).toEqual({
+      key: B_FLAT_MINOR,
+      cents: -55,
+      isOwn: true,
+    });
+  });
+
+  it("is the same with a robot on", () => {
+    const known = withBeatStudy(song, "beat", clear);
+    const robot = withEdit(known, (modules) => withParam(modules, "pitch", "robot", true));
+    expect(songKey(robot).key).toBeNull();
+    expect(pitchReference(robot)).toEqual({ key: A_MINOR, cents: 20, isOwn: false });
   });
 });

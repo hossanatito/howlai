@@ -4,6 +4,7 @@ import {
   tuningFor,
   tuningNear,
   type BeatStudy,
+  type PitchReference,
   type SongKey,
   type SongTuning,
 } from "@howlsai/engine";
@@ -52,6 +53,21 @@ function tuningCents(project: Project, key: SongKey | null, from: KnownKey["from
   return from === "singing" && sung
     ? tuningNear(study.tuningCents, sung.cents)
     : tuningFor(key, study);
+}
+
+/**
+ * What a singer is compared with: the beat if its pitch is clear, or else their own pitch. A key counts
+ * here even while a robot does not use it.
+ */
+export function pitchReference(project: Project): PitchReference {
+  const { key, from } = project.pickedKey ? songKey(project) : heardKey(project);
+  const study = studyOf(project);
+  if (study && isSureOfTuning(study)) {
+    return { key, cents: tuningCents(project, key, from), isOwn: false };
+  }
+  const sung = project.vocal?.sungKey;
+  const cents = sung ? tuningFor(key, { likelyKey: sung.key, tuningCents: sung.cents }) : 0;
+  return { key, cents, isOwn: true };
 }
 
 /** Whether there is nothing more to hear, and still no key. */

@@ -1,4 +1,11 @@
-import { MAX_TAKE_FRAMES, SAMPLE_RATE, type Modules, type SongKey } from "@howlsai/engine";
+import {
+  MAX_TAKE_FRAMES,
+  SAMPLE_RATE,
+  type Modules,
+  type Singing,
+  type SongKey,
+  type SungNote,
+} from "@howlsai/engine";
 import {
   EngineError,
   toEngineError,
@@ -23,9 +30,11 @@ import {
   titleOf,
   toRenderSession,
   usesVoiceEffects,
+  vocalStart,
   withBeat,
   withEdit,
   withLoudness,
+  withOffNotes,
   withoutBeat,
   withoutEdit,
   withPickedKey,
@@ -37,9 +46,12 @@ import {
 } from "../projects/project";
 import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
+import { isSameKey } from "../projects/same-key";
+import { pitchReference } from "../projects/song-facts";
 import { describeError, describeTakeEnd } from "./error-messages";
 import { FORMAT_NAMES, type Formats } from "./export-formats";
 import { formatTime } from "./format";
+import { createSingingWatcher, type SingingQuestion } from "./singing-watcher";
 import { createSongListener } from "./song-listener";
 
 const COUNT_IN = [3, 2, 1];
@@ -49,6 +61,9 @@ const AUTOSAVE_MS = 1_000;
 const MIN_TAKE_FRAMES = 30 * SAMPLE_RATE;
 /** Playback that stops this close to the end has finished; the rest is the device's own delay. */
 const END_TOLERANCE_FRAMES = SAMPLE_RATE / 2;
+/** What is played around a missed note: enough to know the place, and to sing along the next time. */
+const BEFORE_SPOT_FRAMES = 2 * SAMPLE_RATE;
+const AFTER_SPOT_FRAMES = SAMPLE_RATE;
 
 export interface StudioDeps {
   readonly engine: EngineClient;
@@ -96,6 +111,14 @@ interface Listening {
   done?: Promise<void>;
 }
 
+/** A missed note that is being played as it was sung. */
+interface Spot {
+  readonly note: SungNote;
+  readonly from: number;
+  /** Whether the original was on before. */
+  readonly keepsOriginal: boolean;
+}
+
 export interface StudioState {
   readonly phase: StudioPhase;
   readonly project: Project;
@@ -126,6 +149,14 @@ export interface StudioState {
   readonly position: number;
   /** Whether the vocal is heard without its effects, to compare. An export always has them. */
   readonly hearsOriginal: boolean;
+  /** Whether the notes that were sung are in view. */
+  readonly isPitchOpen: boolean;
+  /** The notes that were sung, or null until they are worked out. */
+  readonly singing: Singing | null;
+  /** Whether they could not be worked out. */
+  readonly hasNoSinging: boolean;
+  /** The missed note that is being played. */
+  readonly playingSpot: SungNote | null;
 
   readonly open: (id: string) => Promise<void>;
   readonly importVocal: (file: File) => Promise<void>;
@@ -151,6 +182,10 @@ export interface StudioState {
   /** Brings the chosen preset back to how it was. */
   readonly resetSound: () => void;
   readonly hearOriginal: (isOn: boolean) => void;
+  readonly openPitch: () => void;
+  readonly closePitch: () => void;
+  /** Plays a missed note as it was sung, with what is around it, or stops that. */
+  readonly playSpot: (note: SungNote) => void;
   readonly setKey: (key: SongKey | "nearest") => void;
   readonly setTempo: (tempo: number) => void;
   /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
@@ -180,7 +215,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
   const player = engine.createPlayer();
   const recorder = engine.createRecorder();
 
-  return createStore<StudioState>()((set, get) => {
+  return createStore<StudioState>()((set, get, store) => {
     /** The task under way. Only one runs at a time. */
     let task: Promise<void> = Promise.resolve();
     let taskControl = new AbortController();
@@ -196,6 +231,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     let listening: Listening | null = null;
     /** Whether the user has left. The engine then belongs to the next studio. */
     let isClosed = false;
+    let spot: Spot | null = null;
 
     const withinSong = (position: number) =>
       Math.min(Math.max(0, position), lengthInFrames(get().project));
@@ -203,7 +239,9 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       position >= lengthInFrames(get().project) - END_TOLERANCE_FRAMES;
 
     player.onStopped((position) => {
-      set({ playing: false, position: isAtEnd(position) ? 0 : position });
+      const next = spot?.from ?? position;
+      set({ playing: false, position: isAtEnd(next) ? 0 : next });
+      leaveSpot();
     });
 
     engine.exportFormats().then((exportFormats) => {
@@ -219,6 +257,44 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       },
       log,
     });
+
+    const watchSinging = createSingingWatcher({
+      engine,
+      getQuestion: () => {
+        const { isPitchOpen, project } = get();
+        const { vocal, beat } = project;
+        if (!isPitchOpen || !vocal) return null;
+        return { vocal, beatId: beat?.id ?? null, reference: pitchReference(project) };
+      },
+      isSettled: () => {
+        const { phase, voice } = get();
+        const isFree = phase === "idle" || phase === "exporting";
+        return isFree && voice === "ready" && !(listener.newBeat() ?? listener.newVocal());
+      },
+      show: (singing) => {
+        set({ singing, hasNoSinging: false });
+      },
+      answer: (question, singing) => {
+        set({ singing });
+        if (singing.hasHeldNotes) keepCount(question, singing);
+      },
+      fail: () => {
+        set({ hasNoSinging: true });
+      },
+      log,
+    });
+    store.subscribe(watchSinging);
+
+    /** Remembers how many notes were off, for the next take to compare with. */
+    function keepCount({ vocal, beatId, reference }: SingingQuestion, { notes }: Singing): void {
+      const { key } = reference;
+      const count = notes.filter(({ miss }) => miss).length;
+      const known = get().project.vocal?.offNotes;
+      const isKnown =
+        known?.count === count && known.beatId === beatId && isSameKey(known.key, key);
+      if (isKnown) return;
+      commit((project) => withOffNotes(project, vocal.id, { count, key, beatId })).catch(log);
+    }
 
     function report(reason: unknown): void {
       const text = describeError(log(reason));
@@ -295,6 +371,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 
     /** What someone changes about the sound, they want to hear. */
     function editVoice(change: Partial<Project>): void {
+      if (spot) get().pause();
       hearOriginal(false);
       edit(change);
     }
@@ -311,12 +388,37 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       return toRenderSession(project, voice === "ready");
     }
 
-    async function playFrom(position: number): Promise<void> {
+    /** Goes back to the sound from before a spot, once that has stopped. */
+    function leaveSpot(): void {
+      const left = spot;
+      spot = null;
+      set({ playingSpot: null });
+      if (left && !left.keepsOriginal) hearOriginal(false);
+    }
+
+    async function playSpot(note: SungNote): Promise<void> {
+      const { phase, project, hearsOriginal } = get();
+      if (phase !== "idle" || !note.miss) return;
+      const start = vocalStart(project);
+      const from = withinSong(start + note.miss.startFrame - BEFORE_SPOT_FRAMES);
+      const to = withinSong(start + note.miss.endFrame + AFTER_SPOT_FRAMES);
+      // Stopped first, so that what plays now does not change its sound on the way out.
+      player.pause();
+      const mine: Spot = { note, from, keepsOriginal: spot?.keepsOriginal ?? hearsOriginal };
+      spot = mine;
+      set({ playingSpot: note });
+      hearOriginal(true);
+      await playFrom(from, to);
+      if (spot === mine && !get().playing) leaveSpot();
+    }
+
+    async function playFrom(...stretch: [from: number, to?: number]): Promise<void> {
+      const [position] = stretch;
       const { phase, project } = get();
       if (phase !== "idle" || lengthInFrames(project) === 0) return;
       set({ playing: true, position, message: null });
       try {
-        await player.play(currentSession(), position);
+        await player.play(currentSession(), ...stretch);
       } catch (reason) {
         set({ playing: false });
         report(reason);
@@ -375,6 +477,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       mine.done = listen(mine, isVoiceNext);
       await mine.done;
       if (listening === mine) listening = null;
+      // What could not be heard leaves no other trace.
+      watchSinging();
     }
 
     async function listen(mine: Listening, isVoiceNext: boolean): Promise<void> {
@@ -456,6 +560,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         throw reason;
       }
       set({ message: null });
+      if (kind === "vocal") get().closePitch();
       await discard(replaced);
     }
 
@@ -602,6 +707,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       playing: false,
       position: 0,
       hearsOriginal: false,
+      isPitchOpen: false,
+      singing: null,
+      hasNoSinging: false,
+      playingSpot: null,
 
       open: (id) => {
         isClosed = false;
@@ -632,6 +741,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 
       record: () =>
         runWhenSettled("preparing", async () => {
+          get().closePitch();
           try {
             await recordTake();
           } finally {
@@ -647,6 +757,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
           const { recoveredTake } = get();
           if (!recoveredTake) return;
           if (choice === "new") {
+            get().closePitch();
             await keepTake(recoveredTake);
           } else {
             await forgetPendingTake();
@@ -656,17 +767,21 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         }),
 
       play: async () => {
+        if (spot) get().pause();
         const { position } = get();
         await playFrom(isAtEnd(position) ? 0 : position);
       },
       pause: () => {
         // What rings on after the end is no place to go on from.
         if (get().playing) set({ playing: false, position: withinSong(player.pause()) });
+        if (spot) leaveSpot();
       },
       seek: (frame) => {
+        const { playing } = get();
+        if (spot) get().pause();
         const position = withinSong(Math.round(frame));
         set({ position });
-        if (get().playing) void playFrom(position);
+        if (playing) void playFrom(position);
       },
 
       setBeatGain: (decibels) => {
@@ -699,6 +814,22 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         editVoice(withPickedTempo(get().project, tempo));
       },
       hearOriginal,
+      openPitch: () => {
+        if (get().project.vocal) set({ isPitchOpen: true });
+      },
+      closePitch: () => {
+        if (spot) get().pause();
+        if (get().isPitchOpen) set({ isPitchOpen: false });
+      },
+      playSpot: (note) => {
+        if (spot?.note !== note) {
+          void playSpot(note);
+          return;
+        }
+        const { from } = spot;
+        get().pause();
+        set({ position: from });
+      },
       studyVoice: async () => {
         if (get().phase !== "idle") return;
         await stopListening();
@@ -739,6 +870,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         opening.abort();
         get().stopRecording();
         get().pause();
+        get().closePitch();
         // It may be opened again meanwhile, and that waits for this.
         const running = task;
         await stopListening();

@@ -8,11 +8,13 @@ import {
   completeProject,
   createProject,
   keyUse,
+  lastCount,
   lengthInFrames,
   toRenderSession,
   withBeat,
   withEdit,
   withLoudness,
+  withOffNotes,
   withoutBeat,
   withoutEdit,
   withTake,
@@ -242,5 +244,46 @@ describe("opening a stored project", () => {
     ["something else", "loud"],
   ])("leaves out %s", (_, edits) => {
     expect(completeProject(stored(edits)).edits).toEqual({});
+  });
+});
+
+describe("the notes that were off", () => {
+  const A_MINOR = { root: 9, scale: "minor" } as const;
+  const first = { count: 20, key: A_MINOR, beatId: "beat" };
+  const sung = withOffNotes(withTake(withBeat(blank, beat), vocal, 0, 0), "vocal", first);
+  const again = withTake(sung, asset("again", 48_000), 0, 0);
+  const counted = (changes: object) =>
+    withOffNotes(again, "again", { ...first, count: 14, ...changes });
+
+  it("are counted for one vocal only", () => {
+    expect(sung.vocal?.offNotes).toEqual(first);
+    expect(withOffNotes(sung, "another", { ...first, count: 3 })).toEqual(sung);
+  });
+
+  it("are those of the take before after another take", () => {
+    expect(again.vocal?.offNotes).toBeUndefined();
+    expect(lastCount(again)).toBeNull();
+    expect(lastCount(counted({}))).toBe(20);
+    // Nobody looked at the one in between.
+    expect(withTake(again, vocal, 0, 0).lastOffNotes).toBeNull();
+  });
+
+  it("are forgotten with an upload", () => {
+    expect(withUploadedVocal(sung, vocal, "song.wav").lastOffNotes).toBeNull();
+  });
+
+  it("do not compare with those of another key or beat", () => {
+    expect(lastCount(counted({ key: { root: 9, scale: "major" } }))).toBeNull();
+    expect(lastCount(counted({ key: { root: 4, scale: "minor" } }))).toBeNull();
+    expect(lastCount(counted({ key: null }))).toBeNull();
+    expect(lastCount(counted({ beatId: null }))).toBeNull();
+  });
+
+  it("are not known in a project from before", () => {
+    const { lastOffNotes, ...before } = sung;
+    expect(lastOffNotes).toBeNull();
+    const project = completeProject(before as Project);
+    expect(project.lastOffNotes).toBeNull();
+    expect(toRenderSession(project, true)).toEqual(toRenderSession(sung, true));
   });
 });

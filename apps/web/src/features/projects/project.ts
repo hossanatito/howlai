@@ -19,6 +19,7 @@ import {
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
 import { clampTempo } from "../../lib/tempo-text";
+import { isSameKey } from "./same-key";
 import { original, presetOf, soundOf } from "./chosen-sound";
 import { songTempo, songTuning } from "./song-facts";
 
@@ -36,9 +37,18 @@ export interface Beat extends AudioAsset {
   readonly study?: BeatStudy;
 }
 
+/** How many notes of a take were off, and what they were compared with. */
+export interface OffNotes {
+  readonly count: number;
+  readonly key: SongKey | null;
+  readonly beatId: string | null;
+}
+
 export interface Vocal extends AudioAsset {
   /** Missing until somebody has listened for it, and null when that did not make it clear. */
   readonly sungKey?: SungKey | null;
+  /** Missing until somebody has looked at the notes. */
+  readonly offNotes?: OffNotes;
 }
 
 /** A recording that has been started. It stays on the project until the take is safely saved. */
@@ -79,6 +89,8 @@ export interface Project {
    * studio could listen, until their audio changes, so that they keep their sound.
    */
   readonly isHeard: boolean;
+  /** Those of the take before this one, or null if nobody looked at them. */
+  readonly lastOffNotes: OffNotes | null;
   readonly pendingTake: PendingTake | null;
 }
 
@@ -105,6 +117,7 @@ export function createProject(now = Date.now()): Project {
     pickedTempo: null,
     offeredKey: null,
     isHeard: true,
+    lastOffNotes: null,
     pendingTake: null,
   };
 }
@@ -112,13 +125,14 @@ export function createProject(now = Date.now()): Project {
 /** Fills in what a project from an older version does not have, and drops what is no longer valid. */
 export function completeProject(stored: StoredProject): Project {
   const { key, ...project } = stored;
-  const { duckDb, edits } = project as Partial<Project>;
+  const { duckDb, edits, lastOffNotes } = project as Partial<Project>;
   return {
     ...(isFromBeforeListening(project)
       ? { ...project, pickedKey: key ?? null, pickedTempo: null, offeredKey: null, isHeard: false }
       : project),
     duckDb: duckDb ?? DEFAULT_DUCK_DB,
     edits: validEdits(edits ?? {}),
+    lastOffNotes: lastOffNotes ?? null,
   };
 }
 
@@ -161,6 +175,7 @@ export function withTake(
     ...project,
     vocal,
     isHeard: true,
+    lastOffNotes: project.vocal?.offNotes ?? null,
     isSungToBeat,
     vocalOffsetFrames: isSungToBeat ? vocalOffsetFrames : 0,
     nudgeMs: isSungToBeat ? nudgeMs : 0,
@@ -174,6 +189,7 @@ export function withUploadedVocal(project: Project, vocal: AudioAsset, fileName:
     name: nameAfter(project, titleOf(fileName)),
     vocal,
     isHeard: true,
+    lastOffNotes: null,
     isSungToBeat: false,
     vocalOffsetFrames: 0,
     nudgeMs: 0,
@@ -212,6 +228,19 @@ export function withBeatStudy(project: Project, beatId: string, study: BeatStudy
 export function withSungKey(project: Project, vocalId: string, sungKey: SungKey | null): Project {
   const { vocal } = project;
   return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, sungKey } } : project;
+}
+
+export function withOffNotes(project: Project, vocalId: string, offNotes: OffNotes): Project {
+  const { vocal } = project;
+  return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, offNotes } } : project;
+}
+
+/** How many notes were off in the take before, if both were compared with the same. */
+export function lastCount({ vocal, lastOffNotes }: Project): number | null {
+  const now = vocal?.offNotes;
+  if (!now || !lastOffNotes) return null;
+  const isComparable = isSameKey(now.key, lastOffNotes.key) && now.beatId === lastOffNotes.beatId;
+  return isComparable ? lastOffNotes.count : null;
 }
 
 /** Whoever picks a key has also answered the offer of another one. */

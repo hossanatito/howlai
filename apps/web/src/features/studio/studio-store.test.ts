@@ -1,10 +1,17 @@
-import { withoutEffect, withParam, type BeatStudy, type Modules } from "@howlsai/engine";
+import {
+  withoutEffect,
+  withParam,
+  type BeatStudy,
+  type Modules,
+  type Singing,
+  type SungNote,
+} from "@howlsai/engine";
 import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isChanged } from "../projects/chosen-sound";
 import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
-import { asset, createFakes, deferred, unmeasured, UNSURE } from "./fakes";
+import { asset, createFakes, deferred, NOTHING_SUNG, unmeasured, UNSURE } from "./fakes";
 import { createStudioStore } from "./studio-store";
 
 const file = (name = "song.wav") => new File(["audio"], name);
@@ -1321,5 +1328,311 @@ describe("messages", () => {
     await state().record();
     state().dismissMessage();
     expect(state().message).toBeNull();
+  });
+});
+
+describe("the notes that were sung", () => {
+  const C_MAJOR = { root: 0, scale: "major" } as const;
+  const A_MINOR = { root: 9, scale: "minor" } as const;
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  const missAt = (startFrame: number, endFrame = startFrame + 24_000): SungNote => ({
+    startFrame,
+    endFrame,
+    note: 60,
+    miss: { startFrame, endFrame, cents: -40, where: "all" },
+  });
+  const sung = (...notes: SungNote[]): Singing => ({
+    line: new Float32Array(),
+    notes,
+    hasHeldNotes: true,
+  });
+
+  /** Keeps every question waiting until the test answers it. */
+  function holdQuestions() {
+    const questions: {
+      key: unknown;
+      vocalId: string;
+      signal: AbortSignal | undefined;
+      answer(singing: Singing): void;
+      fail(reason: unknown): void;
+    }[] = [];
+    fakes.engine.studySinging.mockImplementation(({ id }, { key }, options) => {
+      const { promise, resolve, reject } = deferred<Singing>();
+      const signal = options?.signal;
+      questions.push({ key, vocalId: id, signal, answer: resolve, fail: reject });
+      return promise;
+    });
+    return questions;
+  }
+
+  /** Opens a song with its notes in view. */
+  async function openSung(changes: Partial<Project> = {}) {
+    fakes.engine.studySinging.mockResolvedValue(sung(missAt(240_000)));
+    const project = await open({ vocal: oldVocal, ...changes });
+    await settle();
+    state().openPitch();
+    await settle();
+    return project;
+  }
+
+  it("are worked out only while they are in view", async () => {
+    const { id } = await open({ vocal: oldVocal, pickedKey: C_MAJOR });
+    await settle();
+    expect(fakes.engine.studySinging).not.toHaveBeenCalled();
+    const answer = sung(missAt(0), { ...missAt(48_000), miss: null });
+    fakes.engine.studySinging.mockResolvedValue(answer);
+    state().openPitch();
+    expect(state()).toMatchObject({ isPitchOpen: true, singing: null });
+    await settle();
+    expect(state().singing).toBe(answer);
+    expect(fakes.saved.get(id)?.vocal?.offNotes).toEqual({
+      count: 1,
+      key: C_MAJOR,
+      beatId: null,
+    });
+    state().closePitch();
+    expect(state()).toMatchObject({ isPitchOpen: false, singing: null });
+    state().setKey(A_MINOR);
+    await settle();
+    expect(fakes.engine.studySinging).toHaveBeenCalledOnce();
+  });
+
+  it("are not saved again when nothing is new", async () => {
+    await openSung();
+    fakes.log.length = 0;
+    state().closePitch();
+    state().openPitch();
+    await settle();
+    expect(state().singing).not.toBeNull();
+    expect(fakes.log).toEqual([]);
+  });
+
+  it("are not counted when hardly a note was held", async () => {
+    const { id } = await open({ vocal: oldVocal });
+    await settle();
+    state().openPitch();
+    await settle();
+    expect(state().singing).toEqual(NOTHING_SUNG);
+    expect(fakes.saved.get(id)?.vocal?.offNotes).toBeUndefined();
+  });
+
+  it("are never those of an old question", async () => {
+    const questions = holdQuestions();
+    const { id } = await open({ vocal: oldVocal, pickedKey: C_MAJOR });
+    await settle();
+    state().openPitch();
+    state().setKey(A_MINOR);
+    expect(questions.map(({ key }) => key)).toEqual([C_MAJOR, A_MINOR]);
+    expect(questions[0].signal?.aborted).toBe(true);
+    questions[0].answer(sung(missAt(0), missAt(48_000)));
+    await settle();
+    expect(state().singing).toBeNull();
+    expect(fakes.saved.get(id)?.vocal?.offNotes).toBeUndefined();
+    questions[1].answer(sung(missAt(0)));
+    await settle();
+    expect(state().singing?.notes).toHaveLength(1);
+    expect(fakes.saved.get(id)?.vocal?.offNotes).toMatchObject({ count: 1, key: A_MINOR });
+  });
+
+  it("wait for the key of the song", async () => {
+    const heard = deferred<BeatStudy>();
+    fakes.engine.studyBeat.mockReturnValue(heard.promise);
+    const sungKey = deferred<null>();
+    fakes.engine.hearKey.mockReturnValue(sungKey.promise);
+    await open({ vocal: newVocal, beat: newBeat });
+    await settle();
+    state().openPitch();
+    await settle();
+    expect(state().voice).toBe("ready");
+    expect(fakes.engine.studySinging).not.toHaveBeenCalled();
+    heard.resolve({ ...UNSURE, key: A_MINOR });
+    await settle();
+    expect(fakes.engine.studySinging).not.toHaveBeenCalled();
+    sungKey.resolve(null);
+    await settle();
+    expect(fakes.engine.studySinging).toHaveBeenCalledOnce();
+    expect(fakes.engine.studySinging.mock.lastCall?.[1]).toMatchObject({ key: A_MINOR });
+  });
+
+  it("do not wait for ever when the key cannot be heard", async () => {
+    fakes.engine.hearKey.mockRejectedValue(new EngineError("asset-missing"));
+    await open({ vocal: newVocal });
+    state().openPitch();
+    await settle();
+    expect(fakes.engine.studySinging).toHaveBeenCalledOnce();
+  });
+
+  it("are asked for again after something else needed the voice", async () => {
+    const questions = holdQuestions();
+    await open({ vocal: oldVocal });
+    await settle();
+    state().openPitch();
+    questions[0].fail(new EngineError("cancelled"));
+    await settle();
+    await state().importBeat(file());
+    await settle();
+    expect(questions).toHaveLength(2);
+    expect(state().hasNoSinging).toBe(false);
+  });
+
+  it("say so when they cannot be worked out, and can be tried again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await open({ vocal: oldVocal });
+    await settle();
+    fakes.engine.studySinging.mockRejectedValueOnce(new Error("Out of memory"));
+    state().openPitch();
+    await settle();
+    expect(state()).toMatchObject({ singing: null, hasNoSinging: true, message: null });
+    expect(fakes.engine.studySinging).toHaveBeenCalledOnce();
+    state().closePitch();
+    state().openPitch();
+    expect(state().hasNoSinging).toBe(false);
+    await settle();
+    expect(state().singing).not.toBeNull();
+  });
+
+  it("go out of view for a recording, which knows the count of the take before", async () => {
+    await openSung({ pickedKey: C_MAJOR });
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    expect(state()).toMatchObject({ isPitchOpen: false, singing: null });
+    fakes.finishTake();
+    await done;
+    expect(state().project.lastOffNotes).toMatchObject({ count: 1, key: C_MAJOR });
+  });
+
+  it("go out of view with another vocal, and when the studio is left", async () => {
+    await openSung();
+    await state().importVocal(file());
+    expect(state().isPitchOpen).toBe(false);
+    await settle();
+    state().openPitch();
+    await state().close();
+    expect(state().isPitchOpen).toBe(false);
+  });
+
+  describe("and the spots in them", () => {
+    /** A miss of half a second, five seconds into the vocal. */
+    const note = missAt(240_000);
+    const playsOriginal = () => fakes.player.hearOriginal.mock.lastCall?.[0] ?? false;
+
+    it("play from two seconds before to one after", async () => {
+      await openSung({
+        beat,
+        vocalOffsetFrames: 72_000,
+        nudgeMs: -40,
+        isSungToBeat: true,
+      });
+      const start = 72_000 - 1_920;
+      state().playSpot(note);
+      expect(fakes.player.play).toHaveBeenLastCalledWith(
+        expect.anything(),
+        start + 240_000 - 96_000,
+        start + 264_000 + 48_000,
+      );
+      expect(state()).toMatchObject({ playing: true, playingSpot: note, hearsOriginal: true });
+      expect(playsOriginal()).toBe(true);
+    });
+
+    it("never begin before the song", async () => {
+      await openSung();
+      state().playSpot(missAt(38_400));
+      expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 0, 110_400);
+    });
+
+    it("begin again after they ended", async () => {
+      await openSung();
+      state().playSpot(note);
+      fakes.stopPlayback(312_000);
+      const over = { playing: false, playingSpot: null, hearsOriginal: false, position: 144_000 };
+      expect(state()).toMatchObject(over);
+      expect(playsOriginal()).toBe(false);
+      await state().play();
+      expect(fakes.player.play).toHaveBeenLastCalledWith(expect.anything(), 144_000);
+
+      state().playSpot(note);
+      fakes.heard.position = 200_000;
+      state().playSpot(note);
+      expect(state()).toMatchObject(over);
+    });
+
+    it.each<[string, () => void, object]>([
+      [
+        "a pause",
+        () => {
+          state().pause();
+        },
+        { playing: false, position: 200_000 },
+      ],
+      [
+        "a jump",
+        () => {
+          state().seek(20_000);
+        },
+        { playing: true, position: 20_000 },
+      ],
+      ["play", () => void state().play(), { playing: true }],
+      [
+        "a new key",
+        () => {
+          state().setKey(A_MINOR);
+        },
+        { playing: false },
+      ],
+      [
+        "another sound",
+        () => {
+          state().setPreset("telephone");
+        },
+        { playing: false },
+      ],
+      [
+        "closing the view",
+        () => {
+          state().closePitch();
+        },
+        { playing: false },
+      ],
+      ["an import", () => void state().importBeat(file()), { playing: false }],
+    ])("bring the sound back after %s", async (_, act, expected) => {
+      await openSung();
+      state().playSpot(note);
+      fakes.heard.position = 200_000;
+      act();
+      expect(state()).toMatchObject({ ...expected, playingSpot: null, hearsOriginal: false });
+      expect(playsOriginal()).toBe(false);
+      // Whatever plays now goes on to the end of the song.
+      if (state().playing) expect(fakes.player.play.mock.lastCall?.[2]).toBeUndefined();
+    });
+
+    it("follow each other without the sound in between", async () => {
+      await openSung();
+      const next = missAt(400_000);
+      state().playSpot(note);
+      state().playSpot(next);
+      expect(state()).toMatchObject({ playingSpot: next, hearsOriginal: true });
+      expect(fakes.player.hearOriginal).toHaveBeenCalledOnce();
+      state().pause();
+      expect(state().hearsOriginal).toBe(false);
+    });
+
+    it("leave the original on if it was on before", async () => {
+      await openSung();
+      state().hearOriginal(true);
+      state().playSpot(note);
+      state().playSpot(missAt(400_000));
+      fakes.stopPlayback(300_000);
+      expect(state()).toMatchObject({ playingSpot: null, hearsOriginal: true });
+    });
+
+    it("are over when they cannot be played", async () => {
+      await openSung();
+      fakes.player.play.mockRejectedValueOnce(new EngineError("asset-missing"));
+      state().playSpot(note);
+      await settle();
+      expect(state()).toMatchObject({ playing: false, playingSpot: null, hearsOriginal: false });
+      expect(state().message).toMatchObject({ tone: "error" });
+    });
   });
 });

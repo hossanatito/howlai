@@ -61,7 +61,7 @@ export function createFakes() {
       stoppedListener = listener;
       return () => undefined;
     },
-    hearOriginal: vi.fn(() => Promise.resolve()),
+    hearOriginal: vi.fn<Player["hearOriginal"]>(() => Promise.resolve()),
     onLevel: () => () => undefined,
     dispose: vi.fn<Player["dispose"]>(() => Promise.resolve()),
   } satisfies Player;
