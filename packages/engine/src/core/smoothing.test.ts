@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { settle, shareFor, SmoothedValue } from "./smoothing";
+import { settle, shareFor, SmoothedValue, SmoothedValues } from "./smoothing";
 
 it("moves to a new target in equal steps", () => {
   const value = new SmoothedValue(0, 4);
@@ -42,4 +42,20 @@ it("knows how fast to go to be 63% there in time", () => {
   let value = 0;
   for (let i = 0; i < 480; i++) value += (1 - value) * shareFor(10);
   expect(value).toBeCloseTo(0.632, 3);
+});
+
+it("moves several values in straight lines", () => {
+  const values = new SmoothedValues(2, 4);
+  values.setTargets([1, -2]);
+  const steps = Array.from({ length: 5 }, () => Array.from(values.next()));
+  expect(steps).toEqual([
+    [0.25, -0.5],
+    [0.5, -1],
+    [0.75, -1.5],
+    [1, -2],
+    [1, -2],
+  ]);
+  values.setTargets([0, 0]);
+  values.snap();
+  expect(Array.from(values.next())).toEqual([0, 0]);
 });

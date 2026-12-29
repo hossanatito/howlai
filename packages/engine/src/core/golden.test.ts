@@ -73,6 +73,7 @@ const cases: Record<
     ...hoarseTake,
     modules: [use("delay", { timeMs: 180, feedback: 40, mix: 50, pingPong: true })],
   },
+  reverb: { ...hoarseTake, modules: [use("reverb", { seconds: 0.4, preDelayMs: 10, mix: 50 })] },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

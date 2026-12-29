@@ -64,3 +64,41 @@ export class SmoothedValue {
     this.remaining = 0;
   }
 }
+
+/** Several values that glide to their targets together, in straight lines. */
+export class SmoothedValues {
+  private readonly current: Float64Array;
+  private readonly targets: Float64Array;
+  private remaining = 0;
+
+  constructor(
+    count: number,
+    private readonly rampFrames: number,
+  ) {
+    this.current = new Float64Array(count);
+    this.targets = new Float64Array(count);
+  }
+
+  setTargets(targets: readonly number[]): void {
+    if (targets.every((target, i) => target === this.targets[i])) return;
+    this.targets.set(targets);
+    this.remaining = this.rampFrames;
+  }
+
+  /** The values for the next frame. They are only valid until this is called again. */
+  next(): Float64Array {
+    if (this.remaining > 0) {
+      for (let i = 0; i < this.current.length; i++) {
+        this.current[i] += (this.targets[i] - this.current[i]) / this.remaining;
+      }
+      this.remaining--;
+    }
+    return this.current;
+  }
+
+  /** Jumps straight to the targets. */
+  snap(): void {
+    this.current.set(this.targets);
+    this.remaining = 0;
+  }
+}

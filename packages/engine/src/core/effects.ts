@@ -5,6 +5,7 @@ import { compressorEffect } from "./sound/compressor-effect";
 import { deEsserEffect } from "./sound/de-esser-effect";
 import { delayEffect } from "./sound/delay-effect";
 import { eqEffect } from "./sound/eq-effect";
+import { reverbEffect } from "./sound/reverb-effect";
 import { saturationEffect } from "./sound/saturation-effect";
 
 /** Every effect HowlsAI ships with. Voice effects run in this order. */
@@ -16,4 +17,5 @@ export const effects = createRegistry([
   deEsserEffect,
   saturationEffect,
   delayEffect,
+  reverbEffect,
 ]);
