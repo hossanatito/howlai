@@ -1,12 +1,13 @@
 import { createBlock, type AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
+import { toGain } from "../decibels";
 import { createSincFilter } from "../sinc-filter";
 
 /**
  * -1.4 dB. The limiter can miss up to 0.3 dB of what happens between samples, so this keeps the true
  * peak below -1 dB.
  */
-const CEILING = 10 ** (-1.4 / 20);
+const CEILING = toGain(-1.4);
 const LOOK_AHEAD_FRAMES = 240;
 const RELEASE_FRAMES = SAMPLE_RATE / 10;
 

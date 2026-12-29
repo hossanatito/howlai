@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { loudest, noise, sine } from "../testing/signals";
 import { arraySource } from "../testing/sources";
+import { truePeakDb } from "../testing/true-peak";
 import { testDelay, testEcho, testGain, testPosition, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
+import { chooseLevels } from "./level/levels";
+import { LoudnessMeter } from "./level/loudness";
 import { createRegistry, type ModuleDefinition } from "./module";
 import { createRenderer, type MixSettings, type Renderer, type RendererOptions } from "./renderer";
 import { NO_VOICE } from "./voice/analysis";
@@ -21,6 +24,7 @@ const build = (options: Partial<RendererOptions>) =>
     registry,
     mode: "mix",
     voice: NO_VOICE,
+    levels: null,
     ...options,
   });
 
@@ -136,6 +140,21 @@ describe("changes while playing", () => {
     expect(largestStep(output)).toBeLessThan(0.02);
   });
 
+  it.each([
+    ["the beat slider moves", { beatGainDb: -20 }],
+    ["the vocal is nudged", { vocalOffsetFrames: 60 }],
+  ])("does not click when %s while the limiter is at work", async (_, change) => {
+    const options = {
+      vocal: arraySource(tone),
+      beat: arraySource(tone, tone),
+      levels: { vocalDb: 6, beatDb: 6 },
+    };
+    const output = await renderWithChange(options, change);
+    expect(loudest(output)).toBeGreaterThan(0.8);
+    expect(loudest(output)).toBeLessThan(0.9);
+    expect(largestStep(output)).toBeLessThan(0.03);
+  });
+
   it("does not click when the vocal is nudged", async () => {
     const options = {
       vocal: arraySource(tone),
@@ -246,3 +265,97 @@ describe("voice effects", () => {
     expect(seen).toEqual(["voice", voice, "sound", NO_VOICE]);
   });
 });
+
+describe("level and limiter", () => {
+  const vocal = noise(9_000, 0.1, 1);
+  const beat = [noise(12_000, 0.1, 2), noise(12_000, 0.1, 3)];
+  const sources = { vocal: arraySource(vocal), beat: arraySource(...beat) };
+  const levels = { vocalDb: 6, beatDb: -6 };
+
+  it.each([
+    ["quiet take", "vocal", -38, -16],
+    ["loud beat", "beat", -6, -18],
+  ] as const)("play a %s at its standard loudness", async (_, mode, decibels, loudness) => {
+    const tone = atLevel(sine(997, 72_000, 1), decibels);
+    const [vocal, beat] = [[tone], [tone, tone]];
+    const renderer = await build({
+      vocal: arraySource(...vocal),
+      beat: arraySource(...beat),
+      mode,
+      levels: chooseLevels({ loudness: loudnessOf(vocal) }, { loudness: loudnessOf(beat) }),
+    });
+    expect(loudnessOf(renderAll(renderer))).toBeCloseTo(loudness, 1);
+  });
+
+  it.each([
+    ["mix", 1, 1],
+    ["vocal", 1, 0],
+    ["beat", 0, 1],
+  ] as const)("keep a %s in time", async (mode, hasVocal, hasBeat) => {
+    const mix = { ...unity, vocalOffsetFrames: 700 };
+    const modules = [use("test-delay", { frames: 333 })];
+    const renderer = await build({ ...sources, mix, modules, mode, levels });
+    const louder = atLevel(join(silence(700), vocal, silence(3_000)), 6);
+    const quieter = atLevel(beat[0], -6);
+    const expected = quieter.map((value, i) => hasVocal * louder[i] + hasBeat * value);
+    for (const from of [0, 5_001]) {
+      const [output] = renderAll(renderer, 4_096, from);
+      expect(furthestApart(output, expected.subarray(from))).toBeLessThan(1e-6);
+    }
+  });
+
+  it("never go over -1 dB true peak, however loud the material and the slider", async () => {
+    const renderer = await build({
+      vocal: arraySource(noise(12_000, 2, 1)),
+      beat: arraySource(noise(12_000, 2, 2), noise(12_000, 2, 3)),
+      mix: { ...unity, beatGainDb: 6 },
+      levels: { vocalDb: 0, beatDb: 0 },
+    });
+    for (const from of [0, 5_001]) {
+      for (const channel of renderAll(renderer, 4_096, from)) {
+        expect(truePeakDb(channel)).toBeLessThan(-1);
+        expect(loudest(channel)).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
+  it("give voice effects the levelled vocal", async () => {
+    let heard = 0;
+    const listener: ModuleDefinition = {
+      ...voiceDelay,
+      type: "listener",
+      latencyFrames: () => 0,
+      create: () => ({
+        setParams: () => undefined,
+        reset: () => undefined,
+        process: ([input]) => {
+          heard = Math.max(heard, loudest(input));
+        },
+      }),
+    };
+    const options = { modules: [use("listener")], registry: createRegistry([listener]), levels };
+    renderAll(await build({ vocal: arraySource(vocal), ...options }));
+    expect(heard).toBeCloseTo(loudest(atLevel(vocal, 6)), 6);
+  });
+
+  it("give the same audio whatever the block size", async () => {
+    const loud = { ...sources, levels: { vocalDb: 24, beatDb: 24 } };
+    const expected = renderAll(await build(loud));
+    expect(loudest(expected[0])).toBeLessThan(0.9);
+    expect(loudest(expected[0])).toBeGreaterThan(0.6);
+    expect(renderAll(await build(loud), 333)).toEqual(expected);
+    expect(renderAll(await build(loud), 1)).toEqual(expected);
+  });
+});
+
+const atLevel = (signal: Float32Array, decibels: number) =>
+  signal.map((value) => value * 10 ** (decibels / 20));
+
+const furthestApart = (a: Float32Array, b: Float32Array) =>
+  a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+
+function loudnessOf(signal: Float32Array[]): number {
+  const meter = new LoudnessMeter();
+  meter.add(signal, signal[0].length);
+  return meter.finish() ?? NaN;
+}

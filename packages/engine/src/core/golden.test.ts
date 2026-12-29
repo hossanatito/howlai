@@ -42,6 +42,12 @@ const cases: Record<
     mix: inTime,
     modules: [use("test-echo", { feedback: 0.3 })],
   },
+  "levelled-mix": {
+    beat,
+    mix: { ...inTime, vocalOffsetFrames: 2_400 },
+    modules: [],
+    levels: { vocalDb: 6, beatDb: 9 },
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),
@@ -55,6 +61,7 @@ it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
   const renderer = await createRenderer({
     vocal,
     voice: NO_VOICE,
+    levels: null,
     ...cases[name],
     registry: createRegistry([pitchEffect, testGain, testDelay, testEcho]),
     mode: "mix",

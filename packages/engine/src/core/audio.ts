@@ -19,3 +19,17 @@ export interface FrameSource {
   /** Fills `output`, using silence for anything before the start or after the end. */
   read(position: number, output: AudioBlock, frames: number): void;
 }
+
+/** The same audio, with every sample multiplied by `gain`. */
+export function amplify(source: FrameSource, gain: number): FrameSource {
+  return {
+    channels: source.channels,
+    frames: source.frames,
+    read: (position, output, frames) => {
+      source.read(position, output, frames);
+      for (const channel of output) {
+        for (let i = 0; i < frames; i++) channel[i] *= gain;
+      }
+    },
+  };
+}

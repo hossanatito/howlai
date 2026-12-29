@@ -52,6 +52,7 @@ export async function openSession(
       modules,
       registry: effects,
       mode,
+      levels: null,
     });
     return { renderer, close };
   } catch (reason) {

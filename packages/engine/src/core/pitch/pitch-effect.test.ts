@@ -29,6 +29,7 @@ const open = (audio: Float32Array, params: ParamValues) =>
     modules: [use("pitch", params)],
     registry: createRegistry([pitchEffect]),
     mode: "mix",
+    levels: null,
   });
 
 function play(renderer: Renderer, frames: number): Float32Array {

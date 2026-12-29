@@ -55,6 +55,7 @@ async function hardTune(vocal: FrameSource, voice: VoiceAnalysis): Promise<Float
     modules: [use("pitch", { speedMs: 0 })],
     registry: effects,
     mode: "mix",
+    levels: null,
   });
   const output = new Float32Array(renderer.totalFrames);
   renderer.render([output], output.length);

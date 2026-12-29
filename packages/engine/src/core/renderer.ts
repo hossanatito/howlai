@@ -1,6 +1,9 @@
-import { createBlock, type AudioBlock, type FrameSource } from "./audio";
+import { amplify, createBlock, type AudioBlock, type FrameSource } from "./audio";
 import { createChain, type Chain } from "./chain";
 import { SAMPLE_RATE } from "./constants";
+import { toGain } from "./decibels";
+import type { TrackLevels } from "./level/levels";
+import { Limiter, LIMITER_LATENCY_FRAMES } from "./level/limiter";
 import type { ModuleRegistry } from "./module";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
@@ -29,6 +32,11 @@ export interface RendererOptions {
   readonly modules: readonly PresetModule[];
   readonly registry: ModuleRegistry;
   readonly mode: RenderMode;
+  /**
+   * How far each track is from its standard loudness. With levels, a limiter keeps the result from
+   * getting too loud. Without them, the audio stays as it is.
+   */
+  readonly levels: TrackLevels | null;
 }
 
 /**
@@ -61,7 +69,17 @@ export async function createRenderer(options: RendererOptions): Promise<Renderer
     inputChannels: voiceEffects.outputChannels,
     voice: NO_VOICE,
   });
-  return new TrackRenderer(options, voiceEffects, soundEffects);
+  return new TrackRenderer(atStandardLevel(options), voiceEffects, soundEffects);
+}
+
+function atStandardLevel(options: RendererOptions): RendererOptions {
+  const { vocal, beat, levels } = options;
+  if (!levels) return options;
+  return {
+    ...options,
+    vocal: vocal && amplify(vocal, toGain(levels.vocalDb)),
+    beat: beat && amplify(beat, toGain(levels.beatDb)),
+  };
 }
 
 function splitByStage(modules: readonly PresetModule[], registry: ModuleRegistry) {
@@ -83,6 +101,8 @@ class TrackRenderer implements Renderer {
   private readonly vocalOut: AudioBlock;
   private readonly beatOut: AudioBlock;
   private readonly beatLevel: SmoothedValue;
+  private readonly limiter: Limiter | null;
+  /** The next frame to mix. With a limiter, that is ahead of what comes out. */
   private position = 0;
 
   constructor(
@@ -102,6 +122,7 @@ class TrackRenderer implements Renderer {
     this.vocalOut = createBlock(soundEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.beatOut = createBlock(this.beat?.channels ?? 1, MAX_BLOCK_FRAMES);
     this.beatLevel = new SmoothedValue(beatGain(options.mix), LEVEL_RAMP_FRAMES);
+    this.limiter = options.levels && new Limiter(this.channels);
     this.seek(0);
   }
 
@@ -115,6 +136,7 @@ class TrackRenderer implements Renderer {
     this.position = frame;
     this.beatLevel.snap();
     if (this.vocal) this.cueVocal(this.vocal);
+    if (this.limiter) this.cueLimiter(this.limiter);
   }
 
   render(output: AudioBlock, frames: number): void {
@@ -124,6 +146,7 @@ class TrackRenderer implements Renderer {
       for (const channel of block) channel.fill(0);
       if (this.vocal) this.addVocal(this.vocal, block, count);
       if (this.beat) this.addBeat(this.beat, block, count);
+      this.limiter?.process(block, count);
       this.position += count;
     }
   }
@@ -146,6 +169,12 @@ class TrackRenderer implements Renderer {
     for (let done = 0; done < latencyFrames; done += MAX_BLOCK_FRAMES) {
       this.playVocal(vocal, Math.min(MAX_BLOCK_FRAMES, latencyFrames - done));
     }
+  }
+
+  /** Mixes ahead by the limiter's delay, so that what comes out next is for the frame sought. */
+  private cueLimiter(limiter: Limiter): void {
+    limiter.reset();
+    this.render(createBlock(this.channels, LIMITER_LATENCY_FRAMES), LIMITER_LATENCY_FRAMES);
   }
 
   private playVocal(vocal: VocalTrack, frames: number): void {
@@ -173,5 +202,5 @@ class TrackRenderer implements Renderer {
 }
 
 function beatGain({ beatGainDb, beatMuted }: MixSettings): number {
-  return beatMuted ? 0 : 10 ** (beatGainDb / 20);
+  return beatMuted ? 0 : toGain(beatGainDb);
 }
