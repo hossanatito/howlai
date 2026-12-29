@@ -9,12 +9,13 @@ interface LabeledSliderProps {
   readonly max: number;
   readonly isFilled?: boolean;
   readonly step: number;
+  readonly disabled?: boolean;
   readonly onValueChange: (value: number) => void;
 }
 
 export function LabeledSlider({ label, valueText, ...range }: LabeledSliderProps) {
   return (
-    <div className="mt-3">
+    <div className={range.disabled ? "mt-3 opacity-45" : "mt-3"}>
       <p className="mb-1 flex justify-between tabular-nums" aria-hidden>
         <span>{label}</span>
         <span className="text-muted-foreground">{valueText}</span>

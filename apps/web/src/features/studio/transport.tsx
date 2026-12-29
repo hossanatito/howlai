@@ -1,4 +1,4 @@
-import { Pause, Play, SkipBack } from "lucide-react";
+import { SkipBack } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useLiveDraw } from "@/lib/use-live-draw";
@@ -6,14 +6,13 @@ import { lengthInFrames } from "../projects/project";
 import { CompareButton } from "./compare-button";
 import { formatTime } from "./format";
 import { OutputMeter } from "./output-meter";
+import { PlayButton } from "./play-button";
 import { useStudio } from "./studio-context";
 
 export function Transport() {
   const length = useStudio((state) => lengthInFrames(state.project));
   const isIdle = useStudio((state) => state.phase === "idle");
   const playing = useStudio((state) => state.playing);
-  const play = useStudio((state) => state.play);
-  const pause = useStudio((state) => state.pause);
   const seek = useStudio((state) => state.seek);
   const live = useStudio((state) => state.live);
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -37,18 +36,7 @@ export function Transport() {
         >
           <SkipBack />
         </Button>
-        <Button
-          variant="outline"
-          size="icon-lg"
-          aria-label={playing ? "Pause" : "Play"}
-          disabled={!isIdle}
-          onClick={() => {
-            if (playing) pause();
-            else void play();
-          }}
-        >
-          {playing ? <Pause /> : <Play />}
-        </Button>
+        <PlayButton size="icon-lg" />
         <p className="ml-3 font-display text-3xl font-semibold tabular-nums">
           <span ref={timeRef} />
           <span className="text-xl text-muted-foreground"> / {formatTime(length)}</span>

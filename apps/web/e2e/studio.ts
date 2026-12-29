@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { presets, type Pack } from "@howlsai/presets";
 import type { Project } from "../src/features/projects/project";
 import { readWav, type Wav } from "./audio";
@@ -45,6 +45,22 @@ export class Studio {
     // The original is in every pack.
     if (sound?.pack) await this.pack(sound.pack).click();
     await this.sound(name).click();
+  }
+
+  /** The panel that adjusts the chosen sound, opened if it is not. */
+  async adjust(): Promise<Locator> {
+    const panel = this.page.getByRole("dialog");
+    if (!(await panel.isVisible()))
+      await this.page.getByRole("button", { name: /^Adjust/ }).click();
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+
+  /** Unfolds an effect in the panel, and returns its controls. */
+  async unfold(effect: string): Promise<Locator> {
+    const name = (await this.adjust()).getByRole("button", { name: effect, exact: true });
+    if ((await name.getAttribute("aria-expanded")) === "false") await name.click();
+    return this.page.getByRole("group", { name: effect, exact: true });
   }
 
   /** Starts a take and waits until it is running. */

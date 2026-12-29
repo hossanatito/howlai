@@ -42,6 +42,13 @@
     @apply bg-background font-sans text-foreground antialiased;
   }
 
+  /* Whatever gets the focus while a panel covers the lower part of the page stays above it. */
+  @media (width < 64rem) {
+    html:has([data-panel]) {
+      scroll-padding-bottom: max(66dvh, 20rem);
+    }
+  }
+
   :focus-visible {
     @apply outline-2 outline-offset-3 outline-foreground;
   }

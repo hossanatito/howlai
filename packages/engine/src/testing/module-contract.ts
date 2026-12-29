@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBlock, type AudioBlock } from "../core/audio";
 import { countOutputChannels, type ModuleDefinition, type ModuleProcessor } from "../core/module";
-import { nearestStep, resolveParams } from "../core/params";
+import { isIdle, nearestStep, resolveParams, type ParamSpec } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
 import { BANDS } from "../core/voice/real-spectrum";
 import { impulse, loudest, noise, sine } from "./signals";
@@ -54,6 +54,10 @@ export function describeModuleContract(
       const labels = controls.map(([, { group, label }]) => `${group ?? ""} ${label}`);
       for (const [, { label }] of controls) expect(label).toMatch(/^[A-Z]/);
       expect(new Set(labels).size).toBe(labels.length);
+    });
+
+    it.each(controls)("only depend on others that there are (%s)", (_, { idleWhen = {} }) => {
+      expect(resolveParams(definition.params, idleWhen)).toMatchObject(idleWhen);
     });
 
     it.each(controls)("reach the default and both ends in steps (%s)", (_, spec) => {
@@ -129,6 +133,17 @@ export function describeModuleContract(
           processor.setParams(values);
         };
         expect(run(processor, input, MAX_FRAMES, reapply)).toEqual(expected);
+      });
+
+      const idle = Object.entries(definition.params).filter(([, spec]) => isIdle(spec, values));
+      it.runIf(idle.length > 0)("does not change with controls that say so", async () => {
+        const input = noise(4_800);
+        const expected = run(await start(), input);
+        for (const [name, spec] of idle) {
+          for (const value of endsOf(spec)) {
+            expect(run(await start({ ...values, [name]: value }), input), name).toEqual(expected);
+          }
+        }
       });
 
       it("is silent once its tail is over", async () => {
@@ -229,6 +244,11 @@ export function describeModuleContract(
       }
     },
   );
+}
+
+function endsOf(spec: ParamSpec) {
+  if (spec.kind === "number") return [spec.min, spec.max];
+  return spec.kind === "switch" ? [false, true] : [spec.options[0], spec.options.at(-1) ?? ""];
 }
 
 /** The sharpest bend in a signal. A click is one, however quiet it is. */

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { Ear } from "lucide-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,7 @@ export function CompareButton({
     return () => {
       window.removeEventListener("blur", stop);
       document.removeEventListener("visibilitychange", stopWhenHidden);
+      stop();
     };
   }, []);
 
@@ -74,7 +76,10 @@ export function CompareButton({
       aria-pressed={isOn}
       disabled={!isIdle}
       // A finger that rests on it must not scroll the page, select text or open a menu.
-      className={`touch-none select-none [-webkit-touch-callout:none] aria-pressed:border-foreground aria-pressed:bg-surface ${className ?? ""}`}
+      className={cn(
+        "touch-none select-none [-webkit-touch-callout:none] aria-pressed:border-foreground aria-pressed:bg-surface",
+        className,
+      )}
       onContextMenu={(event) => {
         event.preventDefault();
       }}

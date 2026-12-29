@@ -1,10 +1,14 @@
 "use client";
 
+import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useStore } from "zustand";
 import { MessageBar } from "@/components/message-bar";
 import { Notice } from "@/components/notice";
+import { Panel, panelRoomStyles } from "@/components/ui/panel";
+import { soundOf } from "../projects/project";
+import { AdjustPanel } from "./adjust-panel";
 import { createBrowserDeps } from "./browser-deps";
 import { ChooseTakeDialog } from "./choose-take-dialog";
 import { MixControls } from "./mix-controls";
@@ -67,6 +71,13 @@ function StudioScreen() {
   const message = useStudio((state) => state.message);
   const dismissMessage = useStudio((state) => state.dismissMessage);
   const hasVocal = useStudio((state) => state.project.vocal !== null);
+  const canAdjust = useStudio(
+    ({ phase, project }) =>
+      (phase === "idle" || phase === "exporting") && soundOf(project).pack !== null,
+  );
+  const [isAdjusting, setIsAdjusting] = useState(false);
+  // It stays closed when the reason is over.
+  if (isAdjusting && !(canAdjust && hasVocal)) setIsAdjusting(false);
 
   if (phase === "missing") {
     return (
@@ -89,26 +100,29 @@ function StudioScreen() {
   // The key keeps it the same when it moves.
   const actions = <TakeControls key="actions" />;
   return (
-    <div className="flex min-h-dvh flex-col">
-      <StudioHeader />
-      <main className="flex flex-1 flex-col">
-        <h1 className="sr-only">Studio</h1>
-        {isRecording ? <RecordingStage /> : <WaveformStage />}
-        <div className="flex flex-col gap-8 px-5 py-6 sm:px-10">
-          {!isRecording && <Transport />}
-          {message && <MessageBar {...message} onDismiss={dismissMessage} />}
-          {!isRecording && (
-            <>
-              {!hasVocal && actions}
-              <SoundControls />
-              <MixControls />
-              {hasVocal && actions}
-            </>
-          )}
-        </div>
-      </main>
+    <Panel open={isAdjusting} onOpenChange={setIsAdjusting}>
+      <div className={cn("flex min-h-dvh flex-col", isAdjusting && panelRoomStyles)}>
+        <StudioHeader />
+        <main className="flex flex-1 flex-col">
+          <h1 className="sr-only">Studio</h1>
+          {isRecording ? <RecordingStage /> : <WaveformStage />}
+          <div className="flex flex-col gap-8 px-5 py-6 sm:px-10">
+            {!isRecording && <Transport />}
+            {message && <MessageBar {...message} onDismiss={dismissMessage} />}
+            {!isRecording && (
+              <>
+                {!hasVocal && actions}
+                <SoundControls />
+                <MixControls />
+                {hasVocal && actions}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+      <AdjustPanel />
       <ChooseTakeDialog />
-    </div>
+    </Panel>
   );
 }
 

@@ -7,6 +7,7 @@ interface SliderProps {
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  readonly disabled?: boolean;
   /** Whether to colour the track up to the handle. Leave it out where the middle means "none". */
   readonly isFilled?: boolean;
   readonly "aria-label": string;
@@ -15,7 +16,10 @@ interface SliderProps {
   readonly onValueChange: (value: number) => void;
 }
 
-/** A slider with one handle. */
+/**
+ * A slider with one handle. A finger has to take hold of the handle. Anywhere else it scrolls the
+ * page, as it would be too easy to change something by accident.
+ */
 export function Slider({
   value,
   valueText,
@@ -31,7 +35,16 @@ export function Slider({
       onValueChange={([next]) => {
         onValueChange(next);
       }}
-      className="relative flex h-11 w-full touch-none items-center select-none"
+      onPointerDown={(event) => {
+        const target = event.target as Element;
+        if (event.pointerType !== "touch" || target.getAttribute("role") === "slider") return;
+        event.preventDefault();
+        // The browser gives every touch to the element it started on, and the slider follows those.
+        target.releasePointerCapture(event.pointerId);
+      }}
+      // The library blocks scrolling on all of it. Here only the handle does.
+      style={{ touchAction: "pan-y" }}
+      className="relative flex h-11 w-full items-center select-none"
     >
       <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-border">
         {isFilled && <SliderPrimitive.Range className="absolute h-full bg-beat" />}
@@ -39,7 +52,7 @@ export function Slider({
       <SliderPrimitive.Thumb
         aria-label={label}
         aria-valuetext={valueText}
-        className="block size-6 rounded-full border-4 border-background bg-foreground"
+        className="block size-6 touch-none rounded-full border-4 border-background bg-foreground after:absolute after:-inset-2.5"
       />
     </SliderPrimitive.Root>
   );

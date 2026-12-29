@@ -2,6 +2,8 @@ interface SpecBase {
   readonly label: string;
   /** Controls of the same group belong together. Their labels only have to differ within it. */
   readonly group?: string;
+  /** Values of other controls that each leave this one with nothing to do. */
+  readonly idleWhen?: Readonly<Record<string, ParamValue>>;
 }
 
 export interface NumberSpec extends SpecBase {
@@ -10,6 +12,8 @@ export interface NumberSpec extends SpecBase {
   readonly max: number;
   readonly default: number;
   readonly unit?: string;
+  /** What lies at both ends, if the middle is neither. */
+  readonly ends?: readonly [string, string];
   /** The smallest change that makes sense. */
   readonly step: number;
   /** For what is heard in ratios, like pitch and time. Such values have three digits. */
@@ -49,6 +53,11 @@ export function resolveParams(
 /** Whether two complete sets for the same schema are equal. */
 export function sameValues(a: ParamValues, b: ParamValues): boolean {
   return Object.keys(a).every((name) => a[name] === b[name]);
+}
+
+/** Whether a control has nothing to do, because of what others are set to. */
+export function isIdle({ idleWhen = {} }: ParamSpec, values: ParamValues): boolean {
+  return Object.entries(idleWhen).some(([name, value]) => values[name] === value);
 }
 
 /** The value nearest to this one that a control can show. */

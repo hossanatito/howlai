@@ -9,18 +9,21 @@ export const AlertDialog = AlertDialogPrimitive.Root;
 
 /** A dialog that has to be answered: clicking next to it does not close it. */
 export function AlertDialogContent({ children }: { children: ReactNode }) {
-  const opener = useRef<Element | null>(null);
+  /** The button that opened it, and the panel that this button is in, as it can be gone by then. */
+  const openers = useRef<(Element | null | undefined)[]>([]);
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay className={overlayStyles} />
       <AlertDialogPrimitive.Content
         className={contentStyles}
         onOpenAutoFocus={() => {
-          opener.current = document.activeElement;
+          const button = document.activeElement;
+          openers.current = [button, button?.closest("[role=dialog]")];
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (opener.current instanceof HTMLElement) opener.current.focus();
+          const opener = openers.current.find((element) => element?.isConnected);
+          if (opener instanceof HTMLElement) opener.focus();
         }}
       >
         {children}

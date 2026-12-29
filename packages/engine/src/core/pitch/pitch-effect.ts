@@ -54,8 +54,9 @@ export const pitchEffect: ModuleDefinition = {
       default: 80,
       unit: "ms",
       step: 1,
+      idleWhen: { robot: true },
     },
-    amount: percent("Amount", 100, "Tune"),
+    amount: { ...percent("Amount", 100, "Tune"), idleWhen: { robot: true } },
     root: {
       kind: "choice",
       label: "Key",
@@ -75,12 +76,12 @@ export const pitchEffect: ModuleDefinition = {
     shift: semitonesParam("Pitch", 1),
     formant: semitonesParam("Tone", 0.5),
     harmony1: intervalParam("Harmony 1"),
-    harmony1Db: levelParam("Harmony 1 level"),
-    harmony1Side: sideParam("Harmony 1 side", -60),
+    harmony1Db: { ...levelParam("Harmony 1 level"), idleWhen: { harmony1: "off" } },
+    harmony1Side: { ...sideParam("Harmony 1 side", -60), idleWhen: { harmony1: "off" } },
     harmony2: intervalParam("Harmony 2"),
-    harmony2Db: levelParam("Harmony 2 level"),
-    harmony2Side: sideParam("Harmony 2 side", 60),
-    robot: { kind: "switch", label: "Robot", group: "Robot", default: false },
+    harmony2Db: { ...levelParam("Harmony 2 level"), idleWhen: { harmony2: "off" } },
+    harmony2Side: { ...sideParam("Harmony 2 side", 60), idleWhen: { harmony2: "off" } },
+    robot: { kind: "switch", label: "Robot voice", group: "Robot", default: false },
     robotNote: {
       kind: "choice",
       label: "Note",
@@ -88,8 +89,9 @@ export const pitchEffect: ModuleDefinition = {
       options: [ROOT_OF_KEY, ...KEY_NAMES],
       default: ROOT_OF_KEY,
       optionLabels: { [ROOT_OF_KEY]: "The song's key", ...keyLabels },
+      idleWhen: { robot: false },
     },
-    buzz: percent("Buzz", 60, "Robot"),
+    buzz: { ...percent("Buzz", 60, "Robot"), idleWhen: { robot: false } },
   },
   output: (values) => (lateness(values) > 0 ? "stereo" : "same"),
   latencyFrames: () => SHIFTER_LATENCY_FRAMES,
@@ -122,9 +124,9 @@ function levelParam(label: string): ParamSpec {
   return { kind: "number", label, group: "Harmony", ...range };
 }
 
-/** From -100, all the way to the left, to 100. */
 function sideParam(label: string, side: number): ParamSpec {
-  return { kind: "number", label, group: "Harmony", min: -100, max: 100, default: side, step: 1 };
+  const range = { min: -100, max: 100, default: side, unit: "%", step: 1 } as const;
+  return { kind: "number", label, group: "Harmony", ends: ["left", "right"], ...range };
 }
 
 /** How late the last voice is. 0 without harmonies. */

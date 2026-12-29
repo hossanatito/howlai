@@ -25,7 +25,15 @@ export const compressorEffect: ModuleDefinition = {
       unit: "dB",
       step: 0.5,
     },
-    ratio: { kind: "number", label: "Ratio", min: 1, max: 20, default: 3, step: 0.1 },
+    ratio: {
+      kind: "number",
+      label: "Ratio",
+      min: 1,
+      max: 20,
+      default: 3,
+      unit: ": 1",
+      step: 0.1,
+    },
     attackMs: {
       kind: "number",
       label: "Attack",
