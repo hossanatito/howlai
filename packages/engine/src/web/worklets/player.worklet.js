@@ -9,6 +9,10 @@
 const FRAMES_PER_REPORT = 1_024;
 /** How long one stream takes to fade into the next, or to silence. */
 const FADE_SECONDS = 0.01;
+/** How much a stream should have ready when it takes over, or the next hiccup would be heard. */
+const RESERVE_SECONDS = 0.1;
+/** How late it may get for that. A change has to be heard at some point. */
+const PATIENCE_SECONDS = 0.5;
 
 /**
  * @typedef {object} Stream
@@ -109,7 +113,7 @@ class PlayerProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * Begins the stream if it is time to, and there is something to take over with.
+   * Begins the stream if it is time to, and there is enough to take over with.
    *
    * @param {Stream} stream
    * @param {number} frames
@@ -125,8 +129,9 @@ class PlayerProcessor extends AudioWorkletProcessor {
     if (this.previous) {
       // To fade from one to the other, the new one has to be there from the first frame on.
       if (position < 0) return;
-      const isLate = !reaches(stream, position + frames);
-      if (isLate && reaches(this.previous, positionOf(this.previous) + frames)) {
+      const reserve = position < PATIENCE_SECONDS * sampleRate ? RESERVE_SECONDS * sampleRate : 0;
+      const isShort = !reaches(stream, position + Math.max(frames, reserve));
+      if (isShort && reaches(this.previous, positionOf(this.previous) + frames)) {
         moveOn(stream, position + frames);
         return;
       }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { noise } from "../../testing/signals";
 import { InstantPort, QUANTUM, WorkletHarness } from "../../testing/worklet-harness";
 
-const audio = [noise(4_000, 0.5, 1), noise(4_000, 0.5, 2)];
+const audio = [noise(8_000, 0.5, 1), noise(8_000, 0.5, 2)];
 const cut = (from: number, to: number) => audio.map((channel) => channel.slice(from, to));
 const silence = (frames: number) => new Float32Array(frames);
 
@@ -127,7 +127,7 @@ describe("player worklet", () => {
     it("goes on with the old one until the new one is ready", () => {
       const next = open(2);
       expect(worklet.run(2)).toEqual(cut(512, 768));
-      next.deliver(chunk(0, 1_000));
+      next.deliver(chunk(0, 8_000));
       expect(worklet.run(2)).toEqual(cut(768, 1_024));
       expect(stream.closed).toBe(false);
       worklet.send({ type: "start", id: 2, atFrame: null });
@@ -143,7 +143,7 @@ describe("player worklet", () => {
       const next = open(2);
       // It begins with frame 512 of the song, and is only ready after that has been played.
       const [before] = worklet.run(2);
-      next.deliver({ ...chunk(512, 4_000), position: 0 });
+      next.deliver({ ...chunk(512, 8_000), position: 0 });
       worklet.send({ type: "start", id: 2, atFrame: 512 });
       const [after] = worklet.run(8);
       [...before, ...after].forEach((value, i) => {
@@ -154,7 +154,7 @@ describe("player worklet", () => {
 
     it("takes over in time, also in the middle of a step", () => {
       const next = open(2);
-      next.deliver({ ...chunk(1_000, 4_000), position: 0 });
+      next.deliver({ ...chunk(1_000, 8_000), position: 0 });
       worklet.send({ type: "start", id: 2, atFrame: 1_000 });
       const [left] = worklet.run(3);
       expect(stream.closed).toBe(false);
@@ -182,8 +182,39 @@ describe("player worklet", () => {
       expect(worklet.run(4)).toEqual(cut(512, 1_024));
       expect(next.sent).toContainEqual({ type: "played", position: 1_024 });
       expect(stream.closed).toBe(false);
-      next.deliver(chunk(200, 3_000));
+      next.deliver(chunk(200, 8_000));
       worklet.run(1);
+      expect(stream.closed).toBe(true);
+    });
+
+    it("lets a late one build up a reserve before it takes over", () => {
+      stream.deliver(steady(4_000, 48_000, 0.5));
+      const next = open(2);
+      next.deliver(steady(0, 4_000, 0.5));
+      // Late by almost all that it has.
+      worklet.send({ type: "start", id: 2, atFrame: 512 - 3_600 });
+      worklet.run(1);
+      expect(stream.closed).toBe(false);
+      next.deliver(steady(4_000, 12_000, 0.5));
+      worklet.run(1);
+      expect(stream.closed).toBe(true);
+    });
+
+    it("does not make a change wait for a reserve for ever", () => {
+      stream.deliver(steady(4_000, 48_000, 0.5));
+      const next = open(2);
+      worklet.send({ type: "start", id: 2, atFrame: 512 });
+      // The engine never gets further ahead than this.
+      let played = 0;
+      const keepUp = (quanta: number) => {
+        for (const until = played + quanta * QUANTUM; played < until; played += QUANTUM) {
+          next.deliver(steady(played, played + 4 * QUANTUM, 0.1));
+          worklet.run(1);
+        }
+      };
+      keepUp(180);
+      expect(stream.closed).toBe(false);
+      keepUp(20);
       expect(stream.closed).toBe(true);
     });
 
@@ -209,13 +240,13 @@ describe("player worklet", () => {
       const output: number[] = [];
       const run = (quanta: number) => output.push(...worklet.run(quanta)[0]);
       let port = open(2);
-      port.deliver(steady(0, 4_000, 0.5));
+      port.deliver(steady(0, 8_000, 0.5));
       worklet.send({ type: "start", id: 2, atFrame: null });
       worklet.run(4);
       run(1);
       for (const [index, value] of [-0.5, 0.25, 0.5].entries()) {
         port = open(3 + index);
-        port.deliver(steady(0, 4_000, value));
+        port.deliver(steady(0, 8_000, value));
         worklet.send({ type: "start", id: 3 + index, atFrame: null });
         run(2);
       }
