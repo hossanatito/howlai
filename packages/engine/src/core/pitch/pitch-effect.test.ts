@@ -475,12 +475,12 @@ describe("a robot", () => {
   });
 
   it("is in the middle of its buzz after a jump", async () => {
-    const vocal = arraySource(singer);
+    // The lower the note, the longer the buzz takes. This one is at 117 Hz.
+    const vocal = arraySource(sing(scale.map((value) => value / 2)));
     const song = {
       vocal,
       voice: drain(studyVoice(vocal)),
-      // The lower the note, the longer the buzz takes.
-      modules: [use("pitch", { ...robotInA, shift: -12, buzz: 100 })],
+      modules: [use("pitch", { robot: true, robotNote: "B♭", buzz: 100 })],
     };
     const [whole] = await renderSong(song);
     const from = 60_000;
