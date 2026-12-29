@@ -617,7 +617,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
           const { project, voice } = get();
           // The engine waits for a study that is still under way.
           const session = toRenderSession(project, voice !== "failed");
-          const file = await engine.exportWav(session, mode, {
+          const file = await engine.exportSong(session, mode, "wav", {
             signal: taskControl.signal,
             onProgress: (progress) => {
               set({ progress });

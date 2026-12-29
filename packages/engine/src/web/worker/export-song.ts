@@ -1,11 +1,10 @@
 import { createBlock } from "../../core/audio";
-import { SAMPLE_RATE } from "../../core/constants";
-import { createWavHeader, encodePcm24, PCM24_BYTES, WAV_HEADER_BYTES } from "../../core/wav";
 import { toEngineError } from "../errors";
-import type { EngineApi, ExportMode, RenderSession } from "../protocol";
+import type { ExportParams } from "../protocol";
 import type { CallContext } from "../rpc";
-import { requireSpace, writeFully, type AudioStore } from "./audio-store";
+import { requireSpace, type AudioStore } from "./audio-store";
 import { openSession, type SessionDeps } from "./open-session";
+import { bytesFor, createSongWriter, type SongWriter } from "./song-writers";
 import { sweep } from "./sweep";
 import { yieldToEvents } from "./yield-to-events";
 
@@ -24,11 +23,12 @@ interface ExportDeps extends SessionDeps {
  * Renders to a file step by step, so memory use does not grow with the length of the song. Returns
  * the id of the export.
  */
-export async function exportWav(
+export async function exportSong(
   { exports, ...deps }: ExportDeps,
-  { session, mode }: Parameters<EngineApi["exportWav"]>[0],
+  params: ExportParams,
   { signal, onProgress }: CallContext,
 ): Promise<string> {
+  const { session, mode, format } = params;
   await sweep(exports, { olderThanMs: DOWNLOAD_MS });
   let studied = 0;
   const onStudyProgress = (progress: number) => {
@@ -37,42 +37,37 @@ export async function exportWav(
   };
   const { renderer, close } = await openSession(deps, session, {
     mode,
-    isLevelled: !isOriginalAlone(session, mode),
+    isLevelled: !isExactCopy(params),
     signal,
     onStudyProgress,
   });
   try {
     const { channels, totalFrames } = renderer;
-    const dataBytes = totalFrames * channels * PCM24_BYTES;
-    const fileBytes = WAV_HEADER_BYTES + dataBytes + 1;
+    const shape = { channels, frames: totalFrames };
+    const fileBytes = bytesFor(format, shape);
     if ((await exports.freeBytes()) < fileBytes) await sweep(exports, { olderThanMs: 0 });
     await requireSpace(exports, fileBytes);
 
     const id = crypto.randomUUID();
     const file = await exports.create(id);
-    let position = 0;
-    const append = (bytes: Uint8Array<ArrayBuffer>) => {
-      writeFully(file, bytes, position);
-      position += bytes.length;
-    };
-
+    let writer: SongWriter | null = null;
     try {
-      append(createWavHeader({ sampleRate: SAMPLE_RATE, channels, frames: totalFrames }));
+      writer = await createSongWriter(format, file, shape);
       const block = createBlock(channels, FRAMES_PER_STEP);
-      const bytes = new Uint8Array(FRAMES_PER_STEP * channels * PCM24_BYTES);
       for (let from = 0; from < totalFrames; from += FRAMES_PER_STEP) {
         const frames = Math.min(FRAMES_PER_STEP, totalFrames - from);
         renderer.render(block, frames);
-        encodePcm24(block, frames, bytes);
-        append(bytes.subarray(0, frames * channels * PCM24_BYTES));
+        await writer.add(block, frames);
         onProgress(studied + ((1 - studied) * (from + frames)) / totalFrames);
         await yieldToEvents();
         signal.throwIfAborted();
       }
-      append(new Uint8Array(dataBytes % 2));
+      await writer.finish();
       file.close();
       return id;
     } catch (reason) {
+      // It may have failed itself, and then has nothing to add.
+      await writer?.cancel().catch(() => undefined);
       file.close();
       await exports.remove(id);
       throw toEngineError(reason);
@@ -82,7 +77,8 @@ export async function exportWav(
   }
 }
 
-/** The recording with nothing done to it and nothing added comes out sample for sample. */
-function isOriginalAlone({ beat, modules }: RenderSession, mode: ExportMode): boolean {
-  return (mode === "vocal" || !beat) && modules.every(({ bypass }) => bypass);
+/** Only a WAV can hold a recording sample for sample, and only one with nothing done to it. */
+function isExactCopy({ session: { beat, modules }, mode, format }: ExportParams): boolean {
+  const isAlone = mode === "vocal" || !beat;
+  return format === "wav" && isAlone && modules.every(({ bypass }) => bypass);
 }

@@ -2,12 +2,13 @@ import type { EngineApi, TrackKind } from "../protocol";
 import { serveRpc } from "../rpc";
 import { AssetPool } from "./asset-pool";
 import { captureTake } from "./capture-take";
-import { DOWNLOAD_MS, exportWav } from "./export-wav";
+import { DOWNLOAD_MS, exportSong } from "./export-song";
 import { importFile, importPcm } from "./import-audio";
 import { measureLoudness } from "./measure-loudness";
 import { OpfsAudioStore } from "./opfs-audio-store";
 import { PreviewHost } from "./preview-stream";
 import { recoverTake } from "./recover-take";
+import { exportFormats } from "./song-writers";
 import { sweep } from "./sweep";
 import { VoiceLibrary } from "./voice-library";
 
@@ -33,8 +34,9 @@ serveRpc<EngineApi>(self, {
   },
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
-  exportWav: async (params, context) =>
-    exports.toFile(await exportWav({ pool, voices, exports }, params, context)),
+  exportSong: async (params, context) =>
+    exports.toFile(await exportSong({ pool, voices, exports }, params, context)),
+  exportFormats,
   measureLoudness: (asset, { signal }) => measureLoudness(pool, asset, signal),
   recoverTake: (id) => recoverTake(audio, id),
   deleteAssets: async (ids) => {

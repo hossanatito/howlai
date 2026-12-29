@@ -108,6 +108,9 @@ importers:
 
   packages/engine:
     dependencies:
+      '@mediabunny/mp3-encoder':
+        specifier: ^1.66.8
+        version: 1.66.8(mediabunny@1.66.8)
       mediabunny:
         specifier: ^1.66.8
         version: 1.66.8
@@ -463,6 +466,11 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@mediabunny/mp3-encoder@1.66.8':
+    resolution: {integrity: sha512-tXxbuLebApXCMSiimv+1L0Qvrm8bvoEmlfSIRzMGsMeUDLp6bSJZGhf/T0Jcdzm/Z3iXY+qtkiRgSusHCQCbaA==}
+    peerDependencies:
+      mediabunny: ^1.0.0
 
   '@next/env@16.5.3':
     resolution: {integrity: sha512-nbG6LWUHzmaOmclRdHMWDlSUXqnCcYGlnDjSWCWt5YeuKNsRec3GQaBuG6mdK1lDYPnGTm6eurl7qbI4rwadwA==}
@@ -2870,6 +2878,10 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@mediabunny/mp3-encoder@1.66.8(mediabunny@1.66.8)':
+    dependencies:
+      mediabunny: 1.66.8
 
   '@next/env@16.5.3': {}
 

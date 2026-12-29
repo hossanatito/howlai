@@ -8,11 +8,12 @@ import { decodePcm24 } from "../../testing/pcm24";
 import { loudest, noise } from "../../testing/signals";
 import { sing } from "../../testing/singer";
 import { arraySource } from "../../testing/sources";
+import { encodedAudio, installStandInAac } from "../../testing/stand-in-aac";
 import { use } from "../../testing/test-modules";
-import type { ExportMode, RenderSession } from "../protocol";
+import type { ExportFormat, ExportMode, RenderSession } from "../protocol";
 import { AssetPool } from "./asset-pool";
 import { writeAsset } from "./asset-writer";
-import { exportWav } from "./export-wav";
+import { exportSong } from "./export-song";
 import { VoiceLibrary } from "./voice-library";
 
 /** Values a 24-bit file can hold exactly. */
@@ -26,6 +27,11 @@ const pcm24Noise = (frames: number, scale: number, seed: number) =>
 
 const tone = pcm24(50_001);
 const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
+
+interface Changes extends Partial<RenderSession> {
+  mode?: ExportMode;
+  format?: ExportFormat;
+}
 
 interface SetUp {
   vocal?: Float32Array;
@@ -62,10 +68,10 @@ function markAsRecent(store: MemoryAudioStore, recentId: string) {
   };
 }
 
-describe("exportWav", () => {
+describe("exportSong", () => {
   it("writes a mono WAV that matches the vocal sample for sample", async () => {
     const { deps, session, exports, context } = await setUp();
-    const id = await exportWav(deps, { session, mode: "mix" }, context);
+    const id = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     const bytes = exports.files.get(id) ?? new Uint8Array();
     const header = createWavHeader({ sampleRate: 48_000, channels: 1, frames: tone.length });
     expect(bytes.slice(0, WAV_HEADER_BYTES)).toEqual(header);
@@ -80,10 +86,15 @@ describe("exportWav", () => {
 
     async function exportOf(
       sources: SetUp,
-      { mode = "mix", ...changes }: Partial<RenderSession> & { mode?: ExportMode } = {},
+      { mode = "mix", format = "wav", ...changes }: Changes = {},
     ) {
       const { deps, session, exports, context } = await setUp(sources);
-      const id = await exportWav(deps, { session: { ...session, ...changes }, mode }, context);
+      const id = await exportSong(
+        deps,
+        { session: { ...session, ...changes }, mode, format },
+        context,
+      );
+      if (format === "m4a") return encodedAudio();
       const bytes = exports.files.get(id) ?? new Uint8Array();
       const channels = new DataView(bytes.buffer).getUint16(22, true);
       return decodePcm24(bytes.subarray(WAV_HEADER_BYTES), channels);
@@ -93,6 +104,12 @@ describe("exportWav", () => {
       expect(await exportOf({ vocal: quiet })).toEqual([quiet]);
       expect(await exportOf({ vocal: quiet }, { modules: [switchedOff] })).toEqual([quiet]);
       expect(await exportOf({ vocal: quiet, beat: loud }, { mode: "vocal" })).toEqual([quiet]);
+    });
+
+    it("is evened out in the original as well, if the file is not the exact copy", async () => {
+      installStandInAac();
+      const [audio] = await exportOf({ vocal: quiet }, { format: "m4a" });
+      expect(Math.abs(loudnessOf([audio.slice(0, quiet.length)]) + 16)).toBeLessThan(0.3);
     });
 
     it.each([
@@ -132,7 +149,7 @@ describe("exportWav", () => {
         ...louder,
         vocal: session.vocal && { ...session.vocal, loudness: -30 },
       };
-      const id = await exportWav(deps, { session: tooQuiet, mode: "mix" }, context);
+      const id = await exportSong(deps, { session: tooQuiet, mode: "mix", format: "wav" }, context);
       const bytes = (exports.files.get(id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
       const peak = loudest(decodePcm24(bytes, 2)[0]);
       expect(peak).toBeGreaterThan(0.6);
@@ -142,7 +159,7 @@ describe("exportWav", () => {
 
   it("reports progress up to the end", async () => {
     const { deps, session, context } = await setUp();
-    await exportWav(deps, { session, mode: "mix" }, context);
+    await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     const fractions = context.onProgress.mock.calls.map(([fraction]) => fraction as number);
     expect(fractions.length).toBeGreaterThan(2);
     expect(fractions.at(-1)).toBe(1);
@@ -155,7 +172,7 @@ describe("exportWav", () => {
     it("tunes an export that starts before the study is done", async () => {
       const { deps, session, exports, context } = await setUp({ vocal: flat });
       const tuned = { ...session, modules: hardTune };
-      const id = await exportWav(deps, { session: tuned, mode: "mix" }, context);
+      const id = await exportSong(deps, { session: tuned, mode: "mix", format: "wav" }, context);
       const bytes = (exports.files.get(id) ?? new Uint8Array()).subarray(WAV_HEADER_BYTES);
       const [audio] = decodePcm24(bytes, 1);
       const { pitch } = drain(studyVoice(arraySource(audio)));
@@ -176,9 +193,9 @@ describe("exportWav", () => {
       });
       void study.then(isStudied);
       const tuned = { ...session, modules: hardTune };
-      const attempt = exportWav(
+      const attempt = exportSong(
         deps,
-        { session: tuned, mode: "mix" },
+        { session: tuned, mode: "mix", format: "wav" },
         { ...context, signal: control.signal },
       );
       await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
@@ -190,23 +207,23 @@ describe("exportWav", () => {
 
   it("removes old exports, but not one the browser may still be downloading", async () => {
     const { deps, session, exports, context } = await setUp();
-    const old = await exportWav(deps, { session, mode: "mix" }, context);
-    const recent = await exportWav(deps, { session, mode: "mix" }, context);
+    const old = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
+    const recent = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     exports.files.set(old, new Uint8Array(1));
     markAsRecent(exports, recent);
-    const id = await exportWav(deps, { session, mode: "mix" }, context);
+    const id = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     expect([...exports.files.keys()]).toEqual([recent, id]);
   });
 
   it("removes even a recent export when space is short", async () => {
     const { deps, session, exports, context } = await setUp({ exportCapacity: 200_000 });
-    const recent = await exportWav(deps, { session, mode: "mix" }, context);
+    const recent = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     markAsRecent(exports, recent);
-    const id = await exportWav(deps, { session, mode: "mix" }, context);
+    const id = await exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     expect([...exports.files.keys()]).toEqual([id]);
   });
 
-  it("removes the unfinished file when cancelled", async () => {
+  it.each(["wav", "mp3"] as const)("removes an unfinished %s when cancelled", async (format) => {
     const { deps, session, exports } = await setUp();
     const controller = new AbortController();
     const context = {
@@ -215,14 +232,27 @@ describe("exportWav", () => {
         controller.abort();
       },
     };
-    const attempt = exportWav(deps, { session, mode: "mix" }, context);
+    const attempt = exportSong(deps, { session, mode: "mix", format }, context);
     await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
+    expect(exports.files.size).toBe(0);
+  });
+
+  it.each(["wav", "mp3"] as const)("removes a %s when space runs out halfway", async (format) => {
+    const { deps, session, exports, context } = await setUp({
+      vocal: pcm24(200_000),
+      exportCapacity: 100_000,
+    });
+    exports.freeBytes = () => Promise.resolve(Infinity);
+    const attempt = exportSong(deps, { session, mode: "mix", format }, context);
+    await expect(attempt).rejects.toMatchObject({ code: "storage-full" });
+    expect(context.onProgress).toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(exports.files.size).toBe(0);
   });
 
   it("refuses to start without enough space", async () => {
     const { deps, session, exports, context } = await setUp({ exportCapacity: 100_000 });
-    const attempt = exportWav(deps, { session, mode: "mix" }, context);
+    const attempt = exportSong(deps, { session, mode: "mix", format: "wav" }, context);
     await expect(attempt).rejects.toMatchObject({ code: "storage-full" });
     expect(exports.files.size).toBe(0);
   });

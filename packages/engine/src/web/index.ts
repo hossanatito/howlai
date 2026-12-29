@@ -10,6 +10,7 @@ export type { Player } from "./player";
 export type {
   AssetRef,
   AudioAsset,
+  ExportFormat,
   ExportMode,
   RenderSession,
   TakeEndReason,

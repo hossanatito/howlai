@@ -753,7 +753,7 @@ describe("sound", () => {
     holdStudies();
     await open({ vocal: oldVocal, presetId: "hard-tune" });
     await state().exportWav("mix");
-    expect(fakes.engine.exportWav.mock.lastCall?.[0]).toMatchObject(tuned);
+    expect(fakes.engine.exportSong.mock.lastCall?.[0]).toMatchObject(tuned);
   });
 
   it("says when a vocal could not be studied, and can try again", async () => {
@@ -763,7 +763,7 @@ describe("sound", () => {
     await vi.waitUntil(() => state().voice === "failed");
 
     await state().exportWav("mix");
-    expect(fakes.engine.exportWav.mock.lastCall?.[0]).toMatchObject(untuned);
+    expect(fakes.engine.exportSong.mock.lastCall?.[0]).toMatchObject(untuned);
     expect(state().message?.text).toContain("original");
     expect(state().voice).toBe("failed");
     expect(fakes.engine.prepareVoice).toHaveBeenCalledOnce();
@@ -817,7 +817,7 @@ describe("sound", () => {
     it("is in the file", async () => {
       state().editSound(softer);
       await state().exportWav("mix");
-      expect(mixOf(fakes.engine.exportWav.mock.lastCall?.[0])).toBe(5);
+      expect(mixOf(fakes.engine.exportSong.mock.lastCall?.[0])).toBe(5);
     });
   });
 
@@ -991,7 +991,7 @@ describe("exporting", () => {
   it("hands over a named file", async () => {
     await open({ ...withBeat(createProject(0), beat), vocal: oldVocal, name: "Hook: v2/final" });
     await state().exportWav("mix");
-    expect(fakes.engine.exportWav.mock.lastCall?.[1]).toBe("mix");
+    expect(fakes.engine.exportSong.mock.lastCall?.[1]).toBe("mix");
     expect(fakes.deps.saveFile).toHaveBeenCalledWith(expect.any(File), "Hook v2final.wav");
     await state().exportWav("vocal");
     expect(fakes.deps.saveFile).toHaveBeenLastCalledWith(
@@ -1016,6 +1016,7 @@ describe("messages", () => {
     "mic-busy": true,
     "mic-unsupported": true,
     "mic-lost": true,
+    "encoder-missing": true,
     cancelled: true,
     internal: true,
   };

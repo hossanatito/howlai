@@ -5,6 +5,7 @@ import type {
   AssetRef,
   AudioAsset,
   EngineApi,
+  ExportFormat,
   ExportMode,
   RenderSession,
   TrackKind,
@@ -36,7 +37,14 @@ export interface EngineClient {
   createPlayer(): Player;
   createRecorder(): Recorder;
   /** Renders the project to a 24-bit, 48 kHz WAV file. */
-  exportWav(session: RenderSession, mode: ExportMode, options?: TaskOptions): Promise<File>;
+  exportSong(
+    session: RenderSession,
+    mode: ExportMode,
+    format: ExportFormat,
+    options?: TaskOptions,
+  ): Promise<File>;
+  /** What this browser can make. MP3 and WAV are always among them. */
+  exportFormats(): Promise<readonly ExportFormat[]>;
   /** Measures audio that was stored before loudness was kept with it, in LUFS. */
   measureLoudness(asset: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<number | null>;
   /** Rebuilds a take whose recording was cut off, or returns null if too little was captured. */
@@ -57,7 +65,9 @@ export function createEngineClient(): EngineClient {
     prepareVoice: (vocal, options) => rpc.call("prepareVoice", vocal, options),
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),
-    exportWav: (session, mode, options) => rpc.call("exportWav", { session, mode }, options),
+    exportSong: (session, mode, format, options) =>
+      rpc.call("exportSong", { session, mode, format }, options),
+    exportFormats: () => rpc.call("exportFormats", undefined),
     measureLoudness: (asset, options) => rpc.call("measureLoudness", asset, options),
     recoverTake: (id) => rpc.call("recoverTake", id),
     deleteAssets: (ids) => rpc.call("deleteAssets", ids),

@@ -18,6 +18,8 @@ const ERROR_MESSAGES: Readonly<Record<EngineErrorCode, string | null>> = {
   "mic-unsupported":
     "This browser can't record. If you opened HowlsAI inside another app, open it in Safari or Chrome.",
   "mic-lost": "We lost the microphone before the take began. Check it, then try again.",
+  "encoder-missing":
+    "We couldn't load the MP3 maker. Check your connection and try again, or choose WAV, which works offline.",
   cancelled: null,
   internal: "Something went wrong on our side. Reload the page and try again.",
 };

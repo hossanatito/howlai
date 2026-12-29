@@ -70,7 +70,10 @@ export function createFakes() {
     importFile: vi.fn<EngineClient["importFile"]>((_, kind) =>
       Promise.resolve(asset(`${kind}-${++ids}`, 480_000, kind === "beat" ? 2 : 1)),
     ),
-    exportWav: vi.fn<EngineClient["exportWav"]>(() => Promise.resolve(new File([], "export"))),
+    exportSong: vi.fn<EngineClient["exportSong"]>(() => Promise.resolve(new File([], "export"))),
+    exportFormats: vi.fn<EngineClient["exportFormats"]>(() =>
+      Promise.resolve(["mp3", "m4a", "wav"]),
+    ),
     measureLoudness: vi.fn<EngineClient["measureLoudness"]>(() => Promise.resolve(-20)),
     prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),
     recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),

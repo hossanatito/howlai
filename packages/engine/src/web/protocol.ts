@@ -34,6 +34,14 @@ export interface RenderSession {
 
 export type ExportMode = Extract<RenderMode, "mix" | "vocal">;
 
+export type ExportFormat = "mp3" | "m4a" | "wav";
+
+export interface ExportParams {
+  readonly session: RenderSession;
+  readonly mode: ExportMode;
+  readonly format: ExportFormat;
+}
+
 /** "storage-failed" is trouble with the disk other than lack of space. */
 export type TakeEndReason = PcmEndReason | "storage-full" | "storage-failed";
 
@@ -86,7 +94,9 @@ export interface EngineApi {
   /** Returns false if playback has to be restarted for the change to take effect. */
   updatePreview(settings: PreviewSettings): boolean;
   /** The file lives on disk, so holding on to it costs no memory. It is removed after a while. */
-  exportWav(params: { session: RenderSession; mode: ExportMode }): File;
+  exportSong(params: ExportParams): File;
+  /** What this browser can make. MP3 and WAV are always among them. */
+  exportFormats(): readonly ExportFormat[];
   /** Measures audio that was stored before loudness was kept with it. */
   measureLoudness(asset: AssetRef): number | null;
   recoverTake(id: string): AudioAsset | null;

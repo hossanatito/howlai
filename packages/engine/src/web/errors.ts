@@ -12,6 +12,8 @@ export type EngineErrorCode =
   | "mic-unsupported"
   /** The microphone went away before the take began. */
   | "mic-lost"
+  /** What makes the file has to be fetched first, and that failed. */
+  | "encoder-missing"
   | "cancelled"
   | "internal";
 
