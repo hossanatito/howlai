@@ -144,7 +144,7 @@ plays nothing by itself. Visitors can tap six sounds there and see what each doe
 ## Presets
 
 Twenty-one at launch, besides Original. The founder heard them all and kept eighteen as they were. Trap
-Upfront, Pop Polish and Lo-fi Tape were changed after that. Big Voice was the other candidate for Deep
+Upfront, Pop Polish and Lo-fi Tape were changed after that, and approved in a second round. Big Voice was the other candidate for Deep
 Voice, and the founder wanted both.
 
 | Pack        | Presets                                                                                                                                              |
@@ -346,7 +346,7 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 ## Done when
 
 - All five steps are built, all tests pass on GitHub, and the founder has approved the presets by ear.
-- **Open now:** the founder's verdict on Trap Upfront, Pop Polish and Lo-fi Tape after their changes.
+- **Done:** the founder approved all twenty-one sounds by ear on 29 December 2026.
 - **Open until deployed:** the device matrix, speed on a real phone, and counting exports.
 
 ## Left to the builder
