@@ -386,6 +386,7 @@ test("cleanup quiets the room between words in Natural")
 test("a take that the last version studied is studied again")                             // from version 2 to 3
 ```
 
+- [ ] Run both "does not interrupt the beat" tests ten times each on two cores (`taskset -c 0,1`, two workers), like the machine at GitHub. Expected: no gap. The new presets take longer to get ready than those of today.
 - [ ] Real singing, on all 71 clips, a part per core: with cleanup at 18 dB no 0.2 s of a held note loses more than 0.5 dB; the thirds and sixths of songs in their key are within 50 cents for 95% of held notes; the robot is within 10 cents for 95%; every preset keeps its loudness and stays below −1 dB true peak.
 - [ ] Speed of every preset on one core. Expected: 20 times real time or better for each. If Worship Harmony misses it, find the slowest effect in a profile and make that faster first; if it still misses, stop and tell the founder before starting on WebAssembly.
 - [ ] Phone checklist: switch through the 14 presets on a 3-minute take while it plays; a take recorded next to a fan, played with Natural.
