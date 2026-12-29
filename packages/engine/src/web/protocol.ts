@@ -51,6 +51,8 @@ export interface StartPreviewParams {
   readonly session: RenderSession;
   readonly mode: RenderMode;
   readonly fromFrame: number;
+  /** Whether to begin with the vocal as it was sung, without its effects. */
+  readonly hearsOriginal: boolean;
   /** The rate the audio is played at. */
   readonly sampleRate: number;
   /** How much to keep rendered ahead of what is being heard. */
@@ -59,7 +61,9 @@ export interface StartPreviewParams {
   readonly port: MessagePort;
 }
 
-export type PreviewSettings = Pick<RenderSession, "mix" | "modules">;
+/** What can change while a preview plays. */
+export type PreviewSettings = Pick<RenderSession, "mix" | "modules"> &
+  Pick<StartPreviewParams, "hearsOriginal">;
 
 /** What the engine worker does for the page. */
 export interface EngineApi {

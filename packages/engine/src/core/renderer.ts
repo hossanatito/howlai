@@ -1,5 +1,6 @@
 import { amplify, createBlock, type AudioBlock, type FrameSource } from "./audio";
 import { createChain, type Chain } from "./chain";
+import { Comparison } from "./comparison";
 import { SAMPLE_RATE } from "./constants";
 import { toGain } from "./decibels";
 import { DuckCurve } from "./level/ducking";
@@ -49,6 +50,8 @@ export interface RendererOptions {
   readonly levels: TrackLevels | null;
   /** The waveform of the vocal as it was recorded. Without it, the beat never goes down for it. */
   readonly vocalPeaks: Float32Array | null;
+  /** Whether the original can be heard in place of the effects. It takes a little work all the time. */
+  readonly canCompare?: boolean;
 }
 
 /**
@@ -65,6 +68,11 @@ export interface Renderer {
   updateMix(mix: MixSettings): void;
   /** Applies new effect settings. Returns false, changing nothing, if it must be rebuilt instead. */
   updateModules(modules: readonly PresetModule[]): boolean;
+  /**
+   * Plays the vocal without its effects, as loud as with them, or goes back to the effects. Does nothing
+   * without `canCompare`.
+   */
+  hearOriginal(isOn: boolean): void;
 }
 
 export async function createRenderer(options: RendererOptions): Promise<Renderer> {
@@ -121,6 +129,8 @@ class TrackRenderer implements Renderer {
   /** Where in the song the curve begins. It follows the vocal when that is moved. */
   private readonly duckStart: SmoothedValue;
   private readonly limiter: Limiter | null;
+  private readonly comparison: Comparison | null;
+  private modules: readonly PresetModule[];
   /** The next frame to mix. With a limiter, that is ahead of what comes out. */
   private position = 0;
 
@@ -149,6 +159,8 @@ class TrackRenderer implements Renderer {
     this.duckDepth = new SmoothedValue(duckDepth(options.mix), LEVEL_RAMP_FRAMES);
     this.duckStart = new SmoothedValue(start, LEVEL_RAMP_FRAMES);
     this.limiter = options.levels && new Limiter(this.channels);
+    this.comparison = vocal && options.canCompare ? new Comparison(vocal, MAX_BLOCK_FRAMES) : null;
+    this.modules = options.modules;
     this.seek(0);
   }
 
@@ -163,6 +175,7 @@ class TrackRenderer implements Renderer {
     const { vocalLevel, beatLevel, duckDepth, duckStart } = this;
     for (const value of [vocalLevel, beatLevel, duckDepth, duckStart]) value.snap();
     if (this.vocal) this.cueVocal(this.vocal);
+    this.comparison?.reset();
     if (this.limiter) this.cueLimiter(this.limiter);
   }
 
@@ -189,11 +202,19 @@ class TrackRenderer implements Renderer {
 
   updateModules(modules: readonly PresetModule[]): boolean {
     const { voiceModules, soundModules } = splitByStage(modules, this.registry);
-    return (
+    const isUpdated =
       this.soundEffects.accepts(soundModules) &&
       this.voiceEffects.update(voiceModules) &&
-      this.soundEffects.update(soundModules)
-    );
+      this.soundEffects.update(soundModules);
+    if (isUpdated && !isSameData(modules, this.modules)) {
+      this.modules = modules;
+      this.comparison?.settingsChanged();
+    }
+    return isUpdated;
+  }
+
+  hearOriginal(isOn: boolean): void {
+    this.comparison?.hearOriginal(isOn);
   }
 
   /** Gets the sound effects under way, so that what comes out next is for `position`. */
@@ -222,12 +243,16 @@ class TrackRenderer implements Renderer {
   }
 
   private addVocal(vocal: VocalTrack, output: AudioBlock, frames: number): void {
+    const { vocalOut } = this;
     this.playVocal(vocal, frames);
     for (let i = 0; i < frames; i++) {
       const level = this.vocalLevel.next();
-      for (let c = 0; c < output.length; c++) {
-        output[c][i] += this.vocalOut[Math.min(c, this.vocalOut.length - 1)][i] * level;
-      }
+      for (const channel of vocalOut) channel[i] *= level;
+    }
+    this.comparison?.mix(vocalOut, vocal.takeFrameAt(this.position), frames);
+    for (let c = 0; c < output.length; c++) {
+      const channel = vocalOut[Math.min(c, vocalOut.length - 1)];
+      for (let i = 0; i < frames; i++) output[c][i] += channel[i];
     }
   }
 
@@ -246,6 +271,11 @@ class TrackRenderer implements Renderer {
     const start = this.duckStart.next();
     return 1 - this.duckDepth.next() * this.duckCurve.at(position - start);
   }
+}
+
+/** Whether two pieces of plain data are the same. */
+function isSameData(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function beatGain({ beatGainDb, beatMuted }: MixSettings): number {

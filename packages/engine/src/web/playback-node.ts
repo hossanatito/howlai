@@ -1,15 +1,8 @@
-import type { RenderMode } from "../core/renderer";
 import type { PlayerCommand, PlayerEvent } from "./player-protocol";
-import type { EngineApi, RenderSession } from "./protocol";
+import type { EngineApi, StartPreviewParams } from "./protocol";
 import type { RpcClient } from "./rpc";
 
-export interface PlaybackRequest {
-  readonly session: RenderSession;
-  readonly mode: RenderMode;
-  readonly fromFrame: number;
-  /** How much to keep rendered ahead. More is safer; less makes changes audible sooner. */
-  readonly leadSeconds: number;
-}
+export type PlaybackRequest = Omit<StartPreviewParams, "sampleRate" | "port">;
 
 /** An audio node that plays what the engine worker renders. */
 export class PlaybackNode {

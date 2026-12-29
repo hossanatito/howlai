@@ -5,6 +5,8 @@ import { NO_VOICE } from "../core/voice/analysis";
 
 type SongOptions = Partial<Omit<RendererOptions, "mix">> & {
   readonly mix?: Partial<MixSettings>;
+  /** Whether to play the vocal without its effects, as in a comparison. */
+  readonly hearsOriginal?: boolean;
   /** The frame to start from, as when somebody presses Play in the middle. */
   readonly from?: number;
   /** The frame to stop at, if not at the end. */
@@ -16,6 +18,7 @@ export async function renderSong({
   mix,
   from = 0,
   to,
+  hearsOriginal = false,
   ...options
 }: SongOptions): Promise<AudioBlock> {
   const renderer = await createRenderer({
@@ -35,9 +38,11 @@ export async function renderSong({
     mode: "mix",
     levels: null,
     vocalPeaks: null,
+    canCompare: hearsOriginal,
     ...options,
   });
   const output = createBlock(renderer.channels, (to ?? renderer.totalFrames) - from);
+  renderer.hearOriginal(hearsOriginal);
   renderer.seek(from);
   renderer.render(output, output[0].length);
   return output;

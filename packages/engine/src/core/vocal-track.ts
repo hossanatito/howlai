@@ -1,4 +1,4 @@
-import { createBlock, type AudioBlock, type FrameSource } from "./audio";
+import { createBlock, crossfade, type AudioBlock, type FrameSource } from "./audio";
 import type { Chain } from "./chain";
 
 /**
@@ -71,13 +71,4 @@ export class VocalTrack {
     this.effects.process(this.input, output, frames);
     this.takeFrame += frames;
   }
-}
-
-/** Fades from `target` to `next` over the block, leaving the result in `target`. */
-function crossfade(target: AudioBlock, next: AudioBlock, frames: number): void {
-  target.forEach((channel, index) => {
-    for (let i = 0; i < frames; i++) {
-      channel[i] += (next[index][i] - channel[i]) * ((i + 1) / frames);
-    }
-  });
 }

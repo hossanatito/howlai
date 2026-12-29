@@ -194,6 +194,126 @@ describe("changes while playing", () => {
   });
 });
 
+describe("hearing the original", () => {
+  const SECOND = 48_000;
+  const take = sine(200, 4 * SECOND, 0.2);
+  const vocal = arraySource(take);
+  /** Late and louder, so that both the place and the loudness have to be made up for. */
+  const modules = [use("test-delay", { frames: 480 }), use("test-gain", { gainDb: 3 })];
+  const largestStep = (signal: Float32Array) =>
+    signal.reduce((max, v, i) => (i ? Math.max(max, Math.abs(v - signal[i - 1])) : 0), 0);
+
+  /** Renders the song, doing something at some frames on the way. */
+  async function play(
+    options: Partial<RendererOptions>,
+    changes: Readonly<Record<number, (renderer: Renderer) => void>>,
+    blockFrames = 480,
+  ) {
+    const renderer = await build({ vocal, modules, canCompare: true, ...options });
+    const output = createBlock(renderer.channels, take.length);
+    for (let from = 0; from < take.length; from += blockFrames) {
+      if (from in changes) changes[from](renderer);
+      const block = output.map((channel) => channel.subarray(from, from + blockFrames));
+      renderer.render(block, block[0].length);
+    }
+    return output;
+  }
+  const on = (renderer: Renderer) => {
+    renderer.hearOriginal(true);
+  };
+  const off = (renderer: Renderer) => {
+    renderer.hearOriginal(false);
+  };
+  /** What a stretch of the output has to be multiplied by to be this stretch of the take. */
+  function gainOver(output: Float32Array, from: number, frames: number, moved = 0): number {
+    const sound = output.subarray(from, from + frames);
+    const original = take.subarray(from - moved, from - moved + frames);
+    const gain = loudest(sound) / loudest(original);
+    const louder = original.map((value) => value * gain);
+    // The gain may still be on its way. Being a single frame off would make a difference of 0.005.
+    expect(furthestApart(sound, louder)).toBeLessThan(1e-3);
+    return gain;
+  }
+
+  it("plays the untouched vocal in place of the effects, at the same spot", async () => {
+    const [output] = await play({}, { [SECOND]: on });
+    const gain = gainOver(output, 3 * SECOND, 4_800);
+    // It is on its way to being as loud as the effects.
+    expect(gain).toBeGreaterThan(1.05);
+    expect(gain).toBeLessThan(1.42);
+  });
+
+  it("fades both ways without a click", async () => {
+    const [output] = await play({}, { [SECOND]: on, [2 * SECOND]: off });
+    const [untouched] = await play({}, {});
+    expect(largestStep(output)).toBeLessThan(largestStep(untouched) * 1.2);
+  });
+
+  it("brings back exactly what would have been heard without comparing", async () => {
+    const [output] = await play({}, { [SECOND]: on, [2 * SECOND]: off });
+    const [expected] = await play({ canCompare: false }, {});
+    expect(output.subarray(0, SECOND)).toEqual(expected.subarray(0, SECOND));
+    expect(output.subarray(SECOND + 480, 2 * SECOND)).not.toEqual(
+      expected.subarray(SECOND + 480, 2 * SECOND),
+    );
+    expect(output.subarray(2 * SECOND + 480)).toEqual(expected.subarray(2 * SECOND + 480));
+  });
+
+  it("starts with it, if asked before", async () => {
+    const renderer = await build({ vocal, modules, canCompare: true });
+    renderer.hearOriginal(true);
+    renderer.seek(SECOND);
+    const output = createBlock(1, 480);
+    renderer.render(output, 480);
+    expect(output[0]).toEqual(take.slice(SECOND, SECOND + 480));
+  });
+
+  it("keeps the beat, its ducking and the ceiling", async () => {
+    const beat = arraySource(noise(take.length, 0.9, 1), noise(take.length, 0.9, 2));
+    const vocalPeaks = new Float32Array(Math.ceil(take.length / 1_024)).fill(0.2);
+    const levels = { vocalDb: 6, beatDb: 0 };
+    const mix = { ...unity, duckDb: 6 };
+    const compared = await play({ beat, vocalPeaks, levels, mix }, { 0: on });
+    // Without effects, this is what is left once both have the same loudness.
+    const plain = { beat, vocalPeaks, levels, mix, modules: [], canCompare: false };
+    const expected = await play(plain, {});
+    const inSame = modules.map((module) => ({ ...module, params: { gainDb: 0, frames: 480 } }));
+    const same = await play({ beat, vocalPeaks, levels, mix, modules: inSame }, { 0: on });
+    for (const channel of compared) expect(truePeakDb(channel)).toBeLessThan(-0.9);
+    same.forEach((channel, c) => {
+      const from = SECOND;
+      expect(furthestApart(channel.subarray(from), expected[c].subarray(from))).toBeLessThan(2e-3);
+    });
+  });
+
+  it("follows a nudge", async () => {
+    const beat = arraySource(silence(take.length));
+    const nudge = (renderer: Renderer) => {
+      renderer.updateMix({ ...unity, vocalOffsetFrames: 960 });
+    };
+    const [output] = await play({ beat }, { 0: on, [2 * SECOND]: nudge });
+    gainOver(output, 3 * SECOND, 4_800, 960);
+    expect(largestStep(output)).toBeLessThan(0.012);
+  });
+
+  it("changes nothing for an export", async () => {
+    const exported = await play({ canCompare: false }, { 0: on });
+    expect(exported).toEqual(await play({ canCompare: false }, {}));
+  });
+
+  it("gives the same audio whatever the block size", async () => {
+    const changes = { 48_000: on, 144_000: off };
+    const expected = await play({}, changes);
+    expect(await play({}, changes, 320)).toEqual(expected);
+    expect(await play({}, changes, 6_000)).toEqual(expected);
+  });
+
+  it("plays the vocal as it is when there are no effects", async () => {
+    const [output] = await play({ modules: [] }, { [SECOND]: on });
+    expect(furthestApart(output, take)).toBeLessThan(1e-6);
+  });
+});
+
 describe("rendering in pieces", () => {
   const options = {
     vocal: arraySource(noise(20_000, 0.4, 1)),

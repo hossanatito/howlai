@@ -35,6 +35,7 @@ export class PreviewHost {
     const session = await openSession(this.deps, params.session, {
       mode: params.mode,
       isLevelled: true,
+      canCompare: true,
     });
     if (start !== this.starts) {
       session.close();
@@ -82,14 +83,17 @@ class PreviewStream {
       if (data.type === "stop") this.close();
       else this.fill(data.position);
     };
+    session.renderer.hearOriginal(params.hearsOriginal);
     session.renderer.seek(fromFrame);
     this.fill(0);
   }
 
-  update({ mix, modules }: PreviewSettings): boolean {
+  update({ mix, modules, hearsOriginal }: PreviewSettings): boolean {
+    const { renderer } = this.session;
     // Until its successor is ready, a preview that cannot take the change goes on as it was.
-    if (!this.isOpen || !this.session.renderer.updateModules(modules)) return false;
-    this.session.renderer.updateMix(mix);
+    if (!this.isOpen || !renderer.updateModules(modules)) return false;
+    renderer.updateMix(mix);
+    renderer.hearOriginal(hearsOriginal);
     return true;
   }
 

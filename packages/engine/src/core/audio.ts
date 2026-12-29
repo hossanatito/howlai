@@ -12,6 +12,15 @@ export function copyBlock(source: AudioBlock, target: AudioBlock, frames: number
   });
 }
 
+/** Fades from `target` to `next` over the block, leaving the result in `target`. */
+export function crossfade(target: AudioBlock, next: AudioBlock, frames: number): void {
+  target.forEach((channel, index) => {
+    for (let i = 0; i < frames; i++) {
+      channel[i] += (next[index][i] - channel[i]) * ((i + 1) / frames);
+    }
+  });
+}
+
 /** Stored audio that can be read from any position. */
 export interface FrameSource {
   readonly channels: number;

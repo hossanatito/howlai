@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITER_LATENCY_FRAMES } from "../../core/level/limiter";
 import { createResampler } from "../../core/resampler";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
-import { noise } from "../../testing/signals";
+import { loudest, noise } from "../../testing/signals";
 import { use } from "../../testing/test-modules";
 import { InstantPort } from "../../testing/worklet-harness";
 import type { PlayerChunk } from "../player-protocol";
@@ -41,6 +41,7 @@ const start = (options: Partial<StartPreviewParams> = {}) =>
     session,
     mode: "mix",
     fromFrame: 0,
+    hearsOriginal: false,
     sampleRate: 48_000,
     leadSeconds: 0.1,
     port: port as unknown as MessagePort,
@@ -113,7 +114,9 @@ describe("PreviewHost", () => {
     session = { ...session, vocal: null, beat: { ...asset, loudness: -18 } };
     await start({ mode: "beat" });
     const before = received().length;
-    expect(host.update({ mix: { ...mix, beatMuted: true }, modules: [] })).toBe(true);
+    expect(
+      host.update({ mix: { ...mix, beatMuted: true }, modules: [], hearsOriginal: false }),
+    ).toBe(true);
     playThrough();
     expect(received().slice(0, before)).toEqual(vocal.slice(0, before));
     expect(
@@ -123,10 +126,25 @@ describe("PreviewHost", () => {
     ).toBe(true);
   });
 
+  it("starts with the original when asked to, and goes back to the effects", async () => {
+    const quieter = { ...mix, vocalTrimDb: -6 };
+    session = { ...session, mix: quieter };
+    await start({ hearsOriginal: true });
+    const before = received().length;
+    expect(host.update({ mix: quieter, modules: [], hearsOriginal: false })).toBe(true);
+    playThrough();
+    expect(received().slice(0, 4_800)).toEqual(vocal.slice(0, 4_800));
+    const after = before + LIMITER_LATENCY_FRAMES + 480;
+    const loudnessOf = (signal: Float32Array) => loudest(signal.subarray(after));
+    expect(loudnessOf(received()) / loudnessOf(vocal)).toBeCloseTo(0.5, 2);
+  });
+
   it("goes on as it was when a change asks for a restart", async () => {
     await start();
     const louder = { ...mix, vocalTrimDb: 6 };
-    expect(host.update({ mix: louder, modules: [use("saturation")] })).toBe(false);
+    expect(host.update({ mix: louder, modules: [use("saturation")], hearsOriginal: false })).toBe(
+      false,
+    );
     playThrough();
     expect(received()).toEqual(vocal);
   });
@@ -148,7 +166,7 @@ describe("PreviewHost", () => {
   });
 
   it("says when nothing is playing to update", () => {
-    expect(host.update({ mix, modules: [] })).toBe(false);
+    expect(host.update({ mix, modules: [], hearsOriginal: false })).toBe(false);
   });
 
   it("gives up on a start that a newer one overtook", async () => {
@@ -170,7 +188,7 @@ describe("PreviewHost", () => {
     port.deliver({ type: "stop" });
     expect(port.closed).toBe(true);
     expect(received(next).length).toBeGreaterThan(0);
-    expect(host.update({ mix, modules: [] })).toBe(true);
+    expect(host.update({ mix, modules: [], hearsOriginal: false })).toBe(true);
   });
 
   it("stocks up on the old preview before it gets the next one ready", async () => {
@@ -187,7 +205,7 @@ describe("PreviewHost", () => {
   it("does not apply a change to the old preview while the next one is on its way", async () => {
     await start();
     const next = start({ port: new InstantPort() as unknown as MessagePort });
-    expect(host.update({ mix, modules: [] })).toBe(false);
+    expect(host.update({ mix, modules: [], hearsOriginal: false })).toBe(false);
     await next;
   });
 
@@ -214,6 +232,6 @@ describe("PreviewHost", () => {
     port.deliver({ type: "played", position: 10_000 });
     expect(received()).toHaveLength(before);
     expect(port.closed).toBe(true);
-    expect(host.update({ mix, modules: [] })).toBe(false);
+    expect(host.update({ mix, modules: [], hearsOriginal: false })).toBe(false);
   });
 });

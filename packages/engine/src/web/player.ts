@@ -73,7 +73,11 @@ export class EnginePlayer implements Player {
     const attempt = this.latest;
     this.session = session;
     const { mix, modules } = session;
-    const isApplied = await this.rpc.call("updatePreview", { mix, modules });
+    const isApplied = await this.rpc.call("updatePreview", {
+      mix,
+      modules,
+      hearsOriginal: false,
+    });
     if (isApplied || attempt !== this.latest) return;
     // Another change may have come while this one was on its way.
     await this.changeOver(this.session);
@@ -116,7 +120,13 @@ export class EnginePlayer implements Player {
       void context.resume();
       const node = await (this.node ??= this.createNode(context));
       if (attempt !== this.latest) return;
-      const request = { session, mode: "mix", fromFrame, leadSeconds: LEAD_SECONDS } as const;
+      const request = {
+        session,
+        mode: "mix",
+        fromFrame,
+        hearsOriginal: false,
+        leadSeconds: LEAD_SECONDS,
+      } as const;
       if (await node.prepare(request)) node.start(atFrame);
     } catch (reason) {
       if (attempt !== this.latest) return;

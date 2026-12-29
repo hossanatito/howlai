@@ -1,4 +1,4 @@
-import { chooseLevels, MAX_BOOST_DB, studyVoice } from "@howlsai/engine";
+import { chooseLevels, MAX_BOOST_DB, SAMPLE_RATE, studyVoice, withParam } from "@howlsai/engine";
 import {
   arraySource,
   drain,
@@ -31,4 +31,44 @@ describe.skipIf(realVocals.length === 0)("presets on real singing", () => {
       expect(change, preset).toBeLessThan(isSong(name) ? 1.5 : 2);
     }
   });
+});
+
+describe.skipIf(realVocals.length === 0)("comparing with the original on real songs", () => {
+  /** By then, it has heard enough to be fair. */
+  const START = 3 * SAMPLE_RATE;
+  const END = 20 * SAMPLE_RATE;
+  /** How far apart the two may be, and how many may be further. */
+  const FAIR_DB = 2;
+  const UNFAIR_SHARE = 0.05;
+
+  it(
+    "is fair with presets, and with the highs turned all the way up",
+    { timeout: 120_000 },
+    async () => {
+      const differences: number[] = [];
+      for (const name of realVocals.filter(isSong)) {
+        const take = readRealVocal(name).subarray(0, END);
+        const vocal = arraySource(take);
+        const voice = drain(studyVoice(vocal));
+        const levels = chooseLevels({ loudness: loudnessOf([take]) }, null);
+        for (const id of ["natural", "worship-hall", "trap-snap"]) {
+          const preset = presets.find((candidate) => candidate.id === id);
+          if (!preset) throw new Error(`There is no preset ${id}.`);
+          const bright = withParam(preset.modules, "eq", "highShelfDb", 12);
+          for (const modules of [preset.modules, bright]) {
+            const song = { vocal, voice, levels, modules, mix: { vocalTrimDb: preset.trimDb } };
+            const loudness = async (hearsOriginal: boolean) => {
+              const output = await renderSong({ ...song, hearsOriginal, to: take.length });
+              return loudnessOf(output.map((channel) => channel.subarray(START)));
+            };
+            differences.push(Math.abs((await loudness(true)) - (await loudness(false))));
+          }
+        }
+      }
+      const unfair = differences.filter((difference) => difference > FAIR_DB);
+      expect(unfair.length / differences.length, `apart: ${unfair.join(", ")}`).toBeLessThanOrEqual(
+        UNFAIR_SHARE,
+      );
+    },
+  );
 });
