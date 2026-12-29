@@ -1,8 +1,11 @@
 /** From the page to the player worklet. `id` tells one playback from the next. */
 export type PlayerCommand =
-  /** Replaces whatever is playing. Audio arrives through `port`. */
+  /** Announces what comes next. Audio arrives through `port`. What is playing goes on until then. */
   | { readonly type: "open"; readonly id: number; readonly port: MessagePort }
-  /** Plays from context frame `atFrame`, or as soon as there is audio if it is null. */
+  /**
+   * Plays as if from context frame `atFrame`, even if that is in the past, or as soon as there is
+   * audio if it is null.
+   */
   | { readonly type: "start"; readonly id: number; readonly atFrame: number | null }
   | { readonly type: "stop" };
 

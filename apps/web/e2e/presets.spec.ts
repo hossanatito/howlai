@@ -1,4 +1,5 @@
 import { presets } from "@howlsai/presets";
+import type { Page } from "@playwright/test";
 import { likeness, noteAt, song, sungNotes, writeWav } from "./audio";
 import { expect, test, wavUpload } from "./studio";
 
@@ -60,6 +61,35 @@ test("switching presets while playing keeps the song in place", async ({ studio 
     expect(await seconds()).toBeLessThan(before + 4);
     await expect(studio.button("Pause")).toBeVisible();
   }
+});
+
+test("switching presets while playing does not interrupt the beat", async ({ studio }) => {
+  await tapOutput(studio.page);
+  await studio.open();
+  const tone = Float32Array.from(
+    { length: 30 * RATE },
+    (_, i) => 0.25 * Math.sin((2 * Math.PI * 200 * i) / RATE),
+  );
+  // The singer is long done, and even the largest room is silent, when the switching begins.
+  await studio.upload("Upload vocal", wavUpload("Word.wav", wavOf(sungNotes([60], 0.5, RATE))));
+  await studio.upload("Add beat", wavUpload("Tone.wav", wavOf(tone)));
+  await studio.button("Play").click();
+  const position = studio.slider("Playback position");
+  const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
+  await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
+  const from = (await heard(studio.page)).length;
+  for (const { name } of [...presets, ...presets]) {
+    await studio.sound(name).click();
+    await studio.page.waitForTimeout(250);
+  }
+  const output = (await heard(studio.page)).slice(from);
+  expect(output.length).toBeGreaterThan(3 * RATE);
+
+  // Every sample of a tone follows from the two before it. Any gap or jump breaks that.
+  const next = 2 * Math.cos((2 * Math.PI * 200) / RATE);
+  const breaks = output.map((v, i) => (i < 2 ? 0 : v - next * output[i - 1] + output[i - 2]));
+  expect(loudest(Float32Array.from(output))).toBeGreaterThan(0.1);
+  expect(loudest(Float32Array.from(breaks))).toBeLessThan(0.001);
 });
 
 test("the gate quiets the room between words", async ({ studio }) => {
@@ -127,3 +157,37 @@ test("a take that the last version studied is studied again", async ({ studio, p
   });
   await expect.poll(study).toEqual(current);
 });
+
+/** Listens in on what the page plays, from its next load on. */
+async function tapOutput(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const tap = `registerProcessor("tap", class extends AudioWorkletProcessor {
+      process([input]) {
+        if (input.length > 0) this.port.postMessage(input[0].slice());
+        return true;
+      }
+    });`;
+    const module = URL.createObjectURL(new Blob([tap], { type: "text/javascript" }));
+    const heard: number[] = [];
+    Object.assign(window, { heard });
+    type Connect = (this: AudioNode, to: AudioNode) => AudioNode;
+    const connect = Reflect.get(AudioNode.prototype, "connect") as Connect;
+    const connectAndListen: Connect = function (to) {
+      const { context } = this;
+      if (to === context.destination) {
+        void context.audioWorklet.addModule(module).then(() => {
+          const node = new AudioWorkletNode(context, "tap");
+          node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => heard.push(...data);
+          connect.call(this, node);
+        });
+      }
+      return connect.call(this, to);
+    };
+    Object.assign(AudioNode.prototype, { connect: connectAndListen });
+  });
+}
+
+/** Everything played since the page was loaded, on the left side. */
+function heard(page: Page): Promise<number[]> {
+  return page.evaluate(() => (window as unknown as { heard: number[] }).heard);
+}

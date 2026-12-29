@@ -88,25 +88,27 @@ describe("player worklet", () => {
     expect(worklet.run(1)).toEqual([silence(128), silence(128)]);
   });
 
-  it("drops the old stream when a new one opens", () => {
+  it("forgets a stream that was never heard when a new one opens", () => {
     stream.deliver(chunk(0, 4_000));
-    worklet.send({ type: "start", id: 1, atFrame: null });
-    worklet.run(2);
     const next = open(2);
-    expect(stream.sent).toContainEqual({ type: "stop" });
+    expect(stream.sent).toEqual([{ type: "stop" }]);
     expect(stream.closed).toBe(true);
     next.deliver(chunk(2_000, 3_000));
     worklet.send({ type: "start", id: 1, atFrame: null });
     expect(worklet.run(1)).toEqual([silence(128), silence(128)]);
   });
 
-  it("stops at once when asked", () => {
-    stream.deliver(chunk(0, 4_000));
+  it("fades out quickly when asked to stop", () => {
+    stream.deliver(steady(0, 4_000, 0.5));
     worklet.send({ type: "start", id: 1, atFrame: null });
     worklet.run(2);
     worklet.send({ type: "stop" });
-    expect(worklet.run(1)).toEqual([silence(128), silence(128)]);
+    expect(stream.sent.at(-1)).toEqual({ type: "stop" });
     expect(stream.closed).toBe(true);
+    const [left] = worklet.run(8);
+    expect(largestStep([0.5, ...left])).toBeLessThan(0.002);
+    // 10 ms, rounded up to the next step.
+    expect(left.subarray(512)).toEqual(silence(512));
   });
 
   it("plays a mono stream on both sides", () => {
@@ -114,4 +116,103 @@ describe("player worklet", () => {
     worklet.send({ type: "start", id: 1, atFrame: null });
     expect(worklet.run(1)).toEqual([audio[0].slice(0, 128), audio[0].slice(0, 128)]);
   });
+
+  describe("changing over to another stream", () => {
+    beforeEach(() => {
+      stream.deliver(chunk(0, 4_000));
+      worklet.send({ type: "start", id: 1, atFrame: null });
+      worklet.run(4);
+    });
+
+    it("goes on with the old one until the new one is ready", () => {
+      const next = open(2);
+      expect(worklet.run(2)).toEqual(cut(512, 768));
+      next.deliver(chunk(0, 1_000));
+      expect(worklet.run(2)).toEqual(cut(768, 1_024));
+      expect(stream.closed).toBe(false);
+      worklet.send({ type: "start", id: 2, atFrame: null });
+      worklet.run(1);
+      expect(stream.sent.at(-1)).toEqual({ type: "stop" });
+      expect(stream.closed).toBe(true);
+      expect(worklet.sent.at(-1)).toEqual({ type: "started", id: 2, contextFrame: 1_024 });
+      worklet.run(3);
+      expect(worklet.run(2)).toEqual(cut(512, 768));
+    });
+
+    it("cannot be heard when both play the same at the same time", () => {
+      const next = open(2);
+      // It begins with frame 512 of the song, and is only ready after that has been played.
+      const [before] = worklet.run(2);
+      next.deliver({ ...chunk(512, 4_000), position: 0 });
+      worklet.send({ type: "start", id: 2, atFrame: 512 });
+      const [after] = worklet.run(8);
+      [...before, ...after].forEach((value, i) => {
+        expect(value).toBeCloseTo(audio[0][512 + i], 6);
+      });
+      expect(stream.closed).toBe(true);
+    });
+
+    it("lets a new one that is late catch up first", () => {
+      const next = open(2);
+      next.deliver(chunk(0, 200));
+      worklet.send({ type: "start", id: 2, atFrame: 0 });
+      expect(worklet.run(4)).toEqual(cut(512, 1_024));
+      expect(next.sent).toContainEqual({ type: "played", position: 1_024 });
+      expect(stream.closed).toBe(false);
+      next.deliver(chunk(200, 3_000));
+      worklet.run(1);
+      expect(stream.closed).toBe(true);
+    });
+
+    it("ends if the new one is over by then", () => {
+      const next = open(2);
+      next.deliver(chunk(0, 200, true));
+      worklet.send({ type: "start", id: 2, atFrame: 0 });
+      worklet.run(1);
+      expect(worklet.sent.at(-1)).toEqual({ type: "ended", id: 2 });
+      worklet.run(4);
+      expect(worklet.run(1)).toEqual([silence(128), silence(128)]);
+    });
+
+    it("stops both when asked to", () => {
+      const next = open(2);
+      worklet.send({ type: "stop" });
+      expect([stream.closed, next.closed]).toEqual([true, true]);
+      worklet.run(4);
+      expect(worklet.run(1)).toEqual([silence(128), silence(128)]);
+    });
+
+    it("never jumps, however fast the changes come", () => {
+      const output: number[] = [];
+      const run = (quanta: number) => output.push(...worklet.run(quanta)[0]);
+      let port = open(2);
+      port.deliver(steady(0, 4_000, 0.5));
+      worklet.send({ type: "start", id: 2, atFrame: null });
+      worklet.run(4);
+      run(1);
+      for (const [index, value] of [-0.5, 0.25, 0.5].entries()) {
+        port = open(3 + index);
+        port.deliver(steady(0, 4_000, value));
+        worklet.send({ type: "start", id: 3 + index, atFrame: null });
+        run(2);
+      }
+      run(4);
+      expect(largestStep(output)).toBeLessThan(0.005);
+      expect(output.at(-1)).toBe(0.5);
+    });
+  });
 });
+
+/** A chunk that holds one value, so that any jump can be seen. */
+function steady(from: number, to: number, value: number) {
+  const channel = new Float32Array(to - from).fill(value);
+  return { type: "chunk", position: from, channels: [channel, channel], last: false };
+}
+
+function largestStep(signal: ArrayLike<number>): number {
+  let largest = 0;
+  for (let i = 1; i < signal.length; i++) {
+    largest = Math.max(largest, Math.abs(signal[i] - signal[i - 1]));
+  }
+  return largest;
+}

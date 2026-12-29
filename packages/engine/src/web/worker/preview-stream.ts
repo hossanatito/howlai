@@ -8,9 +8,11 @@ import { openSession, type OpenSession, type SessionDeps } from "./open-session"
 
 const FRAMES_PER_CHUNK = 2_048;
 
-/** Runs at most one preview. Starting another ends the one before. */
+/** Runs the preview, and the one before it for as long as the player still needs that. */
 export class PreviewHost {
   private current: PreviewStream | null = null;
+  /** Those that may still be open, oldest first. */
+  private readonly streams: PreviewStream[] = [];
   private starts = 0;
 
   constructor(private readonly deps: SessionDeps) {}
@@ -18,7 +20,7 @@ export class PreviewHost {
   /** Resolves once enough is rendered to start playing. */
   async start(params: StartPreviewParams): Promise<void> {
     const start = ++this.starts;
-    this.current?.close();
+    // From here on, a change is for the new one, which cannot take it yet.
     this.current = null;
     const session = await openSession(this.deps, params.session, {
       mode: params.mode,
@@ -29,6 +31,9 @@ export class PreviewHost {
       throw new EngineError("cancelled");
     }
     this.current = new PreviewStream(session, params);
+    this.streams.push(this.current);
+    // The player closes the one before when it changes over. By now it has forgotten any older one.
+    if (this.streams.length > 2) this.streams.shift()?.close();
   }
 
   /** Changes what is rendered from now on. Returns false if playback has to be restarted instead. */

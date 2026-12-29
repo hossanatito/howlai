@@ -6,7 +6,7 @@ import { VOICE_HOP_FRAMES } from "../core/voice/analysis";
 import { studyVoice } from "../core/voice/study";
 import { drain } from "./drain";
 import { loudnessOf } from "./loudness-of";
-import { readRealVocal, realVocals } from "./real-vocals";
+import { isSong, readRealVocal, realVocals } from "./real-vocals";
 import { renderSong } from "./render-song";
 import { noise } from "./signals";
 import { arraySource } from "./sources";
@@ -74,9 +74,9 @@ describe.skipIf(realVocals.length === 0)("levelling real singing", () => {
     // High notes that stick out get limited, which leaves such a take a little quieter.
     expect(loudnessOf(original)).toBeGreaterThan(-17);
     expect(loudnessOf(original)).toBeLessThan(-15.9);
-    // In long pauses there is only the beat, at -18.
+    // In long pauses there is only the beat, at -18. Under a whisper it is softer still.
     for (const song of [mix, ducked]) {
-      expect(loudnessOf(song)).toBeGreaterThan(-17);
+      expect(loudnessOf(song)).toBeGreaterThan(isSong(name) ? -16 : -18);
       expect(loudnessOf(song)).toBeLessThan(-12);
     }
   });

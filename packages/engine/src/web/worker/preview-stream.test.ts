@@ -153,6 +153,31 @@ describe("PreviewHost", () => {
     expect(received(newer).length).toBeGreaterThan(0);
   });
 
+  it("goes on with a preview until the player has the next one and lets go", async () => {
+    await start();
+    const next = new InstantPort();
+    await start({ port: next as unknown as MessagePort });
+    port.deliver({ type: "played", position: 3_000 });
+    expect(received().length).toBeGreaterThanOrEqual(7_800);
+    port.deliver({ type: "stop" });
+    expect(port.closed).toBe(true);
+    expect(received(next).length).toBeGreaterThan(0);
+    expect(host.update({ mix, modules: [] })).toBe(true);
+  });
+
+  it("does not apply a change to the old preview while the next one is on its way", async () => {
+    await start();
+    const next = start({ port: new InstantPort() as unknown as MessagePort });
+    expect(host.update({ mix, modules: [] })).toBe(false);
+    await next;
+  });
+
+  it("closes a preview that the player forgot about", async () => {
+    await start();
+    for (let i = 0; i < 2; i++) await start({ port: new InstantPort() as unknown as MessagePort });
+    expect(port.closed).toBe(true);
+  });
+
   it("stops rendering once the player stops", async () => {
     await start();
     const before = received().length;

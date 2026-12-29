@@ -1,11 +1,14 @@
 /**
  * Plays audio that the engine worker renders ahead of time. The clock never waits: a chunk that
- * arrives late leaves a gap, and what follows stays in time.
+ * arrives late leaves a gap, and what follows stays in time. One stream follows another without a
+ * break: the old one is heard until the new one is ready.
  *
  * @import { PlayerChunk, PlayerCommand, PlayerEvent, PlayerFeedback } from "../player-protocol"
  */
 
 const FRAMES_PER_REPORT = 1_024;
+/** How long one stream takes to fade into the next, or to silence. */
+const FADE_SECONDS = 0.01;
 
 /**
  * @typedef {object} Stream
@@ -14,7 +17,8 @@ const FRAMES_PER_REPORT = 1_024;
  * @property {PlayerChunk[]} chunks
  * @property {boolean} isStarted
  * @property {number | null} startFrame The context frame the stream begins on, once known.
- * @property {boolean} isAnnounced
+ * @property {boolean} isHeard
+ * @property {number} level From 0 to 1.
  * @property {number} nextReport
  * @property {number} end
  */
@@ -22,18 +26,26 @@ const FRAMES_PER_REPORT = 1_024;
 class PlayerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    /** @type {Stream | null} */
+    /** What the page asked for last. @type {Stream | null} */
     this.stream = null;
+    /** What is heard until that is ready. @type {Stream | null} */
+    this.previous = null;
+    /** What is fading away. @type {Stream[]} */
+    this.leaving = [];
     this.port.onmessage = (/** @type {{ data: PlayerCommand }} */ { data }) => this.obey(data);
   }
 
   /** @param {PlayerCommand} command */
   obey(command) {
     if (command.type === "open") {
-      this.close();
-      this.open(command.id, command.port);
+      if (this.stream?.isHeard) this.previous = this.stream;
+      else this.letGo(this.stream);
+      this.stream = this.open(command.id, command.port);
     } else if (command.type === "stop") {
-      this.close();
+      this.letGo(this.previous);
+      this.letGo(this.stream);
+      this.previous = null;
+      this.stream = null;
     } else if (this.stream?.id === command.id) {
       this.stream.isStarted = true;
       this.stream.startFrame = command.atFrame;
@@ -52,7 +64,8 @@ class PlayerProcessor extends AudioWorkletProcessor {
       chunks: [],
       isStarted: false,
       startFrame: null,
-      isAnnounced: false,
+      isHeard: false,
+      level: 1,
       nextReport: FRAMES_PER_REPORT,
       end: Infinity,
     };
@@ -60,14 +73,19 @@ class PlayerProcessor extends AudioWorkletProcessor {
       stream.chunks.push(data);
       if (data.last) stream.end = data.position + data.channels[0].length;
     };
-    this.stream = stream;
+    return stream;
   }
 
-  close() {
-    if (!this.stream) return;
-    this.stream.port.postMessage(/** @type {PlayerFeedback} */ ({ type: "stop" }));
-    this.stream.port.close();
-    this.stream = null;
+  /**
+   * Tells the engine to stop. What has already arrived is enough to fade away.
+   *
+   * @param {Stream | null} stream
+   */
+  letGo(stream) {
+    if (!stream) return;
+    stream.port.postMessage(/** @type {PlayerFeedback} */ ({ type: "stop" }));
+    stream.port.close();
+    if (stream.isHeard) this.leaving.push(stream);
   }
 
   /** @param {PlayerEvent} event */
@@ -80,36 +98,64 @@ class PlayerProcessor extends AudioWorkletProcessor {
    * @param {Float32Array[][]} outputs
    */
   process(_inputs, [output]) {
-    const { stream } = this;
-    if (!stream?.isStarted) return true;
-    if (stream.startFrame === null) {
-      if (stream.chunks.length === 0) return true;
-      stream.startFrame = currentFrame;
-    }
-
-    const position = currentFrame - stream.startFrame;
-    const nextPosition = position + output[0].length;
-    if (nextPosition <= 0) return true;
-    if (!stream.isAnnounced) {
-      stream.isAnnounced = true;
-      this.tell({ type: "started", id: stream.id, contextFrame: stream.startFrame });
-    }
-
-    for (const chunk of stream.chunks) copyOverlap(chunk, output, position);
-    while (stream.chunks.length > 0 && endOf(stream.chunks[0]) <= nextPosition) {
-      stream.chunks.shift();
-    }
-
-    if (nextPosition >= stream.end) {
-      this.tell({ type: "ended", id: stream.id });
-      this.close();
-    } else if (nextPosition >= stream.nextReport) {
-      stream.nextReport += FRAMES_PER_REPORT;
-      stream.port.postMessage(
-        /** @type {PlayerFeedback} */ ({ type: "played", position: nextPosition }),
-      );
+    if (this.stream && !this.stream.isHeard) this.tryToBegin(this.stream, output[0].length);
+    if (this.leaving.length > 0) this.fadeAway(output);
+    if (this.previous && this.play(this.previous, output)) this.previous = null;
+    if (this.stream?.isHeard && this.play(this.stream, output)) {
+      this.tell({ type: "ended", id: this.stream.id });
+      this.stream = null;
     }
     return true;
+  }
+
+  /**
+   * Begins the stream if it is time to, and there is something to take over with.
+   *
+   * @param {Stream} stream
+   * @param {number} frames
+   */
+  tryToBegin(stream, frames) {
+    if (!stream.isStarted) return;
+    if (stream.startFrame === null) {
+      if (stream.chunks.length === 0) return;
+      stream.startFrame = currentFrame;
+    }
+    const nextPosition = currentFrame - stream.startFrame + frames;
+    if (nextPosition <= 0) return;
+    if (this.previous) {
+      if (!reaches(stream, nextPosition)) {
+        moveOn(stream, nextPosition);
+        return;
+      }
+      this.letGo(this.previous);
+      this.previous = null;
+      stream.level = 0;
+    }
+    stream.isHeard = true;
+    this.tell({ type: "started", id: stream.id, contextFrame: stream.startFrame });
+  }
+
+  /**
+   * Adds a stream that is heard to the output. Returns true at its end.
+   *
+   * @param {Stream} stream
+   * @param {Float32Array[]} output
+   */
+  play(stream, output) {
+    const nextPosition = add(stream, output, 1);
+    if (nextPosition < stream.end) {
+      moveOn(stream, nextPosition);
+      return false;
+    }
+    stream.port.postMessage(/** @type {PlayerFeedback} */ ({ type: "stop" }));
+    stream.port.close();
+    return true;
+  }
+
+  /** @param {Float32Array[]} output */
+  fadeAway(output) {
+    for (const stream of this.leaving) add(stream, output, 0);
+    this.leaving = this.leaving.filter(({ level }) => level > 0);
   }
 }
 
@@ -119,19 +165,69 @@ function endOf(chunk) {
 }
 
 /**
- * Copies the part of `chunk` that falls into the output, whose first frame is at `position`.
+ * Whether there is audio up to `position`, or none to come.
+ *
+ * @param {Stream} stream
+ * @param {number} position
+ */
+function reaches(stream, position) {
+  const last = stream.chunks.at(-1);
+  return position >= stream.end || (last !== undefined && endOf(last) >= position);
+}
+
+/**
+ * Drops what lies before `position`, and has the engine render further.
+ *
+ * @param {Stream} stream
+ * @param {number} position
+ */
+function moveOn(stream, position) {
+  while (stream.chunks.length > 0 && endOf(stream.chunks[0]) <= position) stream.chunks.shift();
+  if (position < stream.nextReport) return;
+  stream.nextReport += FRAMES_PER_REPORT;
+  stream.port.postMessage(/** @type {PlayerFeedback} */ ({ type: "played", position }));
+}
+
+/**
+ * Adds what a stream plays now to the output, on its way to `targetLevel`. Returns its next position.
+ *
+ * @param {Stream} stream
+ * @param {Float32Array[]} output
+ * @param {number} targetLevel
+ */
+function add(stream, output, targetLevel) {
+  const frames = output[0].length;
+  const position = currentFrame - (stream.startFrame ?? currentFrame);
+  const step = Math.sign(targetLevel - stream.level) / (FADE_SECONDS * sampleRate);
+  for (const chunk of stream.chunks) addOverlap(chunk, output, position, stream.level, step);
+  stream.level = within01(stream.level + step * frames);
+  return position + frames;
+}
+
+/**
+ * Adds the part of `chunk` that falls into the output, whose first frame is at `position`.
  *
  * @param {PlayerChunk} chunk
  * @param {Float32Array[]} output
  * @param {number} position
+ * @param {number} level
+ * @param {number} step How much the level changes with every frame.
  */
-function copyOverlap(chunk, output, position) {
+function addOverlap(chunk, output, position, level, step) {
   const from = Math.max(position, chunk.position, 0);
   const to = Math.min(position + output[0].length, endOf(chunk));
   output.forEach((target, index) => {
     const source = chunk.channels[Math.min(index, chunk.channels.length - 1)];
-    for (let at = from; at < to; at++) target[at - position] = source[at - chunk.position];
+    for (let at = from; at < to; at++) {
+      const gain = within01(level + step * (at - position));
+      target[at - position] += source[at - chunk.position] * gain;
+    }
   });
+}
+
+/** @param {number} level */
+function within01(level) {
+  return Math.min(1, Math.max(0, level));
 }
 
 registerProcessor("howlsai-player", PlayerProcessor);

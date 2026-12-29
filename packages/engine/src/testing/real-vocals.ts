@@ -15,6 +15,11 @@ export const realVocals: readonly string[] = folder
   ? readdirSync(folder).filter((name) => name.endsWith(".wav"))
   : [];
 
+/** Whether VocalSet calls this a song. The rest are exercises, which can swing from a whisper to a shout. */
+export function isSong(name: string): boolean {
+  return /caro|dona|row/.test(name);
+}
+
 /** Reads a recording as one channel at the engine's rate. */
 export function readRealVocal(name: string): Float32Array {
   const bytes = readFileSync(path.join(folder, name));

@@ -43,8 +43,8 @@ export class PlaybackNode {
   }
 
   /**
-   * Gets audio ready, ending whatever was playing. Returns false if `stop` or another `prepare`
-   * came in the meantime.
+   * Gets audio ready. Whatever is playing goes on until `start` or `stop`. Returns false if `stop` or
+   * another `prepare` came in the meantime.
    */
   async prepare(request: PlaybackRequest): Promise<boolean> {
     const id = ++this.current;

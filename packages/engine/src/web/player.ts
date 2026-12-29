@@ -53,24 +53,11 @@ export class EnginePlayer implements Player {
   }
 
   async play(session: RenderSession, fromFrame: number): Promise<void> {
-    const attempt = ++this.latest;
     this.session = session;
     this.startFrame = fromFrame;
     this.startedAt = null;
     this.isPlaying = true;
-    try {
-      // Browsers only let a click start audio, so this comes before anything that waits.
-      const context = (this.context ??= this.openContext());
-      void context.resume();
-      const node = await (this.node ??= this.createNode(context));
-      if (attempt !== this.latest) return;
-      const request = { session, mode: "mix", fromFrame, leadSeconds: LEAD_SECONDS } as const;
-      if (await node.prepare(request)) node.start(null);
-    } catch (reason) {
-      if (attempt !== this.latest) return;
-      this.isPlaying = false;
-      throw reason;
-    }
+    await this.begin(session, fromFrame, null);
   }
 
   pause(): number {
@@ -87,7 +74,7 @@ export class EnginePlayer implements Player {
     const isApplied = await this.rpc.call("updatePreview", { mix, modules });
     if (isApplied || attempt !== this.latest) return;
     // Another change may have come while this one was on its way.
-    await this.play(this.session, this.position);
+    await this.changeOver(this.session);
   }
 
   onStopped(listener: (position: number) => void): () => void {
@@ -102,6 +89,41 @@ export class EnginePlayer implements Player {
     this.node = null;
   }
 
+  /** Starts anew without a break: the song goes on in time, and so does the clock. */
+  private async changeOver(session: RenderSession): Promise<void> {
+    if (!this.context || this.startedAt === null) {
+      await this.play(session, this.startFrame);
+      return;
+    }
+    const { currentTime, sampleRate } = this.context;
+    const atFrame = Math.round(currentTime * sampleRate);
+    const seconds = atFrame / sampleRate - this.startedAt;
+    await this.begin(session, this.startFrame + Math.round(seconds * SAMPLE_RATE), atFrame);
+  }
+
+  /** Has the engine render from `fromFrame`, to be heard on context frame `atFrame` or right away. */
+  private async begin(
+    session: RenderSession,
+    fromFrame: number,
+    atFrame: number | null,
+  ): Promise<void> {
+    const attempt = ++this.latest;
+    try {
+      // Browsers only let a click start audio, so this comes before anything that waits.
+      const context = (this.context ??= this.openContext());
+      void context.resume();
+      const node = await (this.node ??= this.createNode(context));
+      if (attempt !== this.latest) return;
+      const request = { session, mode: "mix", fromFrame, leadSeconds: LEAD_SECONDS } as const;
+      if (await node.prepare(request)) node.start(atFrame);
+    } catch (reason) {
+      if (attempt !== this.latest) return;
+      // What was playing before goes on until it is told to stop.
+      this.stopByItself();
+      throw reason;
+    }
+  }
+
   private openContext(): AudioContext {
     const context = new AudioContext({ latencyHint: "playback" });
     context.addEventListener("statechange", () => {
@@ -114,7 +136,7 @@ export class EnginePlayer implements Player {
   private async createNode(context: AudioContext): Promise<PlaybackNode> {
     const node = await PlaybackNode.create(context, this.rpc);
     node.onStarted = (contextFrame) => {
-      this.startedAt = contextFrame / context.sampleRate;
+      this.startedAt ??= contextFrame / context.sampleRate;
     };
     node.onEnded = () => {
       this.stopByItself();
@@ -133,9 +155,13 @@ export class EnginePlayer implements Player {
     this.isPlaying = false;
     this.startFrame = position;
     this.startedAt = null;
-    void this.node?.then((node) => {
-      if (!this.isPlaying) node.stop();
-    });
+    this.node?.then(
+      (node) => {
+        if (!this.isPlaying) node.stop();
+      },
+      // `play` has already said so.
+      () => undefined,
+    );
     setTimeout(() => {
       if (!this.isPlaying) void this.context?.suspend();
     }, IDLE_MS);
