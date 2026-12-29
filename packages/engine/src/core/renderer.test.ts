@@ -13,7 +13,7 @@ import { NO_VOICE } from "./voice/analysis";
 /** Passes the voice on, a little later. */
 const voiceDelay: ModuleDefinition = { ...testDelay, type: "voice-delay", stage: "voice" };
 const registry = createRegistry([testGain, testDelay, testEcho, testPosition, voiceDelay]);
-const unity: MixSettings = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
+const unity: MixSettings = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
 
 const build = (options: Partial<RendererOptions>) =>
   createRenderer({
@@ -25,6 +25,7 @@ const build = (options: Partial<RendererOptions>) =>
     mode: "mix",
     voice: NO_VOICE,
     levels: null,
+    vocalPeaks: null,
     ...options,
   });
 
@@ -176,7 +177,7 @@ describe("rendering in pieces", () => {
   const options = {
     vocal: arraySource(noise(20_000, 0.4, 1)),
     beat: arraySource(noise(24_000, 0.4, 2), noise(24_000, 0.4, 3)),
-    mix: { vocalOffsetFrames: -777, beatGainDb: -3, beatMuted: false },
+    mix: { vocalOffsetFrames: -777, beatGainDb: -3, beatMuted: false, duckDb: 0 },
     modules: [use("test-gain", { gainDb: 3 }), use("test-delay", { frames: 480 })],
   };
 
@@ -263,6 +264,77 @@ describe("voice effects", () => {
       registry: createRegistry([spy("voice"), spy("sound")]),
     });
     expect(seen).toEqual(["voice", voice, "sound", NO_VOICE]);
+  });
+});
+
+describe("ducking", () => {
+  const SECOND = 48_000;
+  /** Shows the gain of the beat in what comes out. */
+  const steady = new Float32Array(5 * SECOND).fill(0.5);
+  const beat = arraySource(steady, steady);
+  /** The waveform says that there is a word from 0.5 to 1.5 seconds. The take itself is silent. */
+  const vocal = arraySource(silence(2 * SECOND));
+  const vocalPeaks = Float32Array.from({ length: Math.ceil((2 * SECOND) / 1_024) }, (_, peak) => {
+    const seconds = (peak * 1_024) / SECOND;
+    return seconds >= 0.5 && seconds < 1.5 ? 0.5 : 0;
+  });
+  const sources = { vocal, beat, vocalPeaks };
+  const ducked = { ...unity, duckDb: 6 };
+  const inDb = (value: number) => 20 * Math.log10(value / 0.5);
+
+  it("turns the beat down while there is a voice, and not after", async () => {
+    const mix = { ...ducked, vocalOffsetFrames: SECOND };
+    const [left, right] = renderAll(await build({ ...sources, mix }));
+    expect(right).toEqual(left);
+    expect(left[0]).toBe(0.5);
+    expect(left[1.4 * SECOND]).toBe(0.5);
+    expect(inDb(left[1.7 * SECOND])).toBeCloseTo(-6, 1);
+    expect(inDb(left[2.5 * SECOND])).toBeCloseTo(-6, 1);
+    expect(inDb(left[4.5 * SECOND])).toBeCloseTo(0, 1);
+  });
+
+  it("listens to the voice at the level it is played at", async () => {
+    const quiet = vocalPeaks.map((peak) => peak / 20);
+    const levels = { vocalDb: 20, beatDb: 0 };
+    const at = async (options: Partial<RendererOptions>) =>
+      renderAll(await build({ ...sources, vocalPeaks: quiet, mix: ducked, ...options }))[0][SECOND];
+    expect(await at({ levels: null })).toBe(0.5);
+    expect(inDb(await at({ levels }))).toBeCloseTo(-6, 1);
+  });
+
+  it.each([
+    ["at 0 dB", { mix: unity }],
+    ["without a vocal", { mix: ducked, vocal: null }],
+    ["while recording", { mix: ducked, mode: "beat" }],
+    ["when the waveform is not known", { mix: ducked, vocalPeaks: null }],
+  ] as const)("leaves the beat alone %s", async (_, options) => {
+    expect(renderAll(await build({ ...sources, ...options }))[0]).toEqual(steady);
+  });
+
+  it("gives the same audio in pieces and from the middle", async () => {
+    const [whole] = renderAll(await build({ ...sources, mix: ducked }));
+    expect(renderAll(await build({ ...sources, mix: ducked }), 333)[0]).toEqual(whole);
+    for (const from of [23_001, 60_000]) {
+      const [part] = renderAll(await build({ ...sources, mix: ducked }), 4_096, from);
+      expect(part).toEqual(whole.slice(from));
+    }
+  });
+
+  it.each([
+    ["the slider moves", { duckDb: 0 }],
+    ["the vocal is nudged", { duckDb: 12, vocalOffsetFrames: 24_000 }],
+  ])("does not click when %s", async (_, change) => {
+    const mix = { ...unity, duckDb: 12 };
+    const renderer = await build({ ...sources, mix });
+    const output = createBlock(2, 2 * SECOND);
+    const part = (from: number, to: number) => output.map((channel) => channel.subarray(from, to));
+    renderer.render(part(0, 36_000), 36_000);
+    renderer.updateMix({ ...mix, ...change });
+    renderer.render(part(36_000, 96_000), 60_000);
+    const steps = output[0].map((value, i) => (i > 0 ? Math.abs(value - output[0][i - 1]) : 0));
+    expect(inDb(output[0][35_999])).toBeLessThan(-11);
+    expect(loudest(steps)).toBeLessThan(0.01);
+    expect(output[0][36_600]).toBeCloseTo(0.5, 3);
   });
 });
 

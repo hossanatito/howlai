@@ -14,6 +14,7 @@ import {
 import { createStore, type StoreApi } from "zustand";
 import {
   clampBeatGain,
+  clampDuck,
   clampNudge,
   createProject,
   isMeasured,
@@ -117,6 +118,7 @@ export interface StudioState {
   readonly seek: (frame: number) => void;
   readonly setBeatGain: (decibels: number) => void;
   readonly setBeatMuted: (muted: boolean) => void;
+  readonly setDuck: (decibels: number) => void;
   readonly setNudge: (milliseconds: number) => void;
   readonly setPreset: (id: string) => void;
   readonly setKey: (key: SongKey | null) => void;
@@ -549,6 +551,9 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       },
       setBeatMuted: (beatMuted) => {
         edit({ beatMuted });
+      },
+      setDuck: (decibels) => {
+        edit({ duckDb: clampDuck(decibels) });
       },
       setNudge: (milliseconds) => {
         const nudgeMs = clampNudge(milliseconds);

@@ -18,8 +18,11 @@ export interface AudioAsset {
 /** Points at a stored asset. */
 export type AssetRef = Pick<AudioAsset, "id" | "channels" | "frames">;
 
-/** A stored asset to play. Its loudness decides how much louder or quieter it is played. */
-export type TrackRef = AssetRef & Pick<AudioAsset, "loudness">;
+/**
+ * A stored asset to play. Its loudness decides how much louder or quieter it is played, and the peaks
+ * of a vocal when the beat makes room for it.
+ */
+export type TrackRef = AssetRef & Pick<AudioAsset, "loudness" | "peaks">;
 
 /** Everything that decides how a project sounds. */
 export interface RenderSession {

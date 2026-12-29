@@ -18,7 +18,7 @@ const golden = (name: string) =>
 
 const vocal = arraySource(sine(220, 9_600, 0.4));
 const beat = arraySource(noise(12_000, 0.2, 1), noise(12_000, 0.2, 2));
-const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
+const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
 
 /** C, E, G and C again, each 200 ms long and 30 cents flat. */
 const phrase = Float32Array.from({ length: 160 }, (_, hop) => {
@@ -34,7 +34,7 @@ const cases: Record<
   "vocal-only": { beat: null, mix: inTime, modules: [] },
   "mix-with-offset": {
     beat,
-    mix: { vocalOffsetFrames: 1_200, beatGainDb: -6, beatMuted: false },
+    mix: { vocalOffsetFrames: 1_200, beatGainDb: -6, beatMuted: false, duckDb: 0 },
     modules: [use("test-gain", { gainDb: -3 }), use("test-delay", { frames: 256 })],
   },
   "echo-with-tail": {
@@ -47,6 +47,12 @@ const cases: Record<
     mix: { ...inTime, vocalOffsetFrames: 2_400 },
     modules: [],
     levels: { vocalDb: 6, beatDb: 9 },
+  },
+  "ducked-mix": {
+    beat,
+    mix: { ...inTime, vocalOffsetFrames: 4_800, duckDb: 6 },
+    modules: [],
+    vocalPeaks: new Float32Array(10).fill(0.4),
   },
   "hard-tune": {
     vocal: singer,
@@ -62,6 +68,7 @@ it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
     vocal,
     voice: NO_VOICE,
     levels: null,
+    vocalPeaks: null,
     ...cases[name],
     registry: createRegistry([pitchEffect, testGain, testDelay, testEcho]),
     mode: "mix",

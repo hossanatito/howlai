@@ -2,6 +2,7 @@ import { amplify, createBlock, type AudioBlock, type FrameSource } from "./audio
 import { createChain, type Chain } from "./chain";
 import { SAMPLE_RATE } from "./constants";
 import { toGain } from "./decibels";
+import { DuckCurve } from "./level/ducking";
 import type { TrackLevels } from "./level/levels";
 import { Limiter, LIMITER_LATENCY_FRAMES } from "./level/limiter";
 import type { ModuleRegistry } from "./module";
@@ -18,6 +19,8 @@ export interface MixSettings {
   readonly vocalOffsetFrames: number;
   readonly beatGainDb: number;
   readonly beatMuted: boolean;
+  /** How far the beat goes down while there is a voice, from 0. */
+  readonly duckDb: number;
 }
 
 /** "vocal" is the processed vocal alone, still in time with the beat. "beat" is for recording to. */
@@ -37,6 +40,8 @@ export interface RendererOptions {
    * getting too loud. Without them, the audio stays as it is.
    */
   readonly levels: TrackLevels | null;
+  /** The waveform of the vocal as it was recorded. Without it, the beat never goes down for it. */
+  readonly vocalPeaks: Float32Array | null;
 }
 
 /**
@@ -101,6 +106,11 @@ class TrackRenderer implements Renderer {
   private readonly vocalOut: AudioBlock;
   private readonly beatOut: AudioBlock;
   private readonly beatLevel: SmoothedValue;
+  /** Only in a mix: a singer who is recording hears the beat as it is. */
+  private readonly duckCurve: DuckCurve | null;
+  private readonly duckDepth: SmoothedValue;
+  /** Where in the song the curve begins. It follows the vocal when that is moved. */
+  private readonly duckStart: SmoothedValue;
   private readonly limiter: Limiter | null;
   /** The next frame to mix. With a limiter, that is ahead of what comes out. */
   private position = 0;
@@ -122,6 +132,12 @@ class TrackRenderer implements Renderer {
     this.vocalOut = createBlock(soundEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.beatOut = createBlock(this.beat?.channels ?? 1, MAX_BLOCK_FRAMES);
     this.beatLevel = new SmoothedValue(beatGain(options.mix), LEVEL_RAMP_FRAMES);
+    this.duckCurve =
+      vocal && this.beat && options.vocalPeaks
+        ? new DuckCurve(options.vocalPeaks, options.levels?.vocalDb ?? 0)
+        : null;
+    this.duckDepth = new SmoothedValue(duckDepth(options.mix), LEVEL_RAMP_FRAMES);
+    this.duckStart = new SmoothedValue(start, LEVEL_RAMP_FRAMES);
     this.limiter = options.levels && new Limiter(this.channels);
     this.seek(0);
   }
@@ -134,7 +150,7 @@ class TrackRenderer implements Renderer {
 
   seek(frame: number): void {
     this.position = frame;
-    this.beatLevel.snap();
+    for (const value of [this.beatLevel, this.duckDepth, this.duckStart]) value.snap();
     if (this.vocal) this.cueVocal(this.vocal);
     if (this.limiter) this.cueLimiter(this.limiter);
   }
@@ -153,7 +169,10 @@ class TrackRenderer implements Renderer {
 
   updateMix(mix: MixSettings): void {
     this.beatLevel.setTarget(beatGain(mix));
-    if (this.hasBeat) this.vocal?.moveTo(mix.vocalOffsetFrames);
+    this.duckDepth.setTarget(duckDepth(mix));
+    if (!this.hasBeat) return;
+    this.vocal?.moveTo(mix.vocalOffsetFrames);
+    this.duckStart.setTarget(mix.vocalOffsetFrames);
   }
 
   updateModules(modules: readonly PresetModule[]): boolean {
@@ -193,14 +212,25 @@ class TrackRenderer implements Renderer {
   private addBeat(beat: FrameSource, output: AudioBlock, frames: number): void {
     beat.read(this.position, this.beatOut, frames);
     for (let i = 0; i < frames; i++) {
-      const level = this.beatLevel.next();
+      const level = this.beatLevel.next() * this.nextDuckGain(this.position + i);
       for (let c = 0; c < output.length; c++) {
         output[c][i] += this.beatOut[Math.min(c, this.beatOut.length - 1)][i] * level;
       }
     }
   }
+
+  private nextDuckGain(position: number): number {
+    if (!this.duckCurve) return 1;
+    const start = this.duckStart.next();
+    return 1 - this.duckDepth.next() * this.duckCurve.at(position - start);
+  }
 }
 
 function beatGain({ beatGainDb, beatMuted }: MixSettings): number {
   return beatMuted ? 0 : toGain(beatGainDb);
+}
+
+/** The share of the beat that goes away when it is all the way down. */
+function duckDepth({ duckDb }: MixSettings): number {
+  return 1 - toGain(-duckDb);
 }

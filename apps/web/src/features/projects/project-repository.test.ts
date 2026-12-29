@@ -24,11 +24,12 @@ it("stores, lists and removes projects", async () => {
   expect(await projects.get(older.id)).toBeNull();
 });
 
-it("opens a project from before keys existed", async () => {
+it("opens a project from before keys and ducking existed", async () => {
   const projects = openProjectRepository();
   const project = { ...createProject(1_000), id: "old" };
   await projects.save(project);
-  const stored = Object.fromEntries(Object.entries(project).filter(([name]) => name !== "key"));
+  const isOld = ([name]: [string, unknown]) => name !== "key" && name !== "duckDb";
+  const stored = Object.fromEntries(Object.entries(project).filter(isOld));
   const database = await openDB("howlsai");
   await database.put("projects", stored);
   database.close();

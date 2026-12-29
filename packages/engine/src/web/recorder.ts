@@ -148,7 +148,12 @@ export class EngineRecorder implements Recorder {
     this.isStopRequested = false;
     requireMicrophone(session);
     if (beat) {
-      const mix = { vocalOffsetFrames: 0, beatGainDb: beat.gainDb, beatMuted: beat.muted };
+      const mix = {
+        vocalOffsetFrames: 0,
+        beatGainDb: beat.gainDb,
+        beatMuted: beat.muted,
+        duckDb: 0,
+      };
       await session.playback.prepare({
         session: { vocal: null, beat: beat.asset, mix, modules: [] },
         mode: "beat",

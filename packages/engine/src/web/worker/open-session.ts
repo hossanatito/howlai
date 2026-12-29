@@ -56,6 +56,7 @@ export async function openSession(
       registry: effects,
       mode,
       levels: isLevelled ? chooseLevels(vocal, beat) : null,
+      vocalPeaks: vocal?.peaks ?? null,
     });
     return { renderer, close };
   } catch (reason) {

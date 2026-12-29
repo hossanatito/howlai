@@ -778,11 +778,13 @@ describe("mixing", () => {
     await open({ vocal: oldVocal, beat });
     state().setBeatGain(-12);
     state().setBeatMuted(true);
+    state().setDuck(6);
     state().setNudge(40);
     expect(fakes.player.update.mock.lastCall?.[0].mix).toEqual({
       vocalOffsetFrames: 1_920,
       beatGainDb: -12,
       beatMuted: true,
+      duckDb: 6,
     });
     expect(fakes.log).toEqual([]);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -807,6 +809,14 @@ describe("mixing", () => {
     await open({ vocal: oldVocal, beat });
     state().setBeatGain(40);
     expect(state().project.beatGainDb).toBe(6);
+  });
+
+  it("keeps ducking within its limits", async () => {
+    await open({ vocal: oldVocal, beat });
+    state().setDuck(40);
+    expect(state().project.duckDb).toBe(12);
+    state().setDuck(-1);
+    expect(state().project.duckDb).toBe(0);
   });
 
   it("shows whether everything is saved", async () => {

@@ -45,6 +45,33 @@ test("a whisper and a loud beat come out well balanced", async ({ studio }) => {
   await expectBalance(studio);
 });
 
+test("the beat makes room for the voice", async ({ studio, page }) => {
+  const beatHz = 440;
+  const beat = Float32Array.from(
+    { length: 10 * RATE },
+    (_, frame) => 0.3 * Math.sin((2 * Math.PI * beatHz * frame) / RATE),
+  );
+  // The voice sings for three seconds, rests for four, and sings again.
+  const vocal = tone(10, -20).map((sample, i) => (i >= 3 * RATE && i < 7 * RATE ? 0 : sample));
+  await studio.upload("Add beat", wavUpload("Beat.wav", wavOf(beat)));
+  await studio.upload("Upload vocal", wavUpload("Vocal.wav", wavOf(vocal)));
+  const slider = studio.slider("Duck beat");
+  await expect(slider).toHaveAttribute("aria-valuetext", "3 dB");
+
+  /** How much weaker the beat is under the voice than in the rest, in dB. */
+  const dip = async () => {
+    const { wav } = await studio.export("Vocal + beat");
+    const beatAt = (from: number, to: number) =>
+      strength(wav.channels[0].subarray(from * RATE, to * RATE), beatHz, RATE);
+    return decibels(beatAt(5, 6) / beatAt(1, 2));
+  };
+  expect(Math.abs((await dip()) - 3)).toBeLessThan(0.3);
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Off");
+  expect(Math.abs(await dip())).toBeLessThan(0.05);
+});
+
 test("a loud mix stays under the ceiling", async ({ studio }) => {
   // Short beeps: once they are as loud as a voice, their peaks no longer fit in a file.
   const beeps = tone(3, 0).map((sample, frame) => (frame % 19_200 < 480 ? sample : 0));

@@ -4,6 +4,7 @@ export * from "./chain";
 export * from "./constants";
 export * from "./decibels";
 export * from "./effects";
+export * from "./level/ducking";
 export * from "./level/levels";
 export * from "./level/limiter";
 export * from "./level/loudness";

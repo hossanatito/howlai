@@ -98,6 +98,12 @@ describe("project", () => {
     expect(session).toMatchObject({ vocal: { loudness: -20 }, beat: { loudness: -20 } });
   });
 
+  it("makes the beat go down by 3 dB for the voice, unless told otherwise", () => {
+    const duckDb = (project: Project) => toRenderSession(project, true).mix.duckDb;
+    expect(duckDb(blank)).toBe(3);
+    expect(duckDb({ ...blank, duckDb: 0 })).toBe(0);
+  });
+
   it("leaves out voice effects while the voice is not known", () => {
     const project = { ...blank, vocal, presetId: "hard-tune" };
     expect(toRenderSession(project, false).modules).toEqual([]);

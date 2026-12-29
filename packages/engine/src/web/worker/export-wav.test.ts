@@ -25,7 +25,7 @@ const pcm24Noise = (frames: number, scale: number, seed: number) =>
   noise(frames, scale, seed).map((value) => Math.round(value * 2 ** 23) / 2 ** 23);
 
 const tone = pcm24(50_001);
-const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false };
+const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
 
 interface SetUp {
   vocal?: Float32Array;
@@ -109,6 +109,19 @@ describe("exportWav", () => {
       const audio = await exportOf({ vocal: quiet, ...sources }, changes);
       const spoken = audio.map((channel) => channel.slice(0, quiet.length));
       expect(Math.abs(loudnessOf(spoken) - expected)).toBeLessThan(0.3);
+    });
+
+    it("goes down for the beat while there is a voice", async () => {
+      const beatAlone = async (duckDb: number) => {
+        const changes = { mix: { ...mix, duckDb } };
+        const [left] = await exportOf({ vocal: quiet, beat: loud }, changes);
+        const [voice] = await exportOf(
+          { vocal: quiet, beat: loud },
+          { mix: { ...mix, beatMuted: true } },
+        );
+        return loudnessOf([left.map((value, i) => value - voice[i])]);
+      };
+      expect((await beatAlone(6)) - (await beatAlone(0))).toBeCloseTo(-6, 0);
     });
 
     it("never goes over the ceiling", async () => {

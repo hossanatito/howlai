@@ -25,11 +25,12 @@ const open = (audio: Float32Array, params: ParamValues) =>
     vocal: arraySource(audio),
     voice: drain(studyVoice(arraySource(audio))),
     beat: null,
-    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false },
+    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 },
     modules: [use("pitch", params)],
     registry: createRegistry([pitchEffect]),
     mode: "mix",
     levels: null,
+    vocalPeaks: null,
   });
 
 function play(renderer: Renderer, frames: number): Float32Array {

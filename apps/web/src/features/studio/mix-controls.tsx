@@ -2,15 +2,18 @@ import { MAX_NUDGE_MS } from "@howlsai/engine";
 import { Button } from "@/components/ui/button";
 import { LabeledSlider } from "@/components/labeled-slider";
 import { Switch } from "@/components/ui/switch";
-import { MAX_BEAT_GAIN_DB, MIN_BEAT_GAIN_DB } from "../projects/project";
+import { MAX_BEAT_GAIN_DB, MAX_DUCK_DB, MIN_BEAT_GAIN_DB } from "../projects/project";
 import { useStudio } from "./studio-context";
 
 /** How the vocal and the beat sit together. Only shown when there is a beat. */
 export function MixControls() {
-  const { vocal, beat, beatGainDb, beatMuted, nudgeMs } = useStudio((state) => state.project);
+  const { vocal, beat, beatGainDb, beatMuted, duckDb, nudgeMs } = useStudio(
+    (state) => state.project,
+  );
   const isIdle = useStudio((state) => state.phase === "idle");
   const setBeatGain = useStudio((state) => state.setBeatGain);
   const setBeatMuted = useStudio((state) => state.setBeatMuted);
+  const setDuck = useStudio((state) => state.setDuck);
   const setNudge = useStudio((state) => state.setNudge);
   const removeBeat = useStudio((state) => state.removeBeat);
 
@@ -34,6 +37,18 @@ export function MixControls() {
           isFilled
           onValueChange={setBeatGain}
         />
+        {vocal && (
+          <LabeledSlider
+            label="Duck beat"
+            value={duckDb}
+            valueText={duckDb === 0 ? "Off" : `${duckDb} dB`}
+            min={0}
+            max={MAX_DUCK_DB}
+            step={0.5}
+            isFilled
+            onValueChange={setDuck}
+          />
+        )}
         <label className="mt-4 flex items-center gap-3">
           <Switch checked={beatMuted} onCheckedChange={setBeatMuted} />
           Mute beat

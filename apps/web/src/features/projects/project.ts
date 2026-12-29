@@ -12,8 +12,10 @@ import { presets } from "@howlsai/presets";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
+export const MAX_DUCK_DB = 12;
 
 const DEFAULT_NAME = "Untitled take";
+const DEFAULT_DUCK_DB = 3;
 const FRAMES_PER_MS = SAMPLE_RATE / 1_000;
 
 export interface Beat extends AudioAsset {
@@ -42,6 +44,8 @@ export interface Project {
   readonly isSungToBeat: boolean;
   readonly beatGainDb: number;
   readonly beatMuted: boolean;
+  /** How far the beat goes down while there is a voice. */
+  readonly duckDb: number;
   readonly presetId: string;
   /** The key to tune to, or null for the nearest note, whichever that is. */
   readonly key: SongKey | null;
@@ -61,6 +65,7 @@ export function createProject(now = Date.now()): Project {
     isSungToBeat: false,
     beatGainDb: 0,
     beatMuted: false,
+    duckDb: DEFAULT_DUCK_DB,
     presetId: presets[0].id,
     key: null,
     pendingTake: null,
@@ -69,7 +74,8 @@ export function createProject(now = Date.now()): Project {
 
 /** Fills in what a project from an older version does not have. */
 export function completeProject(stored: Project): Project {
-  return { ...stored, key: (stored as Partial<Project>).key ?? null };
+  const { key, duckDb } = stored as Partial<Project>;
+  return { ...stored, key: key ?? null, duckDb: duckDb ?? DEFAULT_DUCK_DB };
 }
 
 /** Puts in a new take, placed by the given offset and nudge if it was sung to the beat. */
@@ -135,12 +141,12 @@ function nameAfter({ name }: Project, title: string): string {
 
 /** Voice effects are left out while the voice is not known, as they would have to wait for it. */
 export function toRenderSession(project: Project, isVoiceKnown: boolean): RenderSession {
-  const { vocal, beat, beatGainDb, beatMuted, key } = project;
+  const { vocal, beat, beatGainDb, beatMuted, duckDb, key } = project;
   const modules = withSongKey(presetModules(project), key);
   return {
     vocal,
     beat,
-    mix: { vocalOffsetFrames: vocalStart(project), beatGainDb, beatMuted },
+    mix: { vocalOffsetFrames: vocalStart(project), beatGainDb, beatMuted, duckDb },
     modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };
 }
@@ -183,6 +189,10 @@ export function clampNudge(milliseconds: number): number {
 
 export function clampBeatGain(decibels: number): number {
   return clamp(decibels, MIN_BEAT_GAIN_DB, MAX_BEAT_GAIN_DB);
+}
+
+export function clampDuck(decibels: number): number {
+  return clamp(decibels, 0, MAX_DUCK_DB);
 }
 
 function clamp(value: number, min: number, max: number): number {
