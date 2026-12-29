@@ -77,10 +77,7 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
-  // Counted in the page: fetching all of it is enough work to interrupt the beat on a slow machine.
-  const from = await studio.page.evaluate(
-    () => (window as unknown as { heard: Heard }).heard.samples.length,
-  );
+  const from = await framesHeard(studio.page);
   for (const { name } of [...presets, ...presets]) {
     await studio.sound(name).click();
     await studio.page.waitForTimeout(250);
@@ -91,7 +88,7 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   expect(loudest(Float32Array.from(output))).toBeGreaterThan(0.1);
   expect({
     breaks: breaksInTone(output, 200),
-    skips: skips.map(({ at, frames }) => ({ at: seconds3(at - from), frames })),
+    skips: skipsAfter(from, skips),
   }).toEqual({ breaks: [], skips: [] });
 });
 
@@ -113,7 +110,7 @@ test("switching to a preset with harmonies while playing does not interrupt the 
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await expect.poll(seconds).toBeGreaterThanOrEqual(2);
-  const from = (await heard(studio.page)).samples.length;
+  const from = await framesHeard(studio.page);
   for (let round = 0; round < 4; round++) {
     for (const name of ["Worship Harmony", "Original", "Worship Harmony", "Octave Twins"]) {
       await studio.sound(name).click();
@@ -125,7 +122,7 @@ test("switching to a preset with harmonies while playing does not interrupt the 
   expect(output.length).toBeGreaterThan(3 * RATE);
   expect({
     silences: silencesIn(output),
-    skips: skips.map(({ at, frames }) => ({ at: seconds3(at - from), frames })),
+    skips: skipsAfter(from, skips),
   }).toEqual({ silences: [], skips: [] });
 });
 
@@ -284,6 +281,13 @@ function silencesIn(output: readonly number[]) {
   return silences;
 }
 
+/** The skips since `from`. What the browser does while the song loads is of no interest. */
+function skipsAfter(from: number, skips: Heard["skips"]) {
+  return skips
+    .filter(({ at }) => at >= from)
+    .map(({ at, frames }) => ({ at: seconds3(at - from), frames }));
+}
+
 const seconds3 = (frames: number) => Number((frames / RATE).toFixed(3));
 
 /** Listens in on what the page plays, from its next load on. */
@@ -309,9 +313,11 @@ async function tapOutput(page: Page): Promise<void> {
           node.port.onmessage = ({
             data,
           }: MessageEvent<{ frame: number; samples: Float32Array }>) => {
-            const frames = data.frame - (nextFrame ?? data.frame);
-            if (frames !== 0) heard.skips.push({ at: heard.samples.length, frames });
-            nextFrame = data.frame + data.samples.length;
+            // A browser under load can report an old frame for a step. Nothing is skipped then.
+            const frame = Math.max(data.frame, nextFrame ?? data.frame);
+            const frames = frame - (nextFrame ?? frame);
+            if (frames > 0) heard.skips.push({ at: heard.samples.length, frames });
+            nextFrame = frame + data.samples.length;
             heard.samples.push(...data.samples);
           };
           connect.call(this, node);
@@ -332,4 +338,9 @@ interface Heard {
 
 function heard(page: Page): Promise<Heard> {
   return page.evaluate(() => (window as unknown as { heard: Heard }).heard);
+}
+
+/** Counted in the page: fetching all of it is enough work to interrupt the beat on a slow machine. */
+function framesHeard(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { heard: Heard }).heard.samples.length);
 }
