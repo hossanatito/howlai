@@ -836,9 +836,24 @@ describe("sound", () => {
     });
 
     it.each([
-      ["another card is chosen", () => state().setPreset("trap-snap")],
-      ["the sound is changed", () => state().editSound((modules) => withoutEffect(modules, "eq"))],
-      ["the key is changed", () => state().setKey({ root: 0, scale: "major" })],
+      [
+        "another card is chosen",
+        () => {
+          state().setPreset("trap-snap");
+        },
+      ],
+      [
+        "the sound is changed",
+        () => {
+          state().editSound((modules) => withoutEffect(modules, "eq"));
+        },
+      ],
+      [
+        "the key is changed",
+        () => {
+          state().setKey({ root: 0, scale: "major" });
+        },
+      ],
       ["a recording begins", () => void startRecording()],
       ["a vocal comes in", () => void state().importVocal(file())],
       ["it is exported", () => void state().exportWav("mix")],
