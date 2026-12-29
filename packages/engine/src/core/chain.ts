@@ -1,6 +1,12 @@
 import { copyBlock, createBlock, type AudioBlock } from "./audio";
 import { DelayLine } from "./delay-line";
-import type { ModuleDefinition, ModuleProcessor, ModuleRegistry, ProcessContext } from "./module";
+import {
+  countOutputChannels,
+  type ModuleDefinition,
+  type ModuleProcessor,
+  type ModuleRegistry,
+  type ProcessContext,
+} from "./module";
 import { resolveParams, type ParamValues } from "./params";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
@@ -39,7 +45,8 @@ export async function createChain(
   for (const module of modules) {
     const definition = registry.get(module.type);
     if (!definition) throw new Error(`There is no effect called "${module.type}".`);
-    const outputChannels = definition.output === "stereo" ? 2 : channels;
+    const values = resolveParams(definition.params, module.params);
+    const outputChannels = countOutputChannels(definition, values, channels);
     const context = { ...options, inputChannels: channels, outputChannels };
     slots.push(new ChainSlot(definition, await definition.create(context), module, context));
     channels = outputChannels;
@@ -151,7 +158,11 @@ class ChainSlot {
   accepts(settings: PresetModule): boolean {
     if (settings.type !== this.definition.type) return false;
     const values = resolveParams(this.definition.params, settings.params);
-    return this.definition.latencyFrames(values, this.context.sampleRate) === this.latencyFrames;
+    const { sampleRate, inputChannels, outputChannels } = this.context;
+    return (
+      this.definition.latencyFrames(values, sampleRate) === this.latencyFrames &&
+      countOutputChannels(this.definition, values, inputChannels) === outputChannels
+    );
   }
 
   apply(settings: PresetModule): void {

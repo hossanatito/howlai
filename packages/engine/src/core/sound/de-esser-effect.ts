@@ -32,7 +32,7 @@ export const deEsserEffect: ModuleDefinition = {
     amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 50, unit: "%" },
     hz: { kind: "number", label: "Frequency", min: 4_000, max: 9_000, default: 5_500, unit: "Hz" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => TAIL_FRAMES,
   create: ({ inputChannels }) => new DeEsser(inputChannels),

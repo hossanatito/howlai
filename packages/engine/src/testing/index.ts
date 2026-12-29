@@ -2,6 +2,7 @@ export * from "./drain";
 export * from "./golden";
 export * from "./loudness-of";
 export * from "./module-contract";
+export * from "./power-db";
 export * from "./real-vocals";
 export * from "./render-song";
 export * from "./run-effect";

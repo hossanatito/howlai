@@ -42,7 +42,7 @@ export const eqEffect: ModuleDefinition = {
     highShelfHz: hz("High shelf", 1_500, 10_000, 8_000),
     highShelfDb: gain("High shelf gain"),
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: (values) => Math.max(0, ...designBands(values).map(ringingFrames)),
   create: ({ inputChannels }) => new Eq(inputChannels),

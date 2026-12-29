@@ -2,13 +2,13 @@ import type { ModuleDefinition } from "../module";
 import type { ParamValues } from "../params";
 import type { PresetModule } from "../preset";
 import { chooseNotes, KEY_NAMES, type SongKey } from "./melody";
-import { PulseShifter, SHIFTER_LATENCY_FRAMES, SHIFTER_TAIL_FRAMES } from "./pulse-shifter";
+import { SHIFTER_LATENCY_FRAMES, SHIFTER_TAIL_FRAMES, Singer, TakeWindow } from "./pulse-shifter";
 import { tuneCurve } from "./tune-curve";
 
 /** Stands for "no key": every note goes to the nearest semitone. */
 const NEAREST = "nearest";
 
-/** Brings a voice in tune. Speed 0 is the hard, robotic kind. */
+/** Brings a voice in tune, moves it up or down, and changes how large the singer sounds. */
 export const pitchEffect: ModuleDefinition = {
   type: "pitch",
   stage: "voice",
@@ -17,13 +17,16 @@ export const pitchEffect: ModuleDefinition = {
     amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 100, unit: "%" },
     root: { kind: "choice", label: "Key", options: [NEAREST, ...KEY_NAMES], default: NEAREST },
     scale: { kind: "choice", label: "Scale", options: ["major", "minor"], default: "major" },
+    shift: { kind: "number", label: "Pitch", min: -12, max: 12, default: 0, unit: "semitones" },
+    formant: { kind: "number", label: "Tone", min: -12, max: 12, default: 0, unit: "semitones" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => SHIFTER_LATENCY_FRAMES,
   tailFrames: () => SHIFTER_TAIL_FRAMES,
   create: ({ inputChannels, maxFrames, voice }) => {
     const { pitch } = voice;
-    const shifter = new PulseShifter(inputChannels, voice, maxFrames);
+    const take = new TakeWindow(inputChannels, maxFrames);
+    const lead = new Singer(take, voice);
     let current: ParamValues = {};
     let notes: Uint8Array = new Uint8Array(0);
     return {
@@ -31,17 +34,21 @@ export const pitchEffect: ModuleDefinition = {
         const hasChanged = (...names: string[]) =>
           names.some((name) => values[name] !== current[name]);
         if (hasChanged("root", "scale")) notes = chooseNotes(pitch, keyOf(values));
-        if (hasChanged("root", "scale", "speedMs", "amount")) {
-          const amount = Number(values.amount) / 100;
-          shifter.setCurve(tuneCurve(pitch, notes, { speedMs: Number(values.speedMs), amount }));
+        if (hasChanged("root", "scale", "speedMs", "amount", "shift", "formant")) {
+          const speedMs = Number(values.speedMs);
+          const tuned = tuneCurve(pitch, notes, { speedMs, amount: Number(values.amount) / 100 });
+          const curve = tuned.map((semitones) => semitones + Number(values.shift));
+          lead.set({ curve, formant: Number(values.formant), lateFrames: 0, unsungGain: 1 });
         }
         current = values;
       },
       process: (input, output, frames) => {
-        shifter.process(input, output, frames);
+        take.add(input, frames);
+        lead.sing(output, frames);
       },
       reset: (frame) => {
-        shifter.reset(frame);
+        take.reset(frame);
+        lead.reset(frame);
       },
     };
   },

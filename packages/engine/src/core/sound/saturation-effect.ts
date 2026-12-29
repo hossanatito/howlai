@@ -40,7 +40,7 @@ export const saturationEffect: ModuleDefinition = {
     },
     mix: { kind: "number", label: "Mix", min: 0, max: 100, default: 30, unit: "%" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => LATENCY_FRAMES,
   tailFrames: () => TAIL_FRAMES,
   create: ({ inputChannels }) => new Saturation(inputChannels),

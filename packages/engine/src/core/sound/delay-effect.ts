@@ -29,7 +29,7 @@ export const delayEffect: ModuleDefinition = {
     mix: { kind: "number", label: "Mix", min: 0, max: 100, default: 20, unit: "%" },
     pingPong: { kind: "switch", label: "Ping-pong", default: false },
   },
-  output: "stereo",
+  output: () => "stereo",
   latencyFrames: () => 0,
   tailFrames: (values) => {
     const feedback = Number(values.feedback) / 100;

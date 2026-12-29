@@ -3,9 +3,14 @@ import {
   arraySource,
   describeModuleContract,
   drain,
+  loudnessOf,
   noise,
+  powerDb,
+  renderSong,
+  runEffect,
   sing,
   testGain,
+  toneDifferenceDb,
   use,
 } from "../../testing";
 import { createBlock } from "../audio";
@@ -63,6 +68,16 @@ describeModuleContract(pitchEffect, [
   { speedMs: 0 },
   { speedMs: 400, amount: 50, root: "A", scale: "minor" },
 ]);
+// To move the tone of what is not sung, its copies are scattered, and a single sample with them.
+describeModuleContract(
+  pitchEffect,
+  [
+    { shift: 12, formant: 12 },
+    { shift: -12, formant: -12 },
+    { amount: 0, formant: 6 },
+  ],
+  { peakWithinFrames: 360 },
+);
 
 describe("tuning", () => {
   it("changes nothing when there is nothing to correct", async () => {
@@ -137,6 +152,133 @@ describe("tuning", () => {
     }
   });
 });
+
+describe("moving a voice", () => {
+  /** An A with some vibrato and breath. */
+  const pitch = Float32Array.from({ length: 300 }, (_, hop) =>
+    hz(57 + 0.3 * Math.sin(2 * Math.PI * 5.5 * hop * 0.005)),
+  );
+  const voice = sing(pitch, { breath: 0.002 });
+
+  it.each([-12, -5, 7, 12])(
+    "moves the pitch by %i semitones and keeps the tone",
+    async (semitones) => {
+      const moved = await tune(voice, { amount: 0, shift: semitones });
+      expect(centsOff(moved, pitch, semitones)).toBeLessThan(5);
+      const wanted = sing(
+        pitch.map((value) => value * 2 ** (semitones / 12)),
+        { breath: 0.002 },
+      );
+      expect(toneDifferenceDb(moved, wanted)).toBeLessThan(2.5);
+    },
+  );
+
+  it.each([-6, -3, 4, 6])(
+    "moves the tone by %i semitones and keeps the pitch",
+    async (semitones) => {
+      const moved = await tune(voice, { amount: 0, formant: semitones });
+      expect(centsOff(moved, pitch, 0)).toBeLessThan(5);
+      const wanted = sing(pitch, { breath: 0.002, tone: semitones });
+      expect(toneDifferenceDb(moved, wanted)).toBeLessThan(2.5);
+      expect(toneDifferenceDb(voice, wanted)).toBeGreaterThan(4);
+    },
+  );
+
+  it("moves the tone of an s without a buzz", async () => {
+    const hiss = noise(480_000, 0.5, 3);
+    const [moved] = await runEffect(pitchEffect, { formant: 6 }, [hiss]);
+    const sound = moved.subarray(4_800);
+    const likeness = (lag: number) => {
+      let [product, power] = [0, 0];
+      for (let i = 0; i + lag < sound.length; i++) {
+        product += sound[i] * sound[i + lag];
+        power += sound[i] ** 2;
+      }
+      return Math.abs(product / power);
+    };
+    const lags = Array.from({ length: 421 }, (_, i) => 60 + i);
+    expect(Math.max(...lags.map(likeness))).toBeLessThan(0.05);
+    expect(Math.abs(loudnessOf([sound]) - loudnessOf([hiss]))).toBeLessThan(0.5);
+  });
+
+  it("adds a shift on top of tuning", async () => {
+    const flat = new Float32Array(200).fill(hz(56.6));
+    const moved = await tune(sing(flat), { speedMs: 0, shift: 7 });
+    expect(centsOff(moved, new Float32Array(200).fill(hz(57)), 7)).toBeLessThan(5);
+  });
+
+  it.each([
+    [80, -12],
+    [1_000, 12],
+  ])("stays clean for a voice of %i Hz moved by %i", async (sungHz, shift) => {
+    const audio = sing(new Float32Array(200).fill(sungHz));
+    for (const formant of [-6, 0, 6]) {
+      const moved = await tune(audio, { amount: 0, shift, formant });
+      const falseTones = outsideHarmonicsDb(
+        moved.subarray(16_000, 28_000),
+        sungHz * 2 ** (shift / 12),
+      );
+      expect(falseTones, `tone ${formant}`).toBeLessThan(-50);
+    }
+  });
+
+  it("moves only the tone when no note is known", async () => {
+    const [moved] = await runEffect(pitchEffect, { shift: 12, formant: 6 }, [voice]);
+    const steady = moved.subarray(9_600);
+    expect(Math.abs(loudnessOf([steady]) - loudnessOf([voice.subarray(9_600)]))).toBeLessThan(1);
+    const brighter = powerDb(steady, 4_000, 12_000) - powerDb(steady, 200, 4_000);
+    expect(brighter).toBeGreaterThan(powerDb(voice, 4_000, 12_000) - powerDb(voice, 200, 4_000));
+    for (let at = 0; at + 240 <= steady.length; at += 60) {
+      const part = steady.subarray(at, at + 240);
+      expect(part.reduce((sum, value) => sum + value ** 2, 0) / 240).toBeGreaterThan(1e-5);
+    }
+  });
+
+  it("sounds the same from the middle as from the start", async () => {
+    const take = new Float32Array(72_000);
+    take.set(voice.subarray(0, 24_000));
+    take.set(noise(48_000, 0.2), 24_000);
+    const vocal = arraySource(take);
+    const song = {
+      vocal,
+      voice: drain(studyVoice(vocal)),
+      modules: [use("pitch", { formant: 6 })],
+    };
+    const [whole] = await renderSong(song);
+    const [part] = await renderSong({ ...song, from: 40_001 });
+    expect(part).toEqual(whole.subarray(40_001));
+  });
+});
+
+/** How far a voice is from where it should be, in cents, in the middle of all its hops. */
+function centsOff(audio: Float32Array, pitch: Float32Array, semitones: number): number {
+  const heard = drain(studyVoice(arraySource(audio))).pitch;
+  const off = Array.from(heard.subarray(20, 180), (value, i) =>
+    Math.abs(cents(value, pitch[i + 20]) - 100 * semitones),
+  ).sort((a, b) => a - b);
+  return off[off.length / 2];
+}
+
+/** The power of all that is not a multiple of a frequency, in dB below the whole. */
+function outsideHarmonicsDb(audio: Float32Array, frequency: number): number {
+  const window = Float64Array.from(audio, (_, i) => Math.sin((Math.PI * i) / audio.length) ** 2);
+  const weight = window.reduce((sum, value) => sum + value, 0);
+  const rest = Float64Array.from(audio);
+  const power = () => rest.reduce((sum, value, i) => sum + window[i] * value ** 2, 0);
+  const whole = power();
+  for (let harmonic = 1; harmonic * frequency < 23_000; harmonic++) {
+    const step = (2 * Math.PI * harmonic * frequency) / 48_000;
+    let [a, b] = [0, 0];
+    rest.forEach((value, i) => {
+      a += (2 * window[i] * value * Math.cos(step * i)) / weight;
+      b += (2 * window[i] * value * Math.sin(step * i)) / weight;
+    });
+    rest.forEach((value, i) => {
+      rest[i] = value - a * Math.cos(step * i) - b * Math.sin(step * i);
+    });
+  }
+  return 10 * Math.log10(power() / whole);
+}
 
 describe("withSongKey", () => {
   const modules = [use("pitch", { speedMs: 0 }), use(testGain.type, { gainDb: 3 })];

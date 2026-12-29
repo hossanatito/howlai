@@ -22,7 +22,7 @@ export const gateEffect: ModuleDefinition = {
     },
     depthDb: { kind: "number", label: "Depth", min: 0, max: 30, default: 18, unit: "dB" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => 0,
   create: ({ voice }) => new Gate(voice),

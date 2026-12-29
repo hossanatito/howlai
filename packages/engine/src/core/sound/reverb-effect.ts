@@ -20,7 +20,7 @@ export const reverbEffect: ModuleDefinition = {
     brightness: { kind: "number", label: "Brightness", min: 0, max: 100, default: 50, unit: "%" },
     mix: { kind: "number", label: "Mix", min: 0, max: 100, default: 20, unit: "%" },
   },
-  output: "stereo",
+  output: () => "stereo",
   latencyFrames: () => 0,
   tailFrames: (values) =>
     Math.ceil(1.5 * Number(values.seconds) * SAMPLE_RATE) + shapeOf(values).preDelayFrames,

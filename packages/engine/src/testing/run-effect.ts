@@ -1,5 +1,5 @@
 import { createBlock, type AudioBlock } from "../core/audio";
-import type { ModuleDefinition } from "../core/module";
+import { countOutputChannels, type ModuleDefinition } from "../core/module";
 import { resolveParams, type ParamValues } from "../core/params";
 import { NO_VOICE } from "../core/voice/analysis";
 
@@ -11,7 +11,8 @@ export async function runEffect(
   params: ParamValues,
   input: AudioBlock,
 ): Promise<AudioBlock> {
-  const outputChannels = definition.output === "stereo" ? 2 : input.length;
+  const values = resolveParams(definition.params, params);
+  const outputChannels = countOutputChannels(definition, values, input.length);
   const processor = await definition.create({
     sampleRate: 48_000,
     maxFrames: BLOCK_FRAMES,
@@ -19,7 +20,7 @@ export async function runEffect(
     outputChannels,
     voice: NO_VOICE,
   });
-  processor.setParams(resolveParams(definition.params, params));
+  processor.setParams(values);
   processor.reset(0);
   const total = input[0].length;
   const output = createBlock(outputChannels, total);

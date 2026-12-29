@@ -21,7 +21,7 @@ export const testGain: ModuleDefinition = {
   type: "test-gain",
   stage: "sound",
   params: { gainDb: { kind: "number", label: "Gain", min: -60, max: 24, default: 0, unit: "dB" } },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => 0,
   create: ({ sampleRate }) => {
@@ -48,7 +48,7 @@ export const testDelay: ModuleDefinition = {
   type: "test-delay",
   stage: "sound",
   params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 480 } },
-  output: "same",
+  output: () => "same",
   latencyFrames: (values) => numberOf(values, "frames"),
   tailFrames: () => 0,
   create: ({ inputChannels }) => {
@@ -75,7 +75,7 @@ export const testEcho: ModuleDefinition = {
   type: "test-echo",
   stage: "sound",
   params: { feedback: { kind: "number", label: "Feedback", min: 0, max: 0.9, default: 0.5 } },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: (values) => {
     const feedback = numberOf(values, "feedback");
@@ -113,7 +113,7 @@ export const testPosition: ModuleDefinition = {
   type: "test-position",
   stage: "voice",
   params: { frames: { kind: "number", label: "Delay", min: 0, max: 4_800, default: 0 } },
-  output: "same",
+  output: () => "same",
   latencyFrames: (values) => numberOf(values, "frames"),
   tailFrames: () => 0,
   create: () => {

@@ -1,9 +1,8 @@
 import { expect, it } from "vitest";
-import { arraySource, drain, noise, sing } from "../../testing";
+import { arraySource, drain, noise, powerDb, sing } from "../../testing";
 import { NO_VOICE, type VoiceAnalysis } from "../voice/analysis";
-import { FFT_SIZE, transform } from "../voice/fft";
 import { studyVoice } from "../voice/study";
-import { PulseShifter, SHIFTER_LATENCY_FRAMES } from "./pulse-shifter";
+import { SHIFTER_LATENCY_FRAMES, Singer, TakeWindow } from "./pulse-shifter";
 
 const pitch = Float32Array.from(
   { length: 400 },
@@ -18,36 +17,23 @@ function shift(
   semitones: number,
   analysis: VoiceAnalysis,
   blockFrames = 512,
+  formant = 0,
 ): Float32Array {
-  const shifter = new PulseShifter(1, analysis, 512);
-  shifter.setCurve(new Float32Array(analysis.pitch.length).fill(semitones));
-  shifter.reset(0);
+  const take = new TakeWindow(1, 512);
+  const singer = new Singer(take, analysis);
+  const curve = new Float32Array(analysis.pitch.length).fill(semitones);
+  singer.set({ curve, formant, lateFrames: 0, unsungGain: 1 });
+  take.reset(0);
+  singer.reset(0);
   const padded = new Float32Array(input.length + SHIFTER_LATENCY_FRAMES);
   padded.set(input);
   const output = new Float32Array(padded.length);
   for (let at = 0; at < padded.length; at += blockFrames) {
     const block = padded.subarray(at, at + blockFrames);
-    shifter.process([block], [output.subarray(at, at + blockFrames)], block.length);
+    take.add([block], block.length);
+    singer.sing([output.subarray(at, at + blockFrames)], block.length);
   }
   return output.slice(SHIFTER_LATENCY_FRAMES);
-}
-
-/** The power of a signal between two frequencies, in dB. */
-function powerDb(signal: Float32Array, fromHz: number, toHz: number): number {
-  let power = 0;
-  for (let at = 0; at + FFT_SIZE <= signal.length; at += FFT_SIZE / 2) {
-    const real = Float64Array.from(
-      signal.subarray(at, at + FFT_SIZE),
-      (value, i) => value * Math.sin((Math.PI * i) / FFT_SIZE) ** 2,
-    );
-    const imaginary = new Float64Array(FFT_SIZE);
-    transform(real, imaginary);
-    for (let bin = 0; bin < FFT_SIZE / 2; bin++) {
-      const hz = (bin * 48_000) / FFT_SIZE;
-      if (hz >= fromHz && hz < toHz) power += real[bin] ** 2 + imaginary[bin] ** 2;
-    }
-  }
-  return 10 * Math.log10(power);
 }
 
 it("gives back exactly what came in when nothing is shifted", () => {
@@ -106,7 +92,14 @@ it("has all it needs in time, even for the deepest and most uneven voice", () =>
   };
   const input = noise(48_000);
   expect(shift(input, 0, deep)).toEqual(input);
-  for (const semitones of [-12, 0.5, 12]) {
-    expect(shift(input, semitones, deep, 1)).toEqual(shift(input, semitones, deep));
+  for (const [semitones, formant] of [
+    [-12, 0],
+    [0.5, 0],
+    [12, 0],
+    [-12, 12],
+    [12, -12],
+  ]) {
+    const expected = shift(input, semitones, deep, 512, formant);
+    expect(shift(input, semitones, deep, 1, formant)).toEqual(expected);
   }
 });

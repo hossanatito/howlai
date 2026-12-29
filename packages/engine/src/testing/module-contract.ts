@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createBlock, type AudioBlock } from "../core/audio";
-import type { ModuleDefinition, ModuleProcessor } from "../core/module";
+import { countOutputChannels, type ModuleDefinition, type ModuleProcessor } from "../core/module";
 import { resolveParams } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
 import { impulse, loudest, noise, sine } from "./signals";
@@ -22,6 +22,11 @@ const STEADY_VOICE: VoiceAnalysis = {
   level: new Float32Array(400).fill(-20),
 };
 
+interface ContractOptions {
+  /** How far from where it should be a single sample may come out loudest, if it gets smeared. */
+  readonly peakWithinFrames?: number;
+}
+
 /**
  * The rules every effect must keep, whatever it sounds like. `cases` are parameter sets to check
  * besides the defaults; include the extremes.
@@ -29,6 +34,7 @@ const STEADY_VOICE: VoiceAnalysis = {
 export function describeModuleContract(
   definition: ModuleDefinition,
   cases: readonly Readonly<Record<string, unknown>>[] = [],
+  { peakWithinFrames = 0 }: ContractOptions = {},
 ): void {
   const voices = [
     { voiceName: "an unknown", voice: NO_VOICE },
@@ -45,13 +51,15 @@ export function describeModuleContract(
       const values = resolveParams(definition.params, raw);
       const latency = definition.latencyFrames(values, SAMPLE_RATE);
       const tail = definition.tailFrames(values, SAMPLE_RATE);
+      const outputChannels = countOutputChannels(definition, values, channels);
 
       // An effect that changes a voice has no single peak to look for.
       it.runIf(voice === NO_VOICE)("is as late as it says", async () => {
         for (const output of run(await start(), impulse(latency + 4_800))) {
           const peak = loudest(output);
           expect(peak).toBeGreaterThan(0);
-          expect(output.findIndex((value) => Math.abs(value) === peak)).toBe(latency);
+          const at = output.findIndex((value) => Math.abs(value) === peak);
+          expect(Math.abs(at - latency)).toBeLessThanOrEqual(peakWithinFrames);
         }
       });
 
@@ -114,12 +122,13 @@ export function describeModuleContract(
         }
       });
 
-      // An effect whose lateness changes is started anew instead.
-      const keepsLatency =
-        latency === definition.latencyFrames(resolveParams(definition.params, {}), SAMPLE_RATE);
-      it.runIf(keepsLatency)("does not click when its values change", async () => {
+      // An effect whose lateness or number of channels changes is started anew instead.
+      const defaults = resolveParams(definition.params, {});
+      const canChange =
+        latency === definition.latencyFrames(defaults, SAMPLE_RATE) &&
+        outputChannels === countOutputChannels(definition, defaults, channels);
+      it.runIf(canChange)("does not click when its values change", async () => {
         const [quarter, second] = [SAMPLE_RATE / 4, SAMPLE_RATE];
-        const defaults = resolveParams(definition.params, {});
         const processor = await start(defaults);
         // It fades in, or the echo of a sudden start would count as a click.
         const input = sine(200, 1.5 * second, 0.25).map(
@@ -145,7 +154,7 @@ export function describeModuleContract(
           const processor = await start();
           const sound = [noise(MAX_FRAMES)];
           const silence = [new Float32Array(MAX_FRAMES)];
-          const output = createBlock(outputChannels(), MAX_FRAMES);
+          const output = createBlock(outputChannels, MAX_FRAMES);
           const play = (input: AudioBlock, seconds: number) => {
             const begin = performance.now();
             for (let frames = 0; frames < seconds * SAMPLE_RATE; frames += MAX_FRAMES) {
@@ -171,16 +180,12 @@ export function describeModuleContract(
           sampleRate: SAMPLE_RATE,
           maxFrames: MAX_FRAMES,
           inputChannels: channels,
-          outputChannels: outputChannels(),
+          outputChannels,
           voice,
         });
         processor.setParams(params);
         processor.reset(0);
         return processor;
-      }
-
-      function outputChannels() {
-        return definition.output === "stereo" ? 2 : channels;
       }
 
       function run(
@@ -191,7 +196,7 @@ export function describeModuleContract(
       ) {
         // The channels differ, so that an effect that mixes them up is noticed.
         const input = [signal, signal.map((value) => value * -0.5)].slice(0, channels);
-        const output = createBlock(outputChannels(), signal.length);
+        const output = createBlock(outputChannels, signal.length);
         for (let from = 0; from < signal.length; from += blockFrames) {
           beforeBlock?.(from);
           const to = Math.min(signal.length, from + blockFrames);

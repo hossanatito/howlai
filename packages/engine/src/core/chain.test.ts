@@ -11,7 +11,7 @@ const clip: ModuleDefinition = {
   type: "clip",
   stage: "sound",
   params: {},
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => 0,
   create: () => ({
@@ -26,18 +26,17 @@ const clip: ModuleDefinition = {
 const spread: ModuleDefinition = {
   type: "spread",
   stage: "sound",
-  params: {},
-  output: "stereo",
+  params: { wide: { kind: "switch", label: "Wide", default: true } },
+  output: ({ wide }) => (wide === true ? "stereo" : "same"),
   latencyFrames: () => 0,
   tailFrames: () => 0,
   create: () => ({
     setParams: () => undefined,
     reset: () => undefined,
-    process: (input, [left, right], frames) => {
-      for (let i = 0; i < frames; i++) {
-        left[i] = input[0][i];
-        right[i] = -input[0][i];
-      }
+    process: (input, output, frames) => {
+      output.forEach((channel, side) => {
+        for (let i = 0; i < frames; i++) channel[i] = side === 0 ? input[0][i] : -input[0][i];
+      });
     },
   }),
 };
@@ -131,6 +130,16 @@ describe("createChain", () => {
 });
 
 describe("chain updates", () => {
+  it("asks to be rebuilt when an effect goes from mono to stereo", async () => {
+    const chain = await build(use("spread", { wide: false }));
+    expect(chain.outputChannels).toBe(1);
+    expect(chain.update([use("spread", { wide: true })])).toBe(false);
+    expect(chain.outputChannels).toBe(1);
+    const stereo = await build(use("spread", { wide: true }));
+    expect(stereo.outputChannels).toBe(2);
+    expect(stereo.update([use("spread", { wide: true })])).toBe(true);
+  });
+
   it("applies new values and refuses changes that need a rebuild", async () => {
     const chain = await build(use("test-gain"), use("test-delay", { frames: 10 }));
     expect(chain.update([use("test-gain", { gainDb: 3 }), use("test-delay", { frames: 10 })])).toBe(

@@ -9,7 +9,7 @@ export const limiterEffect: ModuleDefinition = {
   params: {
     ceilingDb: { kind: "number", label: "Ceiling", min: -18, max: 0, default: -1, unit: "dB" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => LIMITER_LATENCY_FRAMES,
   tailFrames: () => 0,
   create: ({ inputChannels }) => {

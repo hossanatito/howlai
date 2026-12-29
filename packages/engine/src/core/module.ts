@@ -38,12 +38,21 @@ export interface ModuleDefinition {
   readonly stage: "voice" | "sound";
   readonly params: ParamSchema;
   /** "stereo" turns a mono input into two channels; "same" keeps the channel count. */
-  readonly output: "same" | "stereo";
+  output(values: ParamValues): "same" | "stereo";
   /** How many frames late the effect's output is. */
   latencyFrames(values: ParamValues, sampleRate: number): number;
   /** How long the effect rings on after its input stops, as reverb and delay do. */
   tailFrames(values: ParamValues, sampleRate: number): number;
   create(context: ProcessContext): ModuleProcessor | Promise<ModuleProcessor>;
+}
+
+/** How many channels come out of an effect with these values. */
+export function countOutputChannels(
+  definition: ModuleDefinition,
+  values: ParamValues,
+  inputChannels: number,
+): number {
+  return definition.output(values) === "stereo" ? 2 : inputChannels;
 }
 
 export type ModuleRegistry = ReadonlyMap<string, ModuleDefinition>;

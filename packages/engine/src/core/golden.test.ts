@@ -90,6 +90,10 @@ const cases: Record<
       use("limiter", { ceilingDb: -4 }),
     ],
   },
+  "voice-shift": {
+    ...hoarseTake,
+    modules: [use("pitch", { speedMs: 20, shift: 5, formant: 3 })],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

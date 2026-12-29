@@ -21,7 +21,7 @@ export const compressorEffect: ModuleDefinition = {
     releaseMs: { kind: "number", label: "Release", min: 20, max: 1_000, default: 120, unit: "ms" },
     amount: { kind: "number", label: "Amount", min: 0, max: 100, default: 100, unit: "%" },
   },
-  output: "same",
+  output: () => "same",
   latencyFrames: () => 0,
   tailFrames: () => 0,
   create: () => new Compressor(),
