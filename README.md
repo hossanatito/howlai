@@ -12,13 +12,13 @@ pnpm install
 pnpm dev          # http://localhost:3000
 ```
 
-| Command                                              | What it does                                            |
-| ---------------------------------------------------- | ------------------------------------------------------- |
-| `pnpm test`                                          | Unit tests                                              |
-| `pnpm test:e2e`                                      | Builds the app and runs browser tests                   |
-| `pnpm lint` · `pnpm typecheck` · `pnpm format`       | Code checks                                             |
-| `UPDATE_GOLDEN=1 pnpm --filter @howlsai/engine test` | Rewrites golden audio after a planned change            |
-| `VOCALS_DIR=… pnpm --filter @howlsai/engine test`    | Also checks tuning and levels on your 16-bit WAV vocals |
+| Command                                              | What it does                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| `pnpm test`                                          | Unit tests                                                                |
+| `pnpm test:e2e`                                      | Builds the app and runs browser tests                                     |
+| `pnpm lint` · `pnpm typecheck` · `pnpm format`       | Code checks                                                               |
+| `UPDATE_GOLDEN=1 pnpm --filter @howlsai/engine test` | Rewrites golden audio after a planned change                              |
+| `VOCALS_DIR=… pnpm -r test`                          | Also checks voices, cleanup, levels and presets on your 16-bit WAV vocals |
 
 ## Layout
 

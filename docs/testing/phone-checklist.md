@@ -21,8 +21,9 @@ You need headphones, a beat (MP3 or M4A), and a second phone to call with.
 | 11  | Add a beat and sing over it for 3 minutes. Press **Stop**, then pick **Hard Tune** and press **Play**. | The take has no gaps or clicks, and the voice snaps to the notes. Write down how many seconds "Getting to know your voice" shows, if at all. |
 | 12  | While it plays, switch between **Original**, **Soft Tune** and **Hard Tune**.                          | You hear each change within a moment, and the song stays in place.                                                                           |
 | 13  | Add a loud beat. Record one take in a whisper and, over the same beat, one take shouting. Play each.   | Both sit on top of the beat without touching **Beat level**, and nothing crackles.                                                           |
-| 14  | Play the 3-minute take with each preset from **Natural** to **Trap Snap**, and switch while it plays.  | No crackle and no gaps. The song stays in place, and no preset is much louder than the others.                                               |
+| 14  | Play the 3-minute take and switch through all 14 presets while it plays.                               | No crackle and no gaps. The song stays in place, and no preset is much louder than the others.                                               |
 | 15  | While it plays, move **Duck beat** from **Off** to the end and back.                                   | The beat makes room for the voice, more and more, and comes back in the pauses. No crackle.                                                  |
+| 16  | Record a take next to a fan. Play it with **Original**, then with **Natural**.                         | The fan is much quieter with **Natural**, in the pauses most of all. The voice does not sound thin or watery.                                |
 
 Also open the link from inside Instagram or TikTok and press **Record**. If the app blocks the
 microphone, the message should say to open HowlsAI in Safari or Chrome.

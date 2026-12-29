@@ -116,9 +116,9 @@ public will see first.
   done. If it fails, the original still plays and exports, and the message offers to try again.
 - **Key** appears only when the chosen preset uses it. It offers the twelve notes with major or minor,
   and starts on "Nearest note", which needs no knowledge of keys. The key belongs to the project, so
-  it stays when the preset changes. Harmony without a key sings an octave below and a fifth above,
-  which fit most songs; once a key is picked it sings thirds and other notes of that key, and the card
-  says so.
+  it stays when the preset changes. Harmony without a key sings a fifth for every interval above and
+  an octave for every one below, which fit most songs; once a key is picked it sings thirds and other
+  notes of that key, and the card says so.
 - **Hold to hear the original** switches the effects off for as long as it is held, at a matching
   loudness, so that louder does not win by itself. With a keyboard it switches on and off.
 - **Adjust** opens the Advanced drawer: every effect in the preset, in order, with a switch and all of
@@ -167,13 +167,15 @@ Beats are measured for loudness only. Studying a finished 10-minute vocal should
 
 ### Change to the effect interface
 
-Three additions; the rest stays as in Phase 0:
+Four additions; the rest stays as in Phase 0:
 
 ```ts
 interface ModuleDefinition {
   // ...as before
   /** "voice" effects run first, in a fixed order. "sound" effects run after them, in any order. */
   readonly stage: "voice" | "sound";
+  /** Whether a mono voice comes out in stereo. It can depend on the settings. */
+  readonly output: (values: ParamValues) => "same" | "stereo";
 }
 
 interface ProcessContext {
@@ -235,10 +237,10 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
 
 | Effect             | Main controls                                          | Notes                                                    |
 | ------------------ | ------------------------------------------------------ | -------------------------------------------------------- |
-| Noise cleanup      | Amount, up to 18 dB                                    | See the spike                                            |
+| Noise cleanup      | Amount, up to 18 dB                                    | See the spike. Gentler while a note is sung              |
 | Gate               | Sensitivity, depth                                     | Set relative to the take's own noise; never fully silent |
 | Pitch: Tune        | Speed, amount; the key comes from the project          | Speed 0 is Hard Tune                                     |
-| Pitch: Voice shift | Pitch and formant, each ±12 semitones                  | Deep Voice and Helium                                    |
+| Pitch: Voice shift | Pitch and formant, each ±12 semitones                  | Deep Voice and Helium: a whole octave, to stay in key    |
 | Pitch: Harmony     | Two voices: interval in the key or octave, level, side | Also gives the octaver                                   |
 | Pitch: Robot       | Note, buzz                                             | Holds one note                                           |
 
@@ -251,7 +253,7 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
 | De-esser   | Amount, frequency                          | Turns down only the harsh band                          |
 | Saturation | Drive, tone, mix                           | Processed at a higher rate to avoid harsh aliasing      |
 | Doubler    | Width, drift, level                        | Two loose copies left and right                         |
-| Lo-fi      | Sample rate, wobble, noise                 | Telephone needs no effect of its own: EQ and saturation |
+| Lo-fi      | Sample rate, wobble, noise                 | Telephone has no effect of its own, only sound effects  |
 | Delay      | Time, feedback, brightness, mix, ping-pong | In milliseconds until Phase 2 knows the tempo           |
 | Reverb     | Size, length, pre-delay, brightness, mix   | Calculated, so no files to download                     |
 | Limiter    | Ceiling                                    | Same code as the one at the end of the mix              |
@@ -310,7 +312,8 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
   breath and hiss, and on the VocalSet scales, whose notes are known.
 - **Tune:** a sung scale that is up to 40 cents off lands within 5 cents of the key. Hard Tune arrives
   within 10 ms.
-- **Cleanup and gate:** no held note loses more than 0.5 dB.
+- **Cleanup and gate:** no held note loses more than 0.5 dB, in rooms at least 30 dB below the voice. In
+  louder ones, cleanup at full strength can take up to about 2 dB off a note. Presets use half of that.
 - **Loudness:** every preset within 1.5 LU of the untouched take on songs and within 2 on exercises. Mixes
   of songs land between −16 and −12 LUFS; exercises that are mostly pause or whisper may fall to −18.
 - **Speed:** the fullest preset renders at 20 times real time or better on one core of the build machine.
