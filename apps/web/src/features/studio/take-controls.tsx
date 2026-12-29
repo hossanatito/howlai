@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { Mic } from "lucide-react";
 import { useRef, useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
@@ -49,7 +50,7 @@ export function TakeControls() {
 
   if (phase === "importing" || phase === "exporting") return <TaskProgress />;
   return (
-    <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+    <div className={cn("grid grid-cols-2 gap-3 sm:flex sm:flex-wrap", hasVocal && "border-t pt-6")}>
       <Button variant="voice" size="lg" disabled={!isIdle} onClick={askThenRecord}>
         <Mic />
         Record

@@ -207,13 +207,13 @@ export function keyUse(project: Project): KeyUse {
 }
 
 /** The chosen preset with the changes made to it. */
-export function soundOf(project: Project): SoundCard {
+export function soundOf(project: Pick<Project, "presetId" | "edits">): SoundCard {
   const preset = presetOf(project);
   const modules = project.edits[preset.id];
   return modules ? { ...preset, modules } : preset;
 }
 
-export function isChanged({ edits }: Project, presetId: string): boolean {
+export function isChanged({ edits }: Pick<Project, "edits">, presetId: string): boolean {
   return edits[presetId] !== undefined;
 }
 
@@ -234,7 +234,7 @@ export function withoutEdit(project: Project): Project {
 }
 
 /** The untouched vocal if the chosen preset is no longer there. */
-function presetOf({ presetId }: Project): SoundCard {
+function presetOf({ presetId }: Pick<Project, "presetId">): SoundCard {
   return presets.find(({ id }) => id === presetId) ?? original;
 }
 

@@ -43,7 +43,7 @@ test("an off-key scale comes out in the chosen key", async ({ studio }) => {
     C_MAJOR.map((note, index) => note + ERRORS[index]),
   );
 
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   await studio.menu("Key").selectOption("C");
   await expect(studio.menu("Scale")).toHaveValue("major");
   const { wav: tuned } = await studio.export();
@@ -53,16 +53,16 @@ test("an off-key scale comes out in the chosen key", async ({ studio }) => {
 test("the key can be chosen where the sound uses it", async ({ studio, page }) => {
   await studio.upload("Upload vocal", offKey);
   for (const name of ["Original", "Telephone", "Deep Voice"]) {
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     await expect(studio.menu("Key")).toBeHidden();
   }
   const hint = page.getByText("Pick a key and the harmonies sing thirds and sixths.");
   for (const name of ["Hard Tune", "Robot", "Octave Twins"]) {
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     await expect(studio.menu("Key")).toBeVisible();
     await expect(hint).toBeHidden();
   }
-  await studio.sound("Worship Harmony").click();
+  await studio.pickSound("Worship Harmony");
   await expect(hint).toBeVisible();
   await expect(studio.menu("Key")).toHaveAccessibleDescription(
     /Until then they sing a fifth above/,
@@ -74,10 +74,10 @@ test("the key can be chosen where the sound uses it", async ({ studio, page }) =
 test("Original still comes out exactly as it went in after trying a sound", async ({ studio }) => {
   const file = wavOf(song(3, RATE));
   await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   await studio.button("Play").click();
   await expect(studio.slider("Playback position")).toHaveAttribute("aria-valuenow", "1");
-  await studio.sound("Original").click();
+  await studio.pickSound("Original");
   await studio.button("Pause").click();
   const { wav } = await studio.export();
   expect(writeWav(wav).equals(file)).toBe(true);
@@ -90,7 +90,7 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
     return seed / 2_147_483_647 - 0.5;
   });
   await studio.upload("Upload vocal", wavUpload("Shh.wav", wavOf(noise)));
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   const { wav } = await studio.export();
   const [samples] = wav.channels;
   // Only its loudness is different.
@@ -101,7 +101,7 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
 test("a whole song uploaded as the vocal can be tuned and exported", async ({ studio }) => {
   await studio.upload("Upload vocal", fixture("song.mp3"));
   const { wav: original } = await studio.export();
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   const { wav: tuned } = await studio.export();
   expect(tuned.channels[0].length).toBe(original.channels[0].length + TAIL_FRAMES);
 });
@@ -115,7 +115,7 @@ test("a recorded note is tuned", async ({ studio, page }) => {
     69 + 12 * Math.log2(MICROPHONE_HZ / 440),
     2,
   );
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   const { wav: tuned } = await studio.export();
   // The nearest note is a B, 21 cents down.
   expect(noteAt(tuned.channels[0], 1.5, RATE)).toBeCloseTo(71, 1);
@@ -129,7 +129,7 @@ test("changing the sound while playing keeps the place", async ({ studio }) => {
   await expect.poll(seconds).toBeGreaterThanOrEqual(3);
   for (const name of ["Hard Tune", "Soft Tune", "Original"]) {
     const before = await seconds();
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     await expect(studio.sound(name)).toBeChecked();
     // Too soon for playback that went back to the start.
     await expect.poll(seconds, { timeout: 2_500 }).toBeGreaterThan(before);
@@ -140,7 +140,7 @@ test("changing the sound while playing keeps the place", async ({ studio }) => {
 
 test("sound and key are still there after a reload", async ({ studio, page }) => {
   await studio.upload("Upload vocal", offKey);
-  await studio.sound("Soft Tune").click();
+  await studio.pickSound("Soft Tune");
   await studio.menu("Key").selectOption("D♯ / E♭");
   await studio.menu("Scale").selectOption("Minor");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -163,7 +163,7 @@ test("a project from before there were sounds can be tuned", async ({ studio, pa
 
   await page.goto(`/studio?project=${id}`);
   await expect(studio.sound("Original")).toBeChecked();
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   await expect(studio.menu("Key").locator("option:checked")).toHaveText("Nearest note");
   await studio.menu("Key").selectOption("C");
   const { wav } = await studio.export();

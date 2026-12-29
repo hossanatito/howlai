@@ -66,6 +66,7 @@ function StudioScreen() {
   const phase = useStudio((state) => state.phase);
   const message = useStudio((state) => state.message);
   const dismissMessage = useStudio((state) => state.dismissMessage);
+  const hasVocal = useStudio((state) => state.project.vocal !== null);
 
   if (phase === "missing") {
     return (
@@ -85,19 +86,23 @@ function StudioScreen() {
   }
 
   const isRecording = phase === "preparing" || phase === "countdown" || phase === "recording";
+  // The key keeps it the same when it moves.
+  const actions = <TakeControls key="actions" />;
   return (
     <div className="flex min-h-dvh flex-col">
       <StudioHeader />
       <main className="flex flex-1 flex-col">
+        <h1 className="sr-only">Studio</h1>
         {isRecording ? <RecordingStage /> : <WaveformStage />}
         <div className="flex flex-col gap-8 px-5 py-6 sm:px-10">
+          {!isRecording && <Transport />}
           {message && <MessageBar {...message} onDismiss={dismissMessage} />}
           {!isRecording && (
             <>
-              <Transport />
-              <TakeControls />
+              {!hasVocal && actions}
               <SoundControls />
               <MixControls />
+              {hasVocal && actions}
             </>
           )}
         </div>

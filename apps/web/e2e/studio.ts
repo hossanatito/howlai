@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test as base, type Page } from "@playwright/test";
+import { presets, type Pack } from "@howlsai/presets";
 import type { Project } from "../src/features/projects/project";
 import { readWav, type Wav } from "./audio";
 
@@ -18,6 +19,7 @@ export class Studio {
       .locator("[role=alert], [role=status]")
       .filter({ has: this.button("Dismiss") });
   readonly sound = (name: string) => this.page.getByRole("radio", { name, exact: true });
+  readonly pack = (name: Pack) => this.page.getByRole("tab", { name });
   readonly menu = (name: string) => this.page.getByRole("combobox", { name, exact: true });
   readonly voiceStatus = () => this.page.getByText("Getting to know your voice");
 
@@ -35,6 +37,14 @@ export class Studio {
   async upload(button: "Upload vocal" | "Add beat", file: Upload): Promise<void> {
     await this.pick(button, file);
     await expect(this.button("Record")).toBeEnabled();
+  }
+
+  /** Opens the pack that a sound is in, and taps its card. */
+  async pickSound(name: string): Promise<void> {
+    const sound = presets.find((preset) => preset.name === name);
+    // The original is in every pack.
+    if (sound?.pack) await this.pack(sound.pack).click();
+    await this.sound(name).click();
   }
 
   /** Starts a take and waits until it is running. */

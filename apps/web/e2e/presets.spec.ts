@@ -22,7 +22,7 @@ test("every preset can be exported and sounds different", async ({ studio }) => 
   await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
   const exports: Float32Array[] = [];
   for (const { name } of presets) {
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     const { wav } = await studio.export();
     for (const channel of wav.channels) expect(loudest(channel), name).toBeLessThan(CEILING);
     const [sound] = wav.channels;
@@ -34,7 +34,7 @@ test("every preset can be exported and sounds different", async ({ studio }) => 
 
 test("a preset with reverb rings out in the file", async ({ studio }) => {
   await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
-  await studio.sound("Worship Hall").click();
+  await studio.pickSound("Worship Hall");
   const { wav } = await studio.export();
   expect(wav.channels).toHaveLength(2);
   for (const channel of wav.channels) {
@@ -54,7 +54,7 @@ test("switching presets while playing keeps the song in place", async ({ studio 
   await expect.poll(seconds).toBeGreaterThanOrEqual(3);
   for (const { name } of [...presets].reverse()) {
     const before = await seconds();
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     await expect(studio.sound(name)).toBeChecked();
     // Too soon for playback that went back to the start.
     await expect.poll(seconds, { timeout: 2_500 }).toBeGreaterThan(before);
@@ -79,7 +79,7 @@ test("switching presets while playing does not interrupt the beat", async ({ stu
   await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
   const from = await framesHeard(studio.page);
   for (const { name } of [...presets, ...presets]) {
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     await studio.page.waitForTimeout(250);
   }
   const { samples, skips } = await heard(studio.page);
@@ -104,8 +104,8 @@ test("switching to a preset with harmonies while playing does not interrupt the 
   );
   await studio.upload("Upload vocal", wavUpload("Song.wav", wavOf(sungNotes(melody, 2, RATE))));
   await studio.upload("Add beat", wavUpload("Tone.wav", wavOf(tone)));
-  await studio.sound("Worship Harmony").click();
-  await studio.sound("Original").click();
+  await studio.pickSound("Worship Harmony");
+  await studio.pickSound("Original");
   await studio.button("Play").click();
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
@@ -113,7 +113,7 @@ test("switching to a preset with harmonies while playing does not interrupt the 
   const from = await framesHeard(studio.page);
   for (let round = 0; round < 4; round++) {
     for (const name of ["Worship Harmony", "Original", "Worship Harmony", "Octave Twins"]) {
-      await studio.sound(name).click();
+      await studio.pickSound(name);
       await studio.page.waitForTimeout(250);
     }
   }
@@ -135,7 +135,7 @@ test("Helium sings an octave higher and Deep Voice an octave lower, as long as b
     ["Helium", 12],
     ["Deep Voice", -12],
   ] as const) {
-    await studio.sound(name).click();
+    await studio.pickSound(name);
     const [sound] = (await studio.export()).wav.channels;
     notes.forEach((note, index) => {
       const sung = noteAt(sound, (index + 0.5) * 0.6, RATE);
@@ -150,7 +150,7 @@ test("Helium sings an octave higher and Deep Voice an octave lower, as long as b
 test("a key turns the harmonies of Worship Harmony into thirds", async ({ studio }) => {
   const [c, e, g] = [60, 64, 67].map(toHz);
   await studio.upload("Upload vocal", wavUpload("C.wav", wavOf(sungNotes([60], 2, RATE))));
-  await studio.sound("Worship Harmony").click();
+  await studio.pickSound("Worship Harmony");
   /** How strong these notes are next to the singer's, in dB. */
   const harmonies = async () => {
     const { wav } = await studio.export();
@@ -171,13 +171,13 @@ test("a key turns the harmonies of Worship Harmony into thirds", async ({ studio
 
 test("the gate quiets the room between words in Trap Snap", async ({ studio }) => {
   const before = await quietInOriginal(studio);
-  await studio.sound("Trap Snap").click();
+  await studio.pickSound("Trap Snap");
   expect(await quietBetweenWords(studio)).toBeGreaterThan(before + 3);
 });
 
 test("cleanup quiets the room between words in Natural", async ({ studio }) => {
   const before = await quietInOriginal(studio);
-  await studio.sound("Natural").click();
+  await studio.pickSound("Natural");
   // The gate alone gets half as far.
   expect(await quietBetweenWords(studio)).toBeGreaterThan(before + 12);
 });
@@ -240,7 +240,7 @@ test("a take that the last version studied is studied again", async ({ studio, p
   expect(await study()).toMatchObject({ version: 2 });
 
   await page.goto(`/studio?project=${id}`);
-  await studio.sound("Hard Tune").click();
+  await studio.pickSound("Hard Tune");
   await studio.menu("Key").selectOption("C");
   const { wav } = await studio.export();
   [60, 64, 67, 64].forEach((note, index) => {

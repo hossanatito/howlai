@@ -16,7 +16,8 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-11 px-5",
-        sm: "h-8 px-3 text-sm",
+        // Smaller than a fingertip, so the area around it counts as well.
+        sm: "relative h-8 px-3 text-sm after:absolute after:inset-x-0 after:-inset-y-1.5",
         lg: "h-12 px-6 text-lg",
         icon: "size-11",
         "icon-lg": "size-14 [&_svg:not([class*='size-'])]:size-6",
