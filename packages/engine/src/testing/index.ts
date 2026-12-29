@@ -1,6 +1,7 @@
 export * from "./cents";
 export * from "./drain";
 export * from "./golden";
+export * from "./made-beat";
 export * from "./loudness-of";
 export * from "./module-contract";
 export * from "./power-db";
