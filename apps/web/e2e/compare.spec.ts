@@ -105,9 +105,9 @@ test("the keyboard switches the original on and off", async ({ studio }) => {
 test("an export after comparing has the effects", async ({ studio }) => {
   await studio.upload("Upload vocal", vocalOf(song(4, RATE)));
   await studio.pickSound("Telephone");
-  const { wav: before } = await studio.export();
+  const { wav: before } = await studio.exportWav();
   await studio.button(LABEL).press("Enter");
-  const { wav: after } = await studio.export();
+  const { wav: after } = await studio.exportWav();
   expect(after).toEqual(before);
   await expect(studio.button(LABEL)).toHaveAttribute("aria-pressed", "false");
 });

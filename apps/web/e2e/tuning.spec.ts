@@ -37,7 +37,7 @@ function expectNotes(heard: readonly number[], expected: readonly number[]): voi
 
 test("an off-key scale comes out in the chosen key", async ({ studio }) => {
   await studio.upload("Upload vocal", offKey);
-  const { wav: original } = await studio.export();
+  const { wav: original } = await studio.exportWav();
   expectNotes(
     notesOf(original.channels[0]),
     C_MAJOR.map((note, index) => note + ERRORS[index]),
@@ -46,7 +46,7 @@ test("an off-key scale comes out in the chosen key", async ({ studio }) => {
   await studio.pickSound("Hard Tune");
   await studio.menu("Key").selectOption("C");
   await expect(studio.menu("Scale")).toHaveValue("major");
-  const { wav: tuned } = await studio.export();
+  const { wav: tuned } = await studio.exportWav();
   expectNotes(notesOf(tuned.channels[0]), C_MAJOR);
 });
 
@@ -79,7 +79,7 @@ test("Original still comes out exactly as it went in after trying a sound", asyn
   await expect(studio.slider("Playback position")).toHaveAttribute("aria-valuenow", "1");
   await studio.pickSound("Original");
   await studio.button("Pause").click();
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(writeWav(wav).equals(file)).toBe(true);
 });
 
@@ -91,7 +91,7 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
   });
   await studio.upload("Upload vocal", wavUpload("Shh.wav", wavOf(noise)));
   await studio.pickSound("Hard Tune");
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   const [samples] = wav.channels;
   // Only its loudness is different.
   expect(likeness(noise, samples.slice(0, noise.length))).toBeGreaterThan(0.999999);
@@ -100,9 +100,9 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
 
 test("a whole song uploaded as the vocal can be tuned and exported", async ({ studio }) => {
   await studio.upload("Upload vocal", fixture("song.mp3"));
-  const { wav: original } = await studio.export();
+  const { wav: original } = await studio.exportWav();
   await studio.pickSound("Hard Tune");
-  const { wav: tuned } = await studio.export();
+  const { wav: tuned } = await studio.exportWav();
   expect(tuned.channels[0].length).toBe(original.channels[0].length + TAIL_FRAMES);
 });
 
@@ -110,13 +110,13 @@ test("a recorded note is tuned", async ({ studio, page }) => {
   await studio.record();
   await expect(page.getByRole("timer")).toHaveText("0:03");
   await studio.stop();
-  const { wav: original } = await studio.export();
+  const { wav: original } = await studio.exportWav();
   expect(noteAt(original.channels[0], 1.5, RATE)).toBeCloseTo(
     69 + 12 * Math.log2(MICROPHONE_HZ / 440),
     2,
   );
   await studio.pickSound("Hard Tune");
-  const { wav: tuned } = await studio.export();
+  const { wav: tuned } = await studio.exportWav();
   // The nearest note is a B, 21 cents down.
   expect(noteAt(tuned.channels[0], 1.5, RATE)).toBeCloseTo(71, 1);
 });
@@ -166,7 +166,7 @@ test("a project from before there were sounds can be tuned", async ({ studio, pa
   await studio.pickSound("Hard Tune");
   await expect(studio.menu("Key").locator("option:checked")).toHaveText("Nearest note");
   await studio.menu("Key").selectOption("C");
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expectNotes(notesOf(wav.channels[0]), C_MAJOR);
 });
 

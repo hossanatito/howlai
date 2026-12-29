@@ -55,7 +55,7 @@ test("a take survives a crash", async ({ studio, page }) => {
   await crash(page);
   const reopened = await reopen(page, url);
   await expect(reopened.page.getByText(/recording was cut off/i)).toBeVisible();
-  const { wav } = await reopened.export();
+  const { wav } = await reopened.exportWav();
   expect(wav.channels[0].length).toBeGreaterThan(1.9 * RATE);
 });
 
@@ -88,7 +88,7 @@ for (const [choice, kept] of [
 
 test("a project can only be open in one tab", async ({ studio, page }) => {
   await studio.upload("Upload vocal", vocal);
-  await studio.export();
+  await studio.exportWav();
   const second = await reopen(page, page.url());
   await expect(second.page.getByRole("heading", { name: /open in another tab/i })).toBeVisible();
 

@@ -1,24 +1,43 @@
 import { cn } from "cn";
 import { Mic } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { ExportButton } from "./export-button";
+import { ExportDialog } from "./export-dialog";
 import { useStudio } from "./studio-context";
 import { TaskProgress } from "./task-progress";
 
 const AUDIO_FILES = "audio/*,.wav,.mp3,.m4a";
 
-/** Everything that brings audio in or takes it out. */
+/** Everything that brings audio in or takes it out, or how far that is. */
 export function TakeControls() {
   const hasVocal = useStudio((state) => state.project.vocal !== null);
+  const isBusy = useStudio(({ phase }) => phase === "importing" || phase === "exporting");
+  const areaRef = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(isBusy);
+
+  // The button that was pressed makes way for the progress, and would take the focus with it.
+  useEffect(() => {
+    const isFocusLost = isBusy !== wasBusy.current && document.activeElement === document.body;
+    if (isFocusLost) areaRef.current?.focus({ preventScroll: true });
+    wasBusy.current = isBusy;
+  }, [isBusy]);
+
+  return (
+    <div ref={areaRef} tabIndex={-1} className={cn("outline-none", hasVocal && "border-t pt-6")}>
+      {isBusy ? <TaskProgress /> : <TakeButtons />}
+    </div>
+  );
+}
+
+function TakeButtons() {
+  const hasVocal = useStudio((state) => state.project.vocal !== null);
   const hasBeat = useStudio((state) => state.project.beat !== null);
-  const phase = useStudio((state) => state.phase);
+  const isIdle = useStudio((state) => state.phase === "idle");
   const record = useStudio((state) => state.record);
   const importVocal = useStudio((state) => state.importVocal);
   const importBeat = useStudio((state) => state.importBeat);
   const [question, setQuestion] = useState<Question | null>(null);
-  const isIdle = phase === "idle";
 
   function askThenRecord() {
     const headphones = "Put your headphones on, or the microphone picks up the beat.";
@@ -48,9 +67,8 @@ export function TakeControls() {
     });
   }
 
-  if (phase === "importing" || phase === "exporting") return <TaskProgress />;
   return (
-    <div className={cn("grid grid-cols-2 gap-3 sm:flex sm:flex-wrap", hasVocal && "border-t pt-6")}>
+    <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
       <Button variant="voice" size="lg" disabled={!isIdle} onClick={askThenRecord}>
         <Mic />
         Record
@@ -61,7 +79,7 @@ export function TakeControls() {
         disabled={!isIdle}
         onPick={(file) => void importBeat(file)}
       />
-      {hasVocal && <ExportButton />}
+      {hasVocal && <ExportDialog />}
       <ConfirmDialog
         question={question}
         onClose={() => {

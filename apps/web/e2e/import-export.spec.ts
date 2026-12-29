@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
 import { likeness, song, writeWav } from "./audio";
 import { expect, fixture, test, wavUpload } from "./studio";
 
@@ -11,7 +12,7 @@ const CODEC_SLACK = 2_400;
 test("a mono 24-bit WAV comes out exactly as it went in", async ({ studio }) => {
   const file = writeWav({ sampleRate: RATE, bitDepth: 24, channels: [original] });
   await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
-  const { name, wav } = await studio.export();
+  const { name, wav } = await studio.exportWav();
   expect(name).toBe("Hook.wav");
   expect(wav).toMatchObject({ sampleRate: RATE, bitDepth: 24 });
   expect(wav.channels).toHaveLength(1);
@@ -22,7 +23,7 @@ test("a stereo 44.1 kHz vocal is converted without audible change", async ({ stu
   const channel = song(SECONDS, 44_100);
   const file = writeWav({ sampleRate: 44_100, bitDepth: 16, channels: [channel, channel] });
   await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(wav.channels).toHaveLength(1);
   expect(wav.channels[0].length).toBe(original.length);
   expect(likeness(original, wav.channels[0])).toBeGreaterThan(0.9999);
@@ -30,7 +31,7 @@ test("a stereo 44.1 kHz vocal is converted without audible change", async ({ stu
 
 test("MP3 files work", async ({ studio }) => {
   await studio.upload("Upload vocal", fixture("song.mp3"));
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(Math.abs(wav.channels[0].length - original.length)).toBeLessThan(CODEC_SLACK);
   expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
 });
@@ -41,7 +42,7 @@ test("M4A files work", async ({ studio, page }) => {
   );
   test.skip(!canPlay, "Chromium has no AAC decoder. Run with E2E_CHANNEL=chrome.");
   await studio.upload("Upload vocal", fixture("song.m4a"));
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(Math.abs(wav.channels[0].length - original.length)).toBeLessThan(CODEC_SLACK);
   expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
 });
@@ -59,7 +60,7 @@ test("browsers that cannot decode piece by piece load the file whole", async ({ 
   await studio.open();
   await studio.upload("Upload vocal", fixture("song.mp3"));
   expect(isPatched).toBe(true);
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
 });
 
@@ -72,17 +73,125 @@ test("the mix contains vocal and beat, and the vocal keeps its place", async ({ 
   await studio.slider("Nudge vocal").focus();
   for (let i = 0; i < 100; i++) await studio.page.keyboard.press("ArrowRight");
 
-  const { wav: mix } = await studio.export("Vocal + beat");
+  const { wav: mix } = await studio.exportWav("Vocal + beat");
   expect(mix.channels).toHaveLength(2);
   expect(mix.channels[0].length).toBe(5 * RATE);
   expect(likeness(original, mix.channels[0].slice(4_800, 4_800 + original.length))).toBeGreaterThan(
     0.99999,
   );
-  const { name, wav: stem } = await studio.export("Vocal only");
+  const { name, wav: stem } = await studio.exportWav("Vocal only");
   expect(name).toBe("Slow (vocal).wav");
   expect(stem.channels[0].slice(0, 4_800).every((sample) => sample === 0)).toBe(true);
   expect(stem.channels[0].length).toBe(4_800 + original.length);
 });
+
+test("an MP3 sounds like the WAV of the same song", async ({ studio, page }) => {
+  const loud = song(4, RATE).map((sample) => 2.2 * sample);
+  const beat = writeWav({ sampleRate: RATE, bitDepth: 16, channels: [loud, loud.toReversed()] });
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  await studio.upload("Add beat", wavUpload("Slow.wav", beat));
+  const { wav } = await studio.exportWav("Vocal + beat");
+  const { name, file } = await studio.export({ include: "Vocal + beat", format: "MP3" });
+  await expect(page.getByText("Your MP3 is saved. Look in your downloads.")).toBeVisible();
+  expect(name).toBe("song.mp3");
+  // An average of 320 kbit/s.
+  expect(file.length / 4 / 40_000).toBeCloseTo(1, 1);
+
+  const decoded = await decode(page, file);
+  expect(decoded).toHaveLength(2);
+  for (const [channel, sound] of decoded.entries()) {
+    expect(Math.abs(sound.length - wav.channels[channel].length)).toBeLessThanOrEqual(3 * 1_152);
+    expect(likeness(wav.channels[channel], sound, CODEC_SLACK)).toBeGreaterThan(0.99);
+    expect(sound.every((sample) => Math.abs(sample) <= 1)).toBe(true);
+  }
+});
+
+test("the MP3 maker is loaded with the first MP3, not before", async ({ page, studio }) => {
+  const scripts: Promise<string>[] = [];
+  page.context().on("response", (response) => {
+    if (response.url().endsWith(".js")) scripts.push(response.text());
+  });
+  const timesLoaded = async () =>
+    (await Promise.all(scripts)).filter((script) => script.includes('"registerMp3Encoder"')).length;
+
+  await studio.open();
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  await studio.exportWav();
+  expect(scripts.length).toBeGreaterThan(0);
+  expect(await timesLoaded()).toBe(0);
+  await studio.export({ format: "MP3" });
+  await studio.export({ format: "MP3" });
+  expect(await timesLoaded()).toBe(1);
+});
+
+test("without a connection, the first MP3 fails politely and WAV works", async ({
+  studio,
+  page,
+}) => {
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  await page.context().setOffline(true);
+  await studio.startExport({ format: "MP3" });
+  await expect(studio.message()).toContainText("couldn't load the MP3 maker");
+  const { wav } = await studio.exportWav();
+  expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
+  expect(await studio.files("exports")).toHaveLength(1);
+
+  await page.context().setOffline(false);
+  const { name } = await studio.export({ format: "MP3" });
+  expect(name).toBe("song.mp3");
+});
+
+test("the last format for each is remembered after a reload", async ({ studio, page }) => {
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  await studio.upload("Add beat", fixture("song.mp3"));
+  const isChosen = (name: string) =>
+    expect(page.getByRole("radio", { name, exact: true })).toBeChecked();
+
+  await studio.button("Export").click();
+  await isChosen("Vocal + beat");
+  await isChosen("MP3");
+  await page.getByRole("radio", { name: "Vocal only" }).click();
+  await isChosen("WAV");
+  await page.keyboard.press("Escape");
+  await studio.export({ include: "Vocal + beat", format: "WAV" });
+  await studio.export({ include: "Vocal only", format: "MP3" });
+
+  await page.reload();
+  await studio.button("Export").click();
+  await isChosen("Vocal + beat");
+  await isChosen("WAV");
+  await page.getByRole("radio", { name: "Vocal only" }).click();
+  await isChosen("MP3");
+});
+
+test("the keyboard carries on from the same place after an export", async ({ studio, page }) => {
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  await studio.button("Export").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(studio.button("Export MP3")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(studio.message()).toContainText("Your MP3 is saved");
+  await page.keyboard.press("Tab");
+  await expect(studio.button("Record")).toBeFocused();
+});
+
+/** What the browser hears in a file, at the engine's sample rate. */
+async function decode(page: Page, file: Buffer): Promise<Float32Array[]> {
+  const channels = await page.evaluate(
+    async ([base64, sampleRate]) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const context = new OfflineAudioContext(1, 1, sampleRate);
+      const sound = await context.decodeAudioData(bytes.buffer);
+      return Array.from({ length: sound.numberOfChannels }, (_, channel) =>
+        Array.from(sound.getChannelData(channel)),
+      );
+    },
+    [file.toString("base64"), RATE] as const,
+  );
+  return channels.map((samples) => Float32Array.from(samples));
+}
 
 const wavWithoutRate = writeWav({ sampleRate: 0, bitDepth: 16, channels: [original] });
 const cutOffM4a = readFileSync(fixture("song.m4a")).subarray(0, 30_000);

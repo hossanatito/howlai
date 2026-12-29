@@ -7,6 +7,11 @@ import { readWav, type Wav } from "./audio";
 
 type Upload = string | { name: string; mimeType: string; buffer: Buffer };
 
+interface ExportChoice {
+  readonly include?: "Vocal + beat" | "Vocal only";
+  readonly format?: "MP3" | "M4A" | "WAV";
+}
+
 /** The studio as a person uses it. */
 export class Studio {
   constructor(readonly page: Page) {}
@@ -76,16 +81,28 @@ export class Studio {
     await expect(this.button("Play")).toBeEnabled();
   }
 
-  /** Exports, choosing what to include if there is a beat. */
-  async export(choice?: "Vocal + beat" | "Vocal only"): Promise<{ name: string; wav: Wav }> {
+  /** Exports, with what the dialog suggests for everything that is left out here. */
+  async export({ include, format }: ExportChoice = {}): Promise<{ name: string; file: Buffer }> {
     const download = this.page.waitForEvent("download");
-    await this.button("Export WAV").click();
-    if (choice) await this.button(choice).click();
+    await this.startExport({ include, format });
     const finished = await download;
-    return {
-      name: finished.suggestedFilename(),
-      wav: readWav(await readFile(await finished.path())),
-    };
+    return { name: finished.suggestedFilename(), file: await readFile(await finished.path()) };
+  }
+
+  async exportWav(include?: ExportChoice["include"]): Promise<{ name: string; wav: Wav }> {
+    const { name, file } = await this.export({ include, format: "WAV" });
+    return { name, wav: readWav(file) };
+  }
+
+  async startExport({ include, format }: ExportChoice): Promise<void> {
+    await this.button("Export").click();
+    for (const choice of [include, format]) {
+      if (choice) await this.page.getByRole("radio", { name: choice, exact: true }).click();
+    }
+    await this.page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Export/ })
+      .click();
   }
 
   /** The names of the files the app keeps in one of its folders. */

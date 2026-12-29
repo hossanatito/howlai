@@ -29,7 +29,7 @@ const loudBeat = after(3, tone(6, -1));
 
 /** The first three seconds are the vocal alone, and the rest is the beat alone. */
 async function expectBalance(studio: Studio): Promise<void> {
-  const { wav } = await studio.export("Vocal + beat");
+  const { wav } = await studio.exportWav("Vocal + beat");
   expect(wav.channels).toHaveLength(2);
   for (const channel of wav.channels) {
     const levelOf = (from: number, to: number) =>
@@ -60,7 +60,7 @@ test("the beat makes room for the voice", async ({ studio, page }) => {
 
   /** How much weaker the beat is under the voice than in the rest, in dB. */
   const dip = async () => {
-    const { wav } = await studio.export("Vocal + beat");
+    const { wav } = await studio.exportWav("Vocal + beat");
     const beatAt = (from: number, to: number) =>
       strength(wav.channels[0].subarray(from * RATE, to * RATE), beatHz, RATE);
     return decibels(beatAt(5, 6) / beatAt(1, 2));
@@ -79,7 +79,7 @@ test("a loud mix stays under the ceiling", async ({ studio }) => {
   await studio.upload("Upload vocal", wavUpload("Beeps.wav", wavOf(beeps)));
   await studio.slider("Beat level").focus();
   await studio.page.keyboard.press("End");
-  const { wav } = await studio.export("Vocal + beat");
+  const { wav } = await studio.exportWav("Vocal + beat");
   for (const channel of wav.channels) {
     const peak = channel.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
     expect(peak).toBeGreaterThan(0.8);
@@ -90,10 +90,10 @@ test("a loud mix stays under the ceiling", async ({ studio }) => {
 test("Original by itself is exact, however quiet", async ({ studio }) => {
   const file = wavOf(whisper);
   await studio.upload("Upload vocal", wavUpload("Whisper.wav", file));
-  const { wav: alone } = await studio.export();
+  const { wav: alone } = await studio.exportWav();
   expect(writeWav(alone).equals(file)).toBe(true);
   await studio.upload("Add beat", wavUpload("Loud.wav", wavOf(loudBeat)));
-  const { wav: stem } = await studio.export("Vocal only");
+  const { wav: stem } = await studio.exportWav("Vocal only");
   expect(writeWav(stem).equals(file)).toBe(true);
 });
 
@@ -103,7 +103,7 @@ test("a recording is brought to the same loudness", async ({ studio, page }) => 
   await studio.record();
   await expect(page.getByRole("timer")).toHaveText("0:03");
   await studio.stop();
-  const { wav } = await studio.export("Vocal + beat");
+  const { wav } = await studio.exportWav("Vocal + beat");
   const heard = strength(wav.channels[0].subarray(RATE, 2 * RATE), MICROPHONE_HZ, RATE);
   // Ears are 0.65 dB weaker at this frequency than at 1,000 Hz.
   expect(Math.abs(decibels(heard / VOCAL_AMPLITUDE) - 0.65)).toBeLessThan(1);

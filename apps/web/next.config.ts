@@ -12,6 +12,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@howlsai/engine", "@howlsai/presets"],
+  // Merged modules can run twice if they import each other in circles, as those of mediabunny do.
+  // It then no longer recognises its own objects, and no file can be read.
+  experimental: { turbopackScopeHoisting: false },
   headers: () => Promise.resolve([{ source: "/:path*", headers: securityHeaders }]),
 };
 

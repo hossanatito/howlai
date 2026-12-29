@@ -5,6 +5,7 @@ import {
   type EngineErrorCode,
   type AudioAsset,
   type EngineClient,
+  type ExportFormat,
   type ExportMode,
   type ImportOptions,
   type RenderSession,
@@ -35,6 +36,7 @@ import {
 import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
 import { describeError, describeTakeEnd } from "./error-messages";
+import { FORMAT_NAMES, type Formats } from "./export-formats";
 import { formatTime } from "./format";
 
 const COUNT_IN = [3, 2, 1];
@@ -50,7 +52,7 @@ export interface StudioDeps {
   readonly projects: ProjectRepository;
   readonly lockProject: LockProject;
   /** What was learned about this device, kept between visits. */
-  readonly deviceSettings: { lastNudgeMs: number };
+  readonly deviceSettings: { lastNudgeMs: number; lastFormats: Formats };
   saveFile(file: File, name: string): void;
   wait(milliseconds: number): Promise<void>;
 }
@@ -92,6 +94,12 @@ export interface StudioState {
   readonly isSaved: boolean;
   /** How far an import or export is, from 0 to 1. */
   readonly progress: number | null;
+  /** What this browser can make. */
+  readonly exportFormats: readonly ExportFormat[];
+  /** The formats of the last exports. */
+  readonly lastFormats: Formats;
+  /** The format of the export under way, or of the last one. */
+  readonly exportingAs: ExportFormat | null;
   readonly countdown: number | null;
   /** Until the voice is known, the original plays in place of the preset. */
   readonly voice: VoiceState;
@@ -134,7 +142,7 @@ export interface StudioState {
   /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
   readonly studyVoice: () => Promise<void>;
   readonly rename: (name: string) => void;
-  readonly exportWav: (mode: ExportMode) => Promise<void>;
+  readonly exportSong: (mode: ExportMode, format: ExportFormat) => Promise<void>;
   readonly dismissMessage: () => void;
   /** Saves recent edits now instead of in a moment. */
   readonly save: () => Promise<void>;
@@ -181,6 +189,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     player.onStopped((position) => {
       set({ playing: false, position: isAtEnd(position) ? 0 : position });
     });
+
+    engine.exportFormats().then((exportFormats) => {
+      set({ exportFormats });
+    }, log);
 
     function report(reason: unknown): void {
       const text = describeError(log(reason));
@@ -505,6 +517,9 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       isStored: false,
       isSaved: true,
       progress: null,
+      exportFormats: ["mp3", "wav"],
+      lastFormats: deviceSettings.lastFormats,
+      exportingAs: null,
       countdown: null,
       voice: "none",
       voiceProgress: 0,
@@ -612,23 +627,24 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         if (name.trim()) edit({ name: name.trim() });
       },
 
-      exportWav: (mode) =>
+      exportSong: (mode, format) =>
         runWhenSettled("exporting", async () => {
           const { project, voice } = get();
+          const lastFormats = { ...get().lastFormats, [mode]: format };
+          deviceSettings.lastFormats = lastFormats;
+          set({ lastFormats, exportingAs: format });
           // The engine waits for a study that is still under way.
           const session = toRenderSession(project, voice !== "failed");
-          const file = await engine.exportSong(session, mode, "wav", {
+          const file = await engine.exportSong(session, mode, format, {
             signal: taskControl.signal,
             onProgress: (progress) => {
               set({ progress });
             },
           });
-          deps.saveFile(file, exportName(project.name, mode));
-          if (voice === "failed" && usesVoiceEffects(project)) {
-            inform("Your WAV is saved with your original voice. Look in your downloads.");
-          } else {
-            inform("Your WAV is saved. Look in your downloads.");
-          }
+          deps.saveFile(file, exportName(project.name, mode, format));
+          const isUntuned = voice === "failed" && usesVoiceEffects(project);
+          const saved = isUntuned ? "saved with your original voice" : "saved";
+          inform(`Your ${FORMAT_NAMES[format]} is ${saved}. Look in your downloads.`);
         }),
       dismissMessage: () => {
         set({ message: null });
@@ -661,7 +677,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
 }
 
 /** Leaves out characters that some systems do not allow in file names. */
-function exportName(projectName: string, mode: ExportMode): string {
+function exportName(projectName: string, mode: ExportMode, format: ExportFormat): string {
   const name = projectName.replace(/[<>:"/\\|?*\p{Cc}]/gu, "").trim() || "HowlsAI";
-  return mode === "vocal" ? `${name} (vocal).wav` : `${name}.wav`;
+  return mode === "vocal" ? `${name} (vocal).${format}` : `${name}.${format}`;
 }

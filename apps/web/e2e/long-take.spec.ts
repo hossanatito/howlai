@@ -22,14 +22,14 @@ test("ten minutes of vocal and beat never sit in memory", async ({ studio, page,
   const importing = { timeout: 60_000 };
   await watch("Importing a vocal", async () => {
     await studio.pick("Upload vocal", vocal);
-    await expect(studio.button("Export WAV")).toBeEnabled(importing);
+    await expect(studio.button("Export")).toBeEnabled(importing);
   });
   await watch("Importing a beat", async () => {
     await studio.pick("Add beat", beat);
     await expect(studio.button("Change beat")).toBeEnabled(importing);
   });
   await page.getByRole("switch", { name: "Mute beat" }).click();
-  const { wav } = await watch("Exporting", () => studio.export("Vocal + beat"));
+  const { wav } = await watch("Exporting", () => studio.exportWav("Vocal + beat"));
 
   expect(wav.channels[0].length).toBe(MINUTES * 60 * RATE);
   const lastMinute = wav.channels[0].slice(-60 * RATE);

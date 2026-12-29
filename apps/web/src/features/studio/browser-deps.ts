@@ -1,9 +1,11 @@
 import { getServices } from "@/lib/services";
 import { clampNudge } from "../projects/project";
 import { lockProject } from "../projects/project-lock";
+import { readFormats } from "./export-formats";
 import type { StudioDeps } from "./studio-store";
 
 const NUDGE_KEY = "howlsai-last-nudge-ms";
+const FORMATS_KEY = "howlsai-last-formats";
 /** Browsers read a download after the click, so its address has to live on for a while. */
 const DOWNLOAD_MS = 60_000;
 
@@ -17,6 +19,12 @@ export function createBrowserDeps(): StudioDeps {
       },
       set lastNudgeMs(milliseconds) {
         localStorage.setItem(NUDGE_KEY, String(milliseconds));
+      },
+      get lastFormats() {
+        return readFormats(localStorage.getItem(FORMATS_KEY));
+      },
+      set lastFormats(formats) {
+        localStorage.setItem(FORMATS_KEY, JSON.stringify(formats));
       },
     },
     saveFile: (file, name) => {

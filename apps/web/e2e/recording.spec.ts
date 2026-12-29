@@ -12,7 +12,7 @@ test("a take holds what the microphone heard, from start to stop", async ({ stud
   await studio.record();
   await expect(page.getByRole("timer")).toHaveText("0:03");
   await studio.stop();
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   const seconds = wav.channels[0].length / RATE;
   expect(seconds).toBeGreaterThan(2.9);
   expect(seconds).toBeLessThan(5);
@@ -51,7 +51,7 @@ test("a take over a beat is in time with it", async ({ studio, page }) => {
   await studio.record();
   await expect(page.getByRole("timer")).toHaveText("0:02");
   await studio.stop();
-  const { wav } = await studio.export("Vocal only");
+  const { wav } = await studio.exportWav("Vocal only");
   const [vocal] = wav.channels;
   const heardAt = vocal.findIndex((sample) => Math.abs(sample) > 0.05) / RATE;
   // The detour through the page takes a moment, which no device would report.
@@ -76,7 +76,7 @@ test("a take over a beat is placed by the delays the device reports", async ({ s
     isSungToBeat: true,
     pendingTake: null,
   });
-  const { wav } = await studio.export("Vocal + beat");
+  const { wav } = await studio.exportWav("Vocal + beat");
   expect(wav.channels[0].length).toBe(8 * RATE);
 });
 
@@ -92,7 +92,7 @@ test("devices that run at 44.1 kHz record at the right speed", async ({ studio, 
   await studio.open();
   await studio.record();
   await studio.stop();
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(purity(wav.channels[0], MICROPHONE_HZ, RATE)).toBeGreaterThan(0.98);
 });
 
@@ -119,7 +119,7 @@ test("losing the microphone keeps what was sung", async ({ studio, page }) => {
   await studio.record();
   await unplug();
   await expect(page.getByText(/lost the microphone/i)).toBeVisible();
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(wav.channels[0].length).toBeGreaterThan(0.9 * RATE);
 });
 
@@ -135,7 +135,7 @@ test("losing the microphone during a retake does not cost the finished take", as
   await expect(dialog).toContainText("Which take do you want to keep?");
   await dialog.getByRole("button", { name: "Keep the old take" }).click();
   await expect(dialog).toBeHidden();
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(wav.channels[0].length).toBe(8 * RATE);
 });
 

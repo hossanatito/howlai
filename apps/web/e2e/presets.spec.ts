@@ -23,7 +23,7 @@ test("every preset can be exported and sounds different", async ({ studio }) => 
   const exports: Float32Array[] = [];
   for (const { name } of presets) {
     await studio.pickSound(name);
-    const { wav } = await studio.export();
+    const { wav } = await studio.exportWav();
     for (const channel of wav.channels) expect(loudest(channel), name).toBeLessThan(CEILING);
     const [sound] = wav.channels;
     expect(loudest(sound), name).toBeGreaterThan(0.1);
@@ -35,7 +35,7 @@ test("every preset can be exported and sounds different", async ({ studio }) => 
 test("a preset with reverb rings out in the file", async ({ studio }) => {
   await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
   await studio.pickSound("Worship Hall");
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(wav.channels).toHaveLength(2);
   for (const channel of wav.channels) {
     const seconds = channel.length / RATE;
@@ -136,7 +136,7 @@ test("Helium sings an octave higher and Deep Voice an octave lower, as long as b
     ["Deep Voice", -12],
   ] as const) {
     await studio.pickSound(name);
-    const [sound] = (await studio.export()).wav.channels;
+    const [sound] = (await studio.exportWav()).wav.channels;
     notes.forEach((note, index) => {
       const sung = noteAt(sound, (index + 0.5) * 0.6, RATE);
       expect(Math.abs(sung - (note + octave)), `${name}, note ${index}: ${sung}`).toBeLessThan(0.1);
@@ -153,7 +153,7 @@ test("a key turns the harmonies of Worship Harmony into thirds", async ({ studio
   await studio.pickSound("Worship Harmony");
   /** How strong these notes are next to the singer's, in dB. */
   const harmonies = async () => {
-    const { wav } = await studio.export();
+    const { wav } = await studio.exportWav();
     expect(wav.channels).toHaveLength(2);
     const [sound] = wav.channels.map((channel) => channel.subarray(0.5 * RATE, 1.5 * RATE));
     const inDb = (hz: number) =>
@@ -197,7 +197,7 @@ async function quietInOriginal(studio: Studio): Promise<number> {
 
 /** How far the room is below the voice in the export, late in the pause, in dB. */
 async function quietBetweenWords(studio: Studio): Promise<number> {
-  const [sound] = (await studio.export()).wav.channels;
+  const [sound] = (await studio.exportWav()).wav.channels;
   return levelDb(sound, 0.5, 1.5) - levelDb(sound, 3.2, 3.7);
 }
 
@@ -242,7 +242,7 @@ test("a take that the last version studied is studied again", async ({ studio, p
   await page.goto(`/studio?project=${id}`);
   await studio.pickSound("Hard Tune");
   await studio.menu("Key").selectOption("C");
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   [60, 64, 67, 64].forEach((note, index) => {
     const heard = noteAt(wav.channels[0], (index + 0.5) * 0.5, RATE);
     expect(Math.abs(heard - note), `note ${index}: ${heard}`).toBeLessThan(0.1);

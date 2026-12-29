@@ -54,14 +54,14 @@ test("a change is heard, marks the card, survives a reload and is in the file", 
   await expect(studio.sound("Natural")).toHaveAccessibleDescription("Changed");
   await studio.unfold("Pitch");
   await expect(pitch.getByRole("slider", { name: "Pitch" })).toHaveAttribute("aria-valuenow", "12");
-  const { wav } = await studio.export();
+  const { wav } = await studio.exportWav();
   expect(noteAt(wav.channels[0], 5, RATE)).toBeCloseTo(note + 12, 0);
 });
 
 test("each card keeps its own changes, and Reset only undoes one", async ({ studio, page }) => {
   await studio.upload("Upload vocal", upload("Hook.wav", song(3, RATE)));
   await studio.pickSound("Worship Hall");
-  const { wav: untouched } = await studio.export();
+  const { wav: untouched } = await studio.exportWav();
   const panel = await studio.adjust();
   await expect(panel.getByRole("button", { name: "Reset" })).toBeHidden();
   await (await studio.unfold("Reverb")).getByRole("slider", { name: "Mix" }).press("Home");
@@ -87,7 +87,7 @@ test("each card keeps its own changes, and Reset only undoes one", async ({ stud
   await expect(panel.getByRole("button", { name: "Reset" })).toBeHidden();
   await expect(panel).toBeFocused();
   await expect(studio.sound("Trap Upfront")).toHaveAccessibleDescription("Changed");
-  const { wav: again } = await studio.export();
+  const { wav: again } = await studio.exportWav();
   expect(again).toEqual(untouched);
 });
 
@@ -145,7 +145,7 @@ test("a chain with everything removed, and one with everything at its end, still
   studio,
 }) => {
   await studio.upload("Upload vocal", upload("Hook.wav", song(3, RATE)));
-  const { wav: original } = await studio.export();
+  const { wav: original } = await studio.exportWav();
   await studio.pickSound("Natural");
   const panel = await studio.adjust();
   const voice = ["Noise cleanup", "Gate", "Pitch"];
@@ -158,7 +158,7 @@ test("a chain with everything removed, and one with everything at its end, still
   }
   expect(await chainOf(panel)).toEqual([]);
   await expect(panel.getByRole("button", { name: "Add an effect" })).toBeFocused();
-  const { wav: bare } = await studio.export();
+  const { wav: bare } = await studio.exportWav();
   expect(likeness(original.channels[0], bare.channels[0])).toBeGreaterThan(0.999);
 
   for (const { name, stage } of effects.values()) {
@@ -174,7 +174,7 @@ test("a chain with everything removed, and one with everything at its end, still
       if (await slider.isEnabled()) await slider.press("End");
     }
   }
-  const { wav: extreme } = await studio.export();
+  const { wav: extreme } = await studio.exportWav();
   for (const channel of extreme.channels) {
     expect(channel.every(Number.isFinite)).toBe(true);
     expect(loudest(channel)).toBeLessThan(10 ** (-0.9 / 20));
@@ -305,8 +305,8 @@ test.describe("on a phone", () => {
     await expect(panel.getByRole("button", { name: "Pause" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Hold for original" })).toBeVisible();
     // The whole page can still be reached above the panel.
-    await studio.button("Export WAV").focus();
-    const button = await studio.button("Export WAV").boundingBox();
+    await studio.button("Export").focus();
+    const button = await studio.button("Export").boundingBox();
     const top = await panel.boundingBox();
     expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(top?.y ?? 0);
   });

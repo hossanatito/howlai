@@ -752,7 +752,7 @@ describe("sound", () => {
   it("exports with the preset while the study is still running", async () => {
     holdStudies();
     await open({ vocal: oldVocal, presetId: "hard-tune" });
-    await state().exportWav("mix");
+    await state().exportSong("mix", "wav");
     expect(fakes.engine.exportSong.mock.lastCall?.[0]).toMatchObject(tuned);
   });
 
@@ -762,7 +762,7 @@ describe("sound", () => {
     await open({ vocal: oldVocal, presetId: "hard-tune" });
     await vi.waitUntil(() => state().voice === "failed");
 
-    await state().exportWav("mix");
+    await state().exportSong("mix", "wav");
     expect(fakes.engine.exportSong.mock.lastCall?.[0]).toMatchObject(untuned);
     expect(state().message?.text).toContain("original");
     expect(state().voice).toBe("failed");
@@ -816,7 +816,7 @@ describe("sound", () => {
 
     it("is in the file", async () => {
       state().editSound(softer);
-      await state().exportWav("mix");
+      await state().exportSong("mix", "wav");
       expect(mixOf(fakes.engine.exportSong.mock.lastCall?.[0])).toBe(5);
     });
   });
@@ -856,7 +856,7 @@ describe("sound", () => {
       ],
       ["a recording begins", () => void startRecording()],
       ["a vocal comes in", () => void state().importVocal(file())],
-      ["it is exported", () => void state().exportWav("mix")],
+      ["it is exported", () => void state().exportSong("mix", "wav")],
     ])("goes back to the effects when %s", (_, act) => {
       state().hearOriginal(true);
       act();
@@ -990,15 +990,54 @@ describe("mixing", () => {
 describe("exporting", () => {
   it("hands over a named file", async () => {
     await open({ ...withBeat(createProject(0), beat), vocal: oldVocal, name: "Hook: v2/final" });
-    await state().exportWav("mix");
+    await state().exportSong("mix", "wav");
     expect(fakes.engine.exportSong.mock.lastCall?.[1]).toBe("mix");
     expect(fakes.deps.saveFile).toHaveBeenCalledWith(expect.any(File), "Hook v2final.wav");
-    await state().exportWav("vocal");
+    await state().exportSong("vocal", "wav");
     expect(fakes.deps.saveFile).toHaveBeenLastCalledWith(
       expect.any(File),
       "Hook v2final (vocal).wav",
     );
     expect(state()).toMatchObject({ phase: "idle", message: { tone: "info" } });
+  });
+
+  it("makes the format that was asked for, and says so", async () => {
+    await open({ vocal: oldVocal, name: "Hook" });
+    const { promise, resolve } = deferred<File>();
+    fakes.engine.exportSong.mockReturnValueOnce(promise);
+    const exporting = state().exportSong("mix", "mp3");
+    expect(state()).toMatchObject({ phase: "exporting", exportingAs: "mp3" });
+    resolve(new File([], "export"));
+    await exporting;
+    expect(fakes.engine.exportSong.mock.lastCall?.[2]).toBe("mp3");
+    expect(fakes.deps.saveFile).toHaveBeenLastCalledWith(expect.any(File), "Hook.mp3");
+    expect(state().message?.text).toBe("Your MP3 is saved. Look in your downloads.");
+  });
+
+  it("offers what the browser can make", async () => {
+    const fresh = createStudioStore(fakes.deps);
+    expect(fresh.getState().exportFormats).toEqual(["mp3", "wav"]);
+    await vi.waitUntil(() => fresh.getState().exportFormats.length > 2);
+    expect(fresh.getState().exportFormats).toEqual(["mp3", "m4a", "wav"]);
+  });
+
+  it("remembers the format for songs and for vocals apart", async () => {
+    await open({ ...withBeat(createProject(0), beat), vocal: oldVocal });
+    expect(state().lastFormats).toEqual({ mix: "mp3", vocal: "wav" });
+    await state().exportSong("mix", "wav");
+    await state().exportSong("vocal", "m4a");
+    expect(state().lastFormats).toEqual({ mix: "wav", vocal: "m4a" });
+    const later = createStudioStore(fakes.deps);
+    expect(later.getState().lastFormats).toEqual({ mix: "wav", vocal: "m4a" });
+  });
+
+  it("says what to do when the MP3 maker cannot be loaded", async () => {
+    await open({ vocal: oldVocal });
+    fakes.engine.exportSong.mockRejectedValueOnce(new EngineError("encoder-missing"));
+    await state().exportSong("mix", "mp3");
+    expect(state()).toMatchObject({ phase: "idle", message: { tone: "error" } });
+    expect(state().message?.text).toContain("choose WAV");
+    expect(fakes.deps.saveFile).not.toHaveBeenCalled();
   });
 });
 

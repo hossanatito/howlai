@@ -104,7 +104,7 @@ export function createFakes() {
       },
     },
     lockProject: vi.fn<StudioDeps["lockProject"]>(() => Promise.resolve(() => undefined)),
-    deviceSettings: { lastNudgeMs: 0 },
+    deviceSettings: { lastNudgeMs: 0, lastFormats: { mix: "mp3", vocal: "wav" } },
     saveFile: vi.fn<StudioDeps["saveFile"]>(),
     wait: vi.fn<StudioDeps["wait"]>(() => Promise.resolve()),
   } satisfies StudioDeps;

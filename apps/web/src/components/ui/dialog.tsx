@@ -8,6 +8,7 @@ import { contentStyles, descriptionStyles, overlayStyles, titleStyles } from "./
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
+export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({ children }: { children: ReactNode }) {
   return (

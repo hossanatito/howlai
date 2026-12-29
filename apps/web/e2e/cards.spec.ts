@@ -23,7 +23,7 @@ test("without a vocal there is nothing to choose, and with one the packs appear"
 
 test("a card is heard at once and keeps the place", async ({ studio }) => {
   await studio.upload("Upload vocal", vocalOf(20));
-  const { wav: original } = await studio.export();
+  const { wav: original } = await studio.exportWav();
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await studio.button("Play").click();
@@ -32,7 +32,7 @@ test("a card is heard at once and keeps the place", async ({ studio }) => {
   const before = await seconds();
   await expect.poll(seconds, { timeout: 2_500 }).toBeGreaterThan(before);
   expect(await seconds()).toBeLessThan(before + 4);
-  const { wav: telephone } = await studio.export();
+  const { wav: telephone } = await studio.exportWav();
   expect(likeness(original.channels[0], telephone.channels[0])).toBeLessThan(0.99);
 });
 
