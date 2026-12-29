@@ -1,15 +1,18 @@
-import { withoutEffect, withParam, type Modules } from "@howlsai/engine";
+import { withoutEffect, withParam, type BeatStudy, type Modules } from "@howlsai/engine";
 import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isChanged } from "../projects/chosen-sound";
 import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
-import { asset, createFakes, deferred, unmeasured } from "./fakes";
+import { asset, createFakes, deferred, unmeasured, UNSURE } from "./fakes";
 import { createStudioStore } from "./studio-store";
 
 const file = (name = "song.wav") => new File(["audio"], name);
-const beat = { ...asset("beat", 960_000, 2), name: "Afro 104" };
-const oldVocal = asset("old-vocal");
+const newBeat = { ...asset("beat", 960_000, 2), name: "Afro 104" };
+const newVocal = asset("old-vocal");
+/** Everything is known about these two, so nobody listens to them. */
+const beat = { ...newBeat, study: UNSURE };
+const oldVocal = { ...newVocal, sungKey: null };
 
 let fakes: ReturnType<typeof createFakes>;
 let studio: ReturnType<typeof createStudioStore>;
@@ -216,6 +219,8 @@ describe("recording", () => {
   });
 
   it("removes the old take last", async () => {
+    // Its key would be saved after that.
+    fakes.engine.hearKey.mockReturnValue(new Promise(() => undefined));
     await open({ vocal: oldVocal });
     const done = startRecording();
     await vi.waitUntil(() => state().phase === "recording");
@@ -869,6 +874,220 @@ describe("sound", () => {
       expect(state().hearsOriginal).toBe(false);
       expect(fakes.player.hearOriginal).toHaveBeenLastCalledWith(false);
     });
+  });
+});
+
+describe("listening", () => {
+  const known = { ...UNSURE, key: { root: 5, scale: "minor" } as const, tempo: 100 };
+  const sound = { presetId: "afro-snap" };
+  const heardBeat = { ...beat, study: known };
+
+  /** Keeps every beat waiting until the test says what is heard in it. */
+  function holdBeats() {
+    const beats: { id: string; hear(study: BeatStudy): void; fail(reason: unknown): void }[] = [];
+    fakes.engine.studyBeat.mockImplementation(({ id }, options) => {
+      const { promise, resolve, reject } = deferred<BeatStudy>();
+      options?.signal?.addEventListener("abort", () => {
+        fakes.log.push(`let go of ${id}`);
+        reject(new EngineError("cancelled"));
+      });
+      beats.push({ id, hear: resolve, fail: reject });
+      return promise;
+    });
+    return beats;
+  }
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  /** What the last session holds for one kind of effect. */
+  const paramsIn = (session: RenderSession | undefined, type: string) =>
+    session?.modules.find((module) => module.type === type)?.params;
+
+  it("hears a new beat while it can already be played", async () => {
+    const beats = holdBeats();
+    await open({ vocal: oldVocal, ...sound });
+    await state().importBeat(file("Afro.wav"));
+    await settle();
+    expect(state()).toMatchObject({ phase: "idle", isListening: true });
+    await state().play();
+    beats[0].hear(known);
+    await vi.waitUntil(() => !state().isListening);
+    const session = fakes.player.update.mock.lastCall?.[0];
+    expect(paramsIn(session, "pitch")).toMatchObject({ root: "F", scale: "minor" });
+    expect(paramsIn(session, "delay")).toMatchObject({ timeMs: 150 });
+    expect(state().playing).toBe(true);
+    expect(fakes.player.play).toHaveBeenCalledOnce();
+    expect(fakes.saved.get(state().project.id)?.beat?.study).toEqual(known);
+  });
+
+  it("gets to know the voice first, then the beat, then the key of the voice", async () => {
+    const beats = holdBeats();
+    const voice = deferred<undefined>();
+    fakes.engine.prepareVoice.mockReturnValue(voice.promise);
+    fakes.engine.hearKey.mockResolvedValue({ root: 2, scale: "major" });
+    const { id } = await open({ vocal: newVocal, beat: newBeat });
+    await settle();
+    expect(state().isListening).toBe(true);
+    expect(beats).toEqual([]);
+    voice.resolve(undefined);
+    await settle();
+    expect(beats).toHaveLength(1);
+    expect(fakes.engine.hearKey).not.toHaveBeenCalled();
+    beats[0].hear(UNSURE);
+    await settle();
+    expect(fakes.saved.get(id)?.vocal?.sungKey).toEqual({ root: 2, scale: "major" });
+  });
+
+  it("does not listen twice", async () => {
+    await open({ vocal: oldVocal, beat: heardBeat });
+    await settle();
+    expect(state().isListening).toBe(false);
+    expect(fakes.engine.studyBeat).not.toHaveBeenCalled();
+    expect(fakes.engine.hearKey).not.toHaveBeenCalled();
+    expect(fakes.log).toEqual([]);
+  });
+
+  it("lets go of a beat before it is deleted", async () => {
+    holdBeats();
+    await open({ beat: newBeat });
+    await settle();
+    await state().removeBeat();
+    expect(fakes.log).toEqual([
+      "let go of beat",
+      "save vocal=undefined pending=undefined",
+      "delete beat",
+    ]);
+    expect(state().isListening).toBe(false);
+  });
+
+  it("does not put an old answer on a new beat", async () => {
+    const beats = holdBeats();
+    await open({ beat: newBeat });
+    await settle();
+    const importing = state().importBeat(file("Next.wav"));
+    beats[0].hear(known);
+    await importing;
+    await settle();
+    expect(state().project.beat?.study).toBeUndefined();
+    expect(beats.map(({ id }) => id)).toEqual(["beat", "beat-1"]);
+    beats[1].hear(UNSURE);
+    await settle();
+    expect(state().project.beat).toMatchObject({ id: "beat-1", study: UNSURE });
+  });
+
+  it("listens again after a recording", async () => {
+    const beats = holdBeats();
+    await open({ beat: newBeat });
+    await settle();
+    const done = startRecording();
+    await vi.waitUntil(() => state().phase === "recording");
+    expect(state().isListening).toBe(false);
+    expect(beats).toHaveLength(1);
+    fakes.finishTake();
+    await done;
+    await settle();
+    expect(beats).toHaveLength(2);
+    beats[1].hear(known);
+    await vi.waitUntil(() => state().project.vocal !== null && !state().isListening);
+    expect(state().project.beat?.study).toEqual(known);
+  });
+
+  it("exports with what it hears", async () => {
+    const beats = holdBeats();
+    await open({ vocal: oldVocal, beat: newBeat, ...sound });
+    await settle();
+    const exporting = state().exportSong("mix", "wav");
+    await settle();
+    expect(state().phase).toBe("exporting");
+    expect(fakes.engine.exportSong).not.toHaveBeenCalled();
+    beats[0].hear(known);
+    await exporting;
+    const session = fakes.engine.exportSong.mock.lastCall?.[0];
+    expect(paramsIn(session, "pitch")).toMatchObject({ root: "F" });
+    expect(paramsIn(session, "delay")).toMatchObject({ timeMs: 150 });
+    expect(beats).toHaveLength(1);
+  });
+
+  it("gives up waiting when the export is called off", async () => {
+    const beats = holdBeats();
+    await open({ vocal: oldVocal, beat: newBeat });
+    await settle();
+    const exporting = state().exportSong("mix", "wav");
+    state().cancelTask();
+    await exporting;
+    expect(state()).toMatchObject({ phase: "idle", message: null, isListening: true });
+    expect(fakes.engine.exportSong).not.toHaveBeenCalled();
+    // The beat is still wanted, and nobody starts over.
+    beats[0].hear(known);
+    await vi.waitUntil(() => !state().isListening);
+    expect(beats).toHaveLength(1);
+    expect(state().project.beat?.study).toEqual(known);
+  });
+
+  it("leaves an older project alone until its audio changes", async () => {
+    await open({ vocal: newVocal, beat: newBeat, isHeard: false });
+    await settle();
+    expect(state().isListening).toBe(false);
+    expect(fakes.engine.studyBeat).not.toHaveBeenCalled();
+    expect(fakes.engine.hearKey).not.toHaveBeenCalled();
+    await state().importVocal(file());
+    await settle();
+    expect(fakes.engine.studyBeat).toHaveBeenCalledOnce();
+    expect(fakes.engine.hearKey.mock.lastCall?.[0]).toMatchObject({ id: "vocal-1" });
+  });
+
+  it("goes on without a key when listening fails, and tries again on the next visit", async () => {
+    const complaint = vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.studyBeat.mockRejectedValue(new EngineError("internal", "Out of memory"));
+    const project = await open({ vocal: newVocal, beat: newBeat });
+    await settle();
+    expect(complaint).toHaveBeenCalledOnce();
+    expect(state()).toMatchObject({ isListening: false, message: null, voice: "ready" });
+    expect(fakes.engine.hearKey).toHaveBeenCalledOnce();
+    await state().exportSong("mix", "wav");
+    expect(fakes.engine.exportSong).toHaveBeenCalledOnce();
+    expect(fakes.engine.studyBeat).toHaveBeenCalledOnce();
+
+    await state().close();
+    studio = createStudioStore(fakes.deps);
+    await state().open(project.id);
+    await settle();
+    expect(fakes.engine.studyBeat).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when the studio is closed, and saves nothing afterwards", async () => {
+    const beats = holdBeats();
+    await open({ beat: newBeat });
+    await settle();
+    await state().close();
+    expect(fakes.log).toEqual(["let go of beat"]);
+    beats[0].hear(known);
+    await settle();
+    expect(fakes.log).toEqual(["let go of beat"]);
+  });
+
+  it("hears the key of a voice that could be studied at the second try", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.prepareVoice.mockRejectedValueOnce(new EngineError("internal", "Out of memory"));
+    await open({ vocal: newVocal });
+    await settle();
+    expect(state().voice).toBe("failed");
+    expect(fakes.engine.hearKey).not.toHaveBeenCalled();
+    await state().studyVoice();
+    await settle();
+    expect(state().project.vocal?.sungKey).toBeNull();
+  });
+
+  it("takes a key and a tempo from the user at once", async () => {
+    const { id } = await open({ vocal: oldVocal, beat: heardBeat, ...sound });
+    state().hearOriginal(true);
+    state().setTempo(120);
+    expect(paramsIn(fakes.player.update.mock.lastCall?.[0], "delay")).toMatchObject({
+      timeMs: 125,
+    });
+    expect(state().hearsOriginal).toBe(false);
+    state().setKey("nearest");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fakes.saved.get(id)).toMatchObject({ pickedKey: "nearest", pickedTempo: 120 });
   });
 });
 

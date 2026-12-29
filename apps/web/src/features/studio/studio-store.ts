@@ -29,6 +29,7 @@ import {
   withoutBeat,
   withoutEdit,
   withPickedKey,
+  withPickedTempo,
   withTake,
   withUploadedVocal,
   type PendingTake,
@@ -39,6 +40,7 @@ import type { ProjectRepository } from "../projects/project-repository";
 import { describeError, describeTakeEnd } from "./error-messages";
 import { FORMAT_NAMES, type Formats } from "./export-formats";
 import { formatTime } from "./format";
+import { createSongListener } from "./song-listener";
 
 const COUNT_IN = [3, 2, 1];
 const COUNT_IN_STEP_MS = 1_000;
@@ -86,6 +88,14 @@ export interface StudioMessage {
 /** A take that is on the device but not in the project yet. */
 export type NewTake = Pick<Take, "asset" | "vocalOffsetFrames">;
 
+/** What goes on in the background: first the voice, then the beat, then the key of the voice. */
+interface Listening {
+  readonly control: AbortController;
+  /** The part that can be called off. It has let go of the audio once this resolves. */
+  hearing?: Promise<void>;
+  done?: Promise<void>;
+}
+
 export interface StudioState {
   readonly phase: StudioPhase;
   readonly project: Project;
@@ -106,6 +116,8 @@ export interface StudioState {
   readonly voice: VoiceState;
   /** How far the study of the voice is, from 0 to 1. It stays at 0 if there is little to do. */
   readonly voiceProgress: number;
+  /** Whether the key and the tempo of the beat are still to come. */
+  readonly isListening: boolean;
   readonly message: StudioMessage | null;
   /** A take that was cut off while another one exists. The user has to choose. */
   readonly recoveredTake: NewTake | null;
@@ -140,6 +152,7 @@ export interface StudioState {
   readonly resetSound: () => void;
   readonly hearOriginal: (isOn: boolean) => void;
   readonly setKey: (key: SongKey | "nearest") => void;
+  readonly setTempo: (tempo: number) => void;
   /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
   readonly studyVoice: () => Promise<void>;
   readonly rename: (name: string) => void;
@@ -179,6 +192,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     let writing: Promise<unknown> = Promise.resolve();
     /** The vocal that `voice` is about. */
     let studiedId: string | undefined;
+    /** Null while there is nothing left to hear, or while a task goes first. */
+    let listening: Listening | null = null;
     /** Whether the user has left. The engine then belongs to the next studio. */
     let isClosed = false;
 
@@ -194,6 +209,16 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     engine.exportFormats().then((exportFormats) => {
       set({ exportFormats });
     }, log);
+
+    const listener = createSongListener({
+      engine,
+      getProject: () => get().project,
+      keep: async (change) => {
+        await commit(change);
+        updatePlayback();
+      },
+      log,
+    });
 
     function report(reason: unknown): void {
       const text = describeError(log(reason));
@@ -219,12 +244,14 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       hearOriginal(false);
       set({ phase, message: null });
       taskControl = new AbortController();
-      task = work()
-        .catch(report)
-        .finally(() => {
-          set({ phase: "idle", progress: null, countdown: null });
-          resumeStudy();
-        });
+      // An export can go on with what is heard meanwhile. Everything else needs the engine, or
+      // changes the audio.
+      const mustWait = phase !== "exporting" && listening !== null;
+      const start = mustWait ? stopListening().then(work) : work();
+      task = start.catch(report).finally(() => {
+        set({ phase: "idle", progress: null, countdown: null });
+        void resumeListening();
+      });
       await task;
     }
 
@@ -300,7 +327,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       player.update(currentSession()).catch(report);
     }
 
-    async function studyVoice(): Promise<void> {
+    async function studyVoice(signal: AbortSignal): Promise<void> {
       const { vocal } = get().project;
       const isNew = vocal?.id !== studiedId;
       studiedId = vocal?.id;
@@ -326,7 +353,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         if (toEngineError(reason).code === "cancelled") {
           // It made way for a recording or an import. If that is one of ours, the study goes on
           // after it. If another studio left it behind, nobody else would see to that.
-          if (get().phase === "idle" && studiedId === vocal.id) resumeStudy();
+          if (!signal.aborted) await studyVoice(signal);
           return;
         }
         console.error(reason);
@@ -334,11 +361,56 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       }
     }
 
-    /** Tasks can interrupt a study or replace the vocal. After a failure, the user has to ask. */
-    function resumeStudy(): void {
-      if (isClosed) return;
+    /**
+     * Goes on with whatever nobody knows yet about the song. After its voice could not be studied, the
+     * user has to ask for that.
+     */
+    async function resumeListening(isAsked = false): Promise<void> {
+      if (isClosed || listening) return;
       const { project, voice } = get();
-      if (voice !== "failed" || project.vocal?.id !== studiedId) void studyVoice();
+      const isVoiceNext = isAsked || voice !== "failed" || project.vocal?.id !== studiedId;
+      const mine: Listening = { control: new AbortController() };
+      listening = mine;
+      set({ isListening: listener.newBeat() !== null });
+      mine.done = listen(mine, isVoiceNext);
+      await mine.done;
+      if (listening === mine) listening = null;
+    }
+
+    async function listen(mine: Listening, isVoiceNext: boolean): Promise<void> {
+      const { signal } = mine.control;
+      if (isVoiceNext) await studyVoice(signal);
+      if (signal.aborted) return;
+      mine.hearing = hearSong(signal);
+      await mine.hearing;
+    }
+
+    async function hearSong(signal: AbortSignal): Promise<void> {
+      await listener.hearBeat(signal);
+      set({ isListening: false });
+      if (!signal.aborted && get().voice === "ready") await listener.hearVocal(signal);
+    }
+
+    /** Resolves once nothing reads the audio any more. */
+    async function stopListening(): Promise<void> {
+      const stopped = listening;
+      listening = null;
+      set({ isListening: false });
+      stopped?.control.abort();
+      await stopped?.hearing;
+    }
+
+    /** Waits until the song is known as well as it can be, or fails once the task is called off. */
+    async function knowSong(signal: AbortSignal): Promise<void> {
+      const done = listening?.done;
+      if (!done || !(listener.newBeat() ?? listener.newVocal())) return;
+      const calledOff = new Promise<never>((_, reject) => {
+        const fail = () => {
+          reject(new EngineError("cancelled"));
+        };
+        signal.addEventListener("abort", fail, { once: true });
+      });
+      await Promise.race([done, calledOff]);
     }
 
     function save(): Promise<void> {
@@ -452,7 +524,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
         await measureOlderAudio();
         set({ phase: "idle" });
-        resumeStudy();
+        void resumeListening();
       } catch (reason) {
         report(reason);
         set({ phase: "missing" });
@@ -524,6 +596,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       countdown: null,
       voice: "none",
       voiceProgress: 0,
+      isListening: false,
       message: null,
       recoveredTake: null,
       playing: false,
@@ -622,22 +695,31 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       setKey: (key) => {
         editVoice(withPickedKey(get().project, key));
       },
+      setTempo: (tempo) => {
+        editVoice(withPickedTempo(get().project, tempo));
+      },
       hearOriginal,
-      studyVoice,
+      studyVoice: async () => {
+        if (get().phase !== "idle") return;
+        await stopListening();
+        await resumeListening(true);
+      },
       rename: (name) => {
         if (name.trim()) edit({ name: name.trim() });
       },
 
       exportSong: (mode, format) =>
         runWhenSettled("exporting", async () => {
-          const { project, voice } = get();
+          const { signal } = taskControl;
           const lastFormats = { ...get().lastFormats, [mode]: format };
           deviceSettings.lastFormats = lastFormats;
           set({ lastFormats, exportingAs: format });
-          // The engine waits for a study that is still under way.
+          await knowSong(signal);
+          // The engine waits for a study of the voice that is still under way.
+          const { project, voice } = get();
           const session = toRenderSession(project, voice !== "failed");
           const file = await engine.exportSong(session, mode, format, {
-            signal: taskControl.signal,
+            signal,
             onProgress: (progress) => {
               set({ progress });
             },
@@ -657,6 +739,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         opening.abort();
         get().stopRecording();
         get().pause();
+        await stopListening();
         await task;
         await save();
         await player.dispose();
