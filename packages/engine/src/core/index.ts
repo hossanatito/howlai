@@ -3,6 +3,7 @@ export * from "./audio";
 export * from "./chain";
 export * from "./constants";
 export * from "./effects";
+export * from "./level/loudness";
 export * from "./module";
 export * from "./params";
 export * from "./peaks";
