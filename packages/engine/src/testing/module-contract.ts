@@ -106,7 +106,10 @@ export function describeModuleContract(
         const [quarter, second] = [SAMPLE_RATE / 4, SAMPLE_RATE];
         const defaults = resolveParams(definition.params, {});
         const processor = await start(defaults);
-        const input = sine(200, 1.5 * second, 0.25);
+        // It fades in, or the echo of a sudden start would count as a click.
+        const input = sine(200, 1.5 * second, 0.25).map(
+          (v, i) => v * Math.min(1, i / quarter) ** 2,
+        );
         const change = (from: number) => {
           if (from >= second) processor.setParams(defaults);
           else if (from >= 2 * quarter) processor.setParams(values);

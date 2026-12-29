@@ -69,6 +69,10 @@ const cases: Record<
   },
   "de-esser": { beat: null, mix: inTime, vocal: hiss, modules: [use("de-esser")] },
   saturation: { ...hoarseTake, modules: [use("saturation", { drive: 12, mix: 60 })] },
+  delay: {
+    ...hoarseTake,
+    modules: [use("delay", { timeMs: 180, feedback: 40, mix: 50, pingPong: true })],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

@@ -3,6 +3,7 @@ import { createRegistry } from "./module";
 import { pitchEffect } from "./pitch/pitch-effect";
 import { compressorEffect } from "./sound/compressor-effect";
 import { deEsserEffect } from "./sound/de-esser-effect";
+import { delayEffect } from "./sound/delay-effect";
 import { eqEffect } from "./sound/eq-effect";
 import { saturationEffect } from "./sound/saturation-effect";
 
@@ -14,4 +15,5 @@ export const effects = createRegistry([
   compressorEffect,
   deEsserEffect,
   saturationEffect,
+  delayEffect,
 ]);
