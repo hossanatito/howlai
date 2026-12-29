@@ -5,6 +5,7 @@ import { pitchEffect } from "./pitch/pitch-effect";
 import { compressorEffect } from "./sound/compressor-effect";
 import { deEsserEffect } from "./sound/de-esser-effect";
 import { delayEffect } from "./sound/delay-effect";
+import { doublerEffect } from "./sound/doubler-effect";
 import { eqEffect } from "./sound/eq-effect";
 import { limiterEffect } from "./sound/limiter-effect";
 import { reverbEffect } from "./sound/reverb-effect";
@@ -19,6 +20,7 @@ export const effects = createRegistry([
   compressorEffect,
   deEsserEffect,
   saturationEffect,
+  doublerEffect,
   delayEffect,
   reverbEffect,
   limiterEffect,
