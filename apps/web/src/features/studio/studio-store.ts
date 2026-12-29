@@ -1,4 +1,4 @@
-import { MAX_TAKE_FRAMES, SAMPLE_RATE, type SongKey } from "@howlsai/engine";
+import { MAX_TAKE_FRAMES, SAMPLE_RATE, type Modules, type SongKey } from "@howlsai/engine";
 import {
   EngineError,
   toEngineError,
@@ -23,8 +23,10 @@ import {
   toRenderSession,
   usesVoiceEffects,
   withBeat,
+  withEdit,
   withLoudness,
   withoutBeat,
+  withoutEdit,
   withTake,
   withUploadedVocal,
   type PendingTake,
@@ -101,6 +103,8 @@ export interface StudioState {
   readonly playing: boolean;
   /** Where playback starts next, in frames. */
   readonly position: number;
+  /** Whether the vocal is heard without its effects, to compare. An export always has them. */
+  readonly hearsOriginal: boolean;
 
   readonly open: (id: string) => Promise<void>;
   readonly importVocal: (file: File) => Promise<void>;
@@ -121,6 +125,11 @@ export interface StudioState {
   readonly setDuck: (decibels: number) => void;
   readonly setNudge: (milliseconds: number) => void;
   readonly setPreset: (id: string) => void;
+  /** Changes the effects of the chosen preset, in this project only. */
+  readonly editSound: (change: (modules: Modules) => Modules) => void;
+  /** Brings the chosen preset back to how it was. */
+  readonly resetSound: () => void;
+  readonly hearOriginal: (isOn: boolean) => void;
   readonly setKey: (key: SongKey | null) => void;
   /** Gets to know the voice, in the background. Happens by itself, except after a failure. */
   readonly studyVoice: () => Promise<void>;
@@ -138,6 +147,7 @@ export interface StudioState {
     position(): number;
     recordedSeconds(): number;
     onInputLevel(listener: (peak: number) => void): () => void;
+    onOutputLevel(listener: (peak: number) => void): () => void;
   };
 }
 
@@ -193,6 +203,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       if (get().phase !== "idle") return;
       isClosed = false;
       get().pause();
+      hearOriginal(false);
       set({ phase, message: null });
       taskControl = new AbortController();
       task = work()
@@ -240,6 +251,18 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       updatePlayback();
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(() => void save(), AUTOSAVE_MS);
+    }
+
+    /** What someone changes about the sound, they want to hear. */
+    function editVoice(change: Partial<Project>): void {
+      hearOriginal(false);
+      edit(change);
+    }
+
+    function hearOriginal(isOn: boolean): void {
+      if (get().hearsOriginal === isOn) return;
+      set({ hearsOriginal: isOn });
+      player.hearOriginal(isOn).catch(report);
     }
 
     /** What to play right now. */
@@ -489,6 +512,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       recoveredTake: null,
       playing: false,
       position: 0,
+      hearsOriginal: false,
 
       open: (id) => {
         isClosed = false;
@@ -571,11 +595,18 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         edit({ nudgeMs });
       },
       setPreset: (presetId) => {
-        edit({ presetId });
+        editVoice({ presetId });
+      },
+      editSound: (change) => {
+        editVoice(withEdit(get().project, change));
+      },
+      resetSound: () => {
+        editVoice(withoutEdit(get().project));
       },
       setKey: (key) => {
-        edit({ key });
+        editVoice({ key });
       },
+      hearOriginal,
       studyVoice,
       rename: (name) => {
         if (name.trim()) edit({ name: name.trim() });
@@ -623,6 +654,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         },
         recordedSeconds: () => recorder.elapsedSeconds,
         onInputLevel: (listener) => recorder.onLevel(listener),
+        onOutputLevel: (listener) => player.onLevel(listener),
       },
     };
   });

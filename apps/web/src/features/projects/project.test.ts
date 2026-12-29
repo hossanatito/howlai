@@ -1,17 +1,24 @@
+import { withEffect, withParam, withSwitch } from "@howlsai/engine";
 import { presets } from "@howlsai/presets";
 import { describe, expect, it } from "vitest";
 import { unmeasured } from "../studio/fakes";
 import {
   assetIdsOf,
+  completeProject,
   createProject,
+  isChanged,
   keyUse,
   lengthInFrames,
+  soundOf,
   toRenderSession,
   withBeat,
+  withEdit,
   withLoudness,
   withoutBeat,
+  withoutEdit,
   withTake,
   withUploadedVocal,
+  usesVoiceEffects,
   type Project,
 } from "./project";
 
@@ -143,5 +150,87 @@ describe("project", () => {
       "beat",
       "pending",
     ]);
+  });
+});
+
+describe("changes to a sound", () => {
+  const natural = { ...blank, presetId: "natural" };
+  const softer = withEdit(natural, (modules) => withParam(modules, "reverb", "mix", 5));
+
+  it("are what is played, and leave the preset alone", () => {
+    expect(isChanged(softer, "natural")).toBe(true);
+    const { modules, mix } = toRenderSession(softer, true);
+    expect(modules.at(-1)).toMatchObject({ type: "reverb", params: { mix: 5, size: 35 } });
+    expect(mix.vocalTrimDb).toBe(soundOf(natural).trimDb);
+    expect(toRenderSession(natural, true).modules.at(-1)?.params.mix).toBe(20);
+  });
+
+  it("are kept apart for each card", () => {
+    const hall = { ...softer, presetId: "worship-hall" };
+    const both = withEdit(hall, (modules) => withSwitch(modules, "eq", false));
+    expect(isChanged(hall, "worship-hall")).toBe(false);
+    expect(Object.keys(both.edits)).toEqual(["natural", "worship-hall"]);
+    expect(withoutEdit(both).edits).toEqual(softer.edits);
+  });
+
+  it("count as none once every control is back", () => {
+    const back = withEdit(softer, (modules) => withParam(modules, "reverb", "mix", 20));
+    expect(isChanged(back, "natural")).toBe(false);
+    expect(back.edits).toEqual({});
+  });
+
+  it("cannot be made to the original", () => {
+    expect(withEdit(blank, (modules) => withEffect(modules, "reverb"))).toBe(blank);
+  });
+
+  it("bring in the key of the song and the study of the voice when they need them", () => {
+    const telephone = {
+      ...blank,
+      presetId: "telephone",
+      key: { root: 9, scale: "minor" } as const,
+    };
+    const joined = withEdit(telephone, (modules) =>
+      withParam(withSwitch(modules, "pitch", true), "pitch", "harmony1", "third above"),
+    );
+    expect([keyUse(telephone), usesVoiceEffects(telephone)]).toEqual(["none", false]);
+    expect([keyUse(joined), usesVoiceEffects(joined)]).toEqual(["harmony", true]);
+    expect(toRenderSession(joined, true).modules[0].params).toMatchObject({ root: "A" });
+  });
+});
+
+describe("opening a stored project", () => {
+  const eq = { type: "eq", bypass: false, params: {} };
+  const stored = (edits: unknown) => ({ ...blank, edits }) as Project;
+
+  it("keeps its changes", () => {
+    const changed = { ...eq, params: { bell1Db: 5 } };
+    const project = completeProject(stored({ telephone: [changed] }));
+    expect(soundOf({ ...project, presetId: "telephone" }).modules).toMatchObject([changed]);
+  });
+
+  it("knows one from before there were changes", () => {
+    expect(completeProject(stored(undefined)).edits).toEqual({});
+  });
+
+  it("brings values into range", () => {
+    const wild = [{ ...eq, params: { bell1Db: 900, bell2Db: "loud", unknown: 1 } }];
+    const project = completeProject(stored({ telephone: wild }));
+    expect(project.edits.telephone?.[0].params).toMatchObject({ bell1Db: 12, bell2Db: 0 });
+    expect(project.edits.telephone?.[0].params).not.toHaveProperty("unknown");
+  });
+
+  it.each([
+    ["an effect that does not exist", { telephone: [{ ...eq, type: "vocoder" }] }],
+    ["voice effects out of order", { telephone: [eq, { ...eq, type: "gate" }] }],
+    ["an effect that is there twice", { telephone: [eq, eq] }],
+    ["effects that are none", { telephone: [null, 7] }],
+    ["no list of effects", { telephone: "eq" }],
+    ["a preset that is gone", { "disco-duck": [eq] }],
+    ["effects on the original", { clean: [eq] }],
+    ["no changes at all", { telephone: presets.find(({ id }) => id === "telephone")?.modules }],
+    ["a list", [[eq]]],
+    ["something else", "loud"],
+  ])("leaves out %s", (_, edits) => {
+    expect(completeProject(stored(edits)).edits).toEqual({});
   });
 });

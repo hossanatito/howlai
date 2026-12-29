@@ -11,10 +11,11 @@ import {
   withSwitch,
   type AudioBlock,
   type Modules,
+  type Preset,
 } from "@howlsai/engine";
 import { arraySource, drain, renderSong, sing } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
-import { presets } from "./index";
+import { packs, presets } from "./index";
 
 /** 20 ms. */
 const WINDOW_FRAMES = 960;
@@ -24,7 +25,8 @@ describe("presets", () => {
 
   it("are all valid, down to every value", () => {
     // What a preset leaves out is filled in, so it only has to match in what it says.
-    expect(parsed).toMatchObject(presets);
+    const effectsOf = ({ id, name, trimDb, modules }: Preset) => ({ id, name, trimDb, modules });
+    expect(parsed).toMatchObject(presets.map(effectsOf));
   });
 
   it("have unique ids", () => {
@@ -33,6 +35,17 @@ describe("presets", () => {
 
   it("start with the untouched vocal", () => {
     expect(presets[0]).toMatchObject({ id: "clean", modules: [], trimDb: 0 });
+  });
+
+  it("have a pack each, except for the original, and a hint that fits on a card", () => {
+    const inPack = (pack: string) => presets.filter((preset) => preset.pack === pack);
+    expect(presets.filter(({ pack }) => pack === null)).toEqual([presets[0]]);
+    expect(packs.flatMap(inPack)).toHaveLength(presets.length - 1);
+    for (const pack of packs) expect(inPack(pack).length, pack).toBeGreaterThan(1);
+    for (const { hint } of presets) {
+      expect(hint).toMatch(/^[A-Z]/);
+      expect(hint.length).toBeLessThanOrEqual(21);
+    }
   });
 
   it("use the key of the song where they should", () => {

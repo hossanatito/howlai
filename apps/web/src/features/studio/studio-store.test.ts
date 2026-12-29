@@ -1,6 +1,7 @@
-import { EngineError, type EngineErrorCode } from "@howlsai/engine/web";
+import { withoutEffect, withParam, type Modules } from "@howlsai/engine";
+import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProject, withBeat, type Project } from "../projects/project";
+import { createProject, isChanged, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
 import { asset, createFakes, deferred, unmeasured } from "./fakes";
 import { createStudioStore } from "./studio-store";
@@ -786,6 +787,67 @@ describe("sound", () => {
     await state().play();
     state().setPreset("hard-tune");
     expect(fakes.player.update).toHaveBeenLastCalledWith(expect.objectContaining(tuned));
+  });
+
+  describe("changed by hand", () => {
+    const mixOf = (session?: RenderSession) => session?.modules.at(-1)?.params.mix;
+    const softer = (modules: Modules) => withParam(modules, "reverb", "mix", 5);
+
+    beforeEach(async () => {
+      await open({ vocal: oldVocal, presetId: "natural" });
+      await vi.waitUntil(() => state().voice === "ready");
+    });
+
+    it("is heard at once and saved shortly after", async () => {
+      state().editSound(softer);
+      expect(mixOf(fakes.player.update.mock.lastCall?.[0])).toBe(5);
+      expect(state().isSaved).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fakes.saved.get(state().project.id)?.edits).toEqual(state().project.edits);
+      expect(isChanged(state().project, "natural")).toBe(true);
+    });
+
+    it("can be brought back to the preset", () => {
+      state().editSound(softer);
+      state().resetSound();
+      expect(mixOf(fakes.player.update.mock.lastCall?.[0])).toBe(20);
+      expect(state().project.edits).toEqual({});
+    });
+
+    it("is in the file", async () => {
+      state().editSound(softer);
+      await state().exportWav("mix");
+      expect(mixOf(fakes.engine.exportWav.mock.lastCall?.[0])).toBe(5);
+    });
+  });
+
+  describe("compared with the original", () => {
+    beforeEach(async () => {
+      await open({ vocal: oldVocal, presetId: "natural" });
+    });
+
+    it("switches to the original and back", () => {
+      state().hearOriginal(true);
+      expect(state().hearsOriginal).toBe(true);
+      expect(fakes.player.hearOriginal).toHaveBeenLastCalledWith(true);
+      state().hearOriginal(false);
+      expect(state().hearsOriginal).toBe(false);
+      expect(fakes.player.hearOriginal).toHaveBeenLastCalledWith(false);
+    });
+
+    it.each([
+      ["another card is chosen", () => state().setPreset("trap-snap")],
+      ["the sound is changed", () => state().editSound((modules) => withoutEffect(modules, "eq"))],
+      ["the key is changed", () => state().setKey({ root: 0, scale: "major" })],
+      ["a recording begins", () => void startRecording()],
+      ["a vocal comes in", () => void state().importVocal(file())],
+      ["it is exported", () => void state().exportWav("mix")],
+    ])("goes back to the effects when %s", (_, act) => {
+      state().hearOriginal(true);
+      act();
+      expect(state().hearsOriginal).toBe(false);
+      expect(fakes.player.hearOriginal).toHaveBeenLastCalledWith(false);
+    });
   });
 });
 

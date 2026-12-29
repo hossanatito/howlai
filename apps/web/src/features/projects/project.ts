@@ -1,20 +1,26 @@
 import {
   effects,
   MAX_NUDGE_MS,
+  parsePreset,
+  PresetError,
+  sameSound,
   SAMPLE_RATE,
   songKeyUse,
   withSongKey,
   type KeyUse,
-  type Preset,
+  type Modules,
   type PresetModule,
   type SongKey,
 } from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
-import { presets } from "@howlsai/presets";
+import { presets, type SoundCard } from "@howlsai/presets";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
 export const MAX_DUCK_DB = 12;
+
+/** The untouched vocal. There is nothing about it to change. */
+const original = presets[0];
 
 const DEFAULT_NAME = "Untitled take";
 const DEFAULT_DUCK_DB = 3;
@@ -49,6 +55,8 @@ export interface Project {
   /** How far the beat goes down while there is a voice. */
   readonly duckDb: number;
   readonly presetId: string;
+  /** The effects of each preset that was changed by hand, by the id of the preset. */
+  readonly edits: Readonly<Partial<Record<string, Modules>>>;
   /** The key to tune to, or null for the nearest note, whichever that is. */
   readonly key: SongKey | null;
   readonly pendingTake: PendingTake | null;
@@ -68,16 +76,45 @@ export function createProject(now = Date.now()): Project {
     beatGainDb: 0,
     beatMuted: false,
     duckDb: DEFAULT_DUCK_DB,
-    presetId: presets[0].id,
+    presetId: original.id,
+    edits: {},
     key: null,
     pendingTake: null,
   };
 }
 
-/** Fills in what a project from an older version does not have. */
+/** Fills in what a project from an older version does not have, and drops what is no longer valid. */
 export function completeProject(stored: Project): Project {
-  const { key, duckDb } = stored as Partial<Project>;
-  return { ...stored, key: key ?? null, duckDb: duckDb ?? DEFAULT_DUCK_DB };
+  const { key, duckDb, edits } = stored as Partial<Project>;
+  return {
+    ...stored,
+    key: key ?? null,
+    duckDb: duckDb ?? DEFAULT_DUCK_DB,
+    edits: validEdits(edits ?? {}),
+  };
+}
+
+/** Changes that cannot be used any more are left out, so that the preset plays as it is. */
+function validEdits(stored: object): Project["edits"] {
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([id, modules]) => {
+      const edited = parseEdit(id, modules);
+      return edited ? [[id, edited]] : [];
+    }),
+  );
+}
+
+function parseEdit(presetId: string, modules: unknown): Modules | null {
+  const preset = presets.find(({ id }) => id === presetId);
+  if (!preset || preset === original) return null;
+  try {
+    const parsed = parsePreset({ ...preset, modules }, effects).modules;
+    const isEachThereOnce = new Set(parsed.map(({ type }) => type)).size === parsed.length;
+    return isEachThereOnce && !sameSound(parsed, preset.modules) ? parsed : null;
+  } catch (reason) {
+    if (reason instanceof PresetError) return null;
+    throw reason;
+  }
 }
 
 /** Puts in a new take, placed by the given offset and nudge if it was sung to the beat. */
@@ -144,8 +181,8 @@ function nameAfter({ name }: Project, title: string): string {
 /** Voice effects are left out while the voice is not known, as they would have to wait for it. */
 export function toRenderSession(project: Project, isVoiceKnown: boolean): RenderSession {
   const { vocal, beat, beatGainDb, beatMuted, duckDb, key } = project;
-  const preset = presetOf(project);
-  const modules = withSongKey(preset.modules, key);
+  const sound = soundOf(project);
+  const modules = withSongKey(sound.modules, key);
   return {
     vocal,
     beat,
@@ -154,24 +191,51 @@ export function toRenderSession(project: Project, isVoiceKnown: boolean): Render
       beatGainDb,
       beatMuted,
       duckDb,
-      vocalTrimDb: preset.trimDb,
+      vocalTrimDb: sound.trimDb,
     },
     modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };
 }
 
 export function usesVoiceEffects(project: Project): boolean {
-  return presetOf(project).modules.some(isVoiceEffect);
+  return soundOf(project).modules.some(isVoiceEffect);
 }
 
-/** What the chosen preset uses the key of the song for. */
+/** What the chosen sound uses the key of the song for. */
 export function keyUse(project: Project): KeyUse {
-  return songKeyUse(presetOf(project).modules);
+  return songKeyUse(soundOf(project).modules);
+}
+
+/** The chosen preset with the changes made to it. */
+export function soundOf(project: Project): SoundCard {
+  const preset = presetOf(project);
+  const modules = project.edits[preset.id];
+  return modules ? { ...preset, modules } : preset;
+}
+
+export function isChanged({ edits }: Project, presetId: string): boolean {
+  return edits[presetId] !== undefined;
+}
+
+/** Changes the effects of the chosen preset. Once nothing differs from it, it counts as unchanged. */
+export function withEdit(project: Project, change: (modules: Modules) => Modules): Project {
+  const preset = presetOf(project);
+  if (preset === original) return project;
+  const modules = change(soundOf(project).modules);
+  if (sameSound(modules, preset.modules)) return withoutEdit(project);
+  return { ...project, edits: { ...project.edits, [preset.id]: modules } };
+}
+
+/** Brings the chosen preset back to how it was. */
+export function withoutEdit(project: Project): Project {
+  const { id } = presetOf(project);
+  const others = Object.entries(project.edits).filter(([presetId]) => presetId !== id);
+  return { ...project, edits: Object.fromEntries(others) };
 }
 
 /** The untouched vocal if the chosen preset is no longer there. */
-function presetOf({ presetId }: Project): Preset {
-  return presets.find(({ id }) => id === presetId) ?? presets[0];
+function presetOf({ presetId }: Project): SoundCard {
+  return presets.find(({ id }) => id === presetId) ?? original;
 }
 
 function isVoiceEffect({ type }: PresetModule): boolean {
