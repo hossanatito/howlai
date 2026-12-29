@@ -6,6 +6,7 @@ import { Howl } from "@/components/howl";
 import { isChanged, soundOf } from "../projects/chosen-sound";
 import { KeyMenu } from "./key-menu";
 import { useStudio } from "./studio-context";
+import { TempoField } from "./tempo-field";
 
 /** Radix makes ids of these, and an id has no spaces. */
 const tabOf = (pack: Pack) => pack.replaceAll(" ", "-");
@@ -45,6 +46,7 @@ export function SoundCards() {
           ))}
         </Tabs.List>
         <KeyMenu />
+        <TempoField />
       </div>
       {packs.map((pack) => (
         // The cards can be focused, so there is no need to stop here on the way to them.

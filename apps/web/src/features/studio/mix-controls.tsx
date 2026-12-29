@@ -1,8 +1,10 @@
 import { MAX_NUDGE_MS } from "@howlsai/engine";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { LabeledSlider } from "@/components/labeled-slider";
 import { Switch } from "@/components/ui/switch";
 import { MAX_BEAT_GAIN_DB, MAX_DUCK_DB, MIN_BEAT_GAIN_DB } from "../projects/project";
+import { BeatNews } from "./beat-news";
 import { useStudio } from "./studio-context";
 
 /** How the vocal and the beat sit together. Only shown when there is a beat. */
@@ -17,16 +19,21 @@ export function MixControls() {
   const setNudge = useStudio((state) => state.setNudge);
   const removeBeat = useStudio((state) => state.removeBeat);
 
+  const nameRef = useRef<HTMLHeadingElement>(null);
+
   if (!beat) return null;
   return (
     <div className="grid gap-8 border-t pt-6 sm:grid-cols-2 sm:gap-12">
       <section aria-label="Beat" className="min-w-0">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="truncate font-medium">{beat.name}</h2>
+          <h2 ref={nameRef} tabIndex={-1} className="truncate font-medium outline-none">
+            {beat.name}
+          </h2>
           <Button variant="ghost" size="sm" disabled={!isIdle} onClick={() => void removeBeat()}>
             Remove beat
           </Button>
         </div>
+        <BeatNews onAnswer={() => nameRef.current?.focus()} />
         <LabeledSlider
           label="Beat level"
           value={beatGainDb}

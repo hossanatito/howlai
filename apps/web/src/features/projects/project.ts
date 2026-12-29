@@ -17,14 +17,13 @@ import {
 } from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
+import { clampTempo } from "../../lib/tempo-text";
 import { original, presetOf, soundOf } from "./chosen-sound";
 import { songTempo, songTuning } from "./song-facts";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
 export const MAX_DUCK_DB = 12;
-export const MIN_TEMPO = 40;
-export const MAX_TEMPO = 240;
 
 const DEFAULT_NAME = "Untitled take";
 const DEFAULT_DUCK_DB = 3;
@@ -220,8 +219,7 @@ export function withPickedKey(project: Project, pickedKey: SongKey | "nearest"):
 }
 
 export function withPickedTempo(project: Project, tempo: number): Project {
-  const pickedTempo = Math.round(clamp(tempo, MIN_TEMPO, MAX_TEMPO) * 100) / 100;
-  return { ...project, pickedTempo };
+  return { ...project, pickedTempo: clampTempo(tempo) };
 }
 
 /** Adds the loudness of audio that was stored before loudness was kept with it. */

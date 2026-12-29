@@ -17,6 +17,7 @@ import { PanelContent } from "@/components/ui/panel";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "cn";
 import { isChanged, soundOf } from "../projects/chosen-sound";
+import { songTempo } from "../projects/song-facts";
 import { CompareButton } from "./compare-button";
 import { EffectControls } from "./effect-controls";
 import { PlayButton } from "./play-button";
@@ -185,6 +186,7 @@ interface EffectRowProps {
 function EffectRow({ id, definition, modules, isOpen, onOpenChange, actions }: EffectRowProps) {
   const isReady = useStudio((state) => state.phase === "idle");
   const editSound = useStudio((state) => state.editSound);
+  const tempo = useStudio((state) => songTempo(state.project));
   const { type, name } = definition;
   const setting = modules.find((one) => one.type === type);
   const isOn = setting !== undefined && !setting.bypass;
@@ -229,6 +231,7 @@ function EffectRow({ id, definition, modules, isOpen, onOpenChange, actions }: E
           <EffectControls
             definition={definition}
             params={setting?.params ?? {}}
+            tempo={tempo}
             disabled={!isReady}
             onChange={(param, value) => {
               editSound((current) => withParam(current, type, param, value));

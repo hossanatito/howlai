@@ -2,28 +2,34 @@ import { KEY_LABELS } from "@howlsai/engine";
 import { useId } from "react";
 import { Select } from "@/components/ui/select";
 import { keyUse } from "../projects/project";
-import { songKey } from "../projects/song-facts";
+import { isUnsureOfKey, songKey } from "../projects/song-facts";
 import { useStudio } from "./studio-context";
 
 const NEAREST_NOTE = "nearest";
+
+/** Who said which key it is. Whoever picked one knows that. */
+const SOURCES = { beat: "from your beat", singing: "from your singing", picked: null };
 
 /** The key of the song. Only shown when the sound uses it. */
 export function KeyMenu() {
   const use = useStudio((state) => keyUse(state.project));
   const key = useStudio((state) => songKey(state.project).key);
+  const from = useStudio((state) => songKey(state.project).from);
+  const isUnsure = useStudio((state) => isUnsureOfKey(state.project));
   const isIdle = useStudio((state) => state.phase === "idle");
   const setKey = useStudio((state) => state.setKey);
   const hintId = useId();
   const needsKey = use === "harmony" && key === null;
+  const source = from && SOURCES[from];
 
   if (use === "none") return null;
   return (
-    <div className="flex flex-wrap gap-x-6 gap-y-3">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       <label className="flex items-center gap-3">
         Key
         <Select
           value={key?.root ?? NEAREST_NOTE}
-          aria-describedby={needsKey ? hintId : undefined}
+          aria-describedby={hintId}
           disabled={!isIdle}
           onChange={({ target: { value } }) => {
             const scale = key?.scale ?? "major";
@@ -53,12 +59,16 @@ export function KeyMenu() {
           </Select>
         </label>
       )}
-      {needsKey && (
-        <p id={hintId} className="max-w-md basis-full text-muted-foreground">
-          Pick a key and the harmonies sing thirds and sixths. Until then they sing a fifth above
-          and an octave below.
-        </p>
-      )}
+      <div id={hintId} className="max-w-md text-muted-foreground empty:hidden">
+        {source && <p>{source}</p>}
+        {isUnsure && <p>Not sure about the key. Pick it if you know it.</p>}
+        {needsKey && (
+          <p>
+            Pick a key and the harmonies sing thirds and sixths. Until then they sing a fifth above
+            and an octave below.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
