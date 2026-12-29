@@ -24,6 +24,11 @@ export function resolveParams(
   );
 }
 
+/** Whether two complete sets for the same schema are equal. */
+export function sameValues(a: ParamValues, b: ParamValues): boolean {
+  return Object.keys(a).every((name) => a[name] === b[name]);
+}
+
 function resolveParam(spec: ParamSpec, value: unknown): ParamValue {
   switch (spec.kind) {
     case "number":

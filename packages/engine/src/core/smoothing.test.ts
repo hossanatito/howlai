@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SmoothedValue } from "./smoothing";
+import { settle, SmoothedValue } from "./smoothing";
 
 it("moves to a new target in equal steps", () => {
   const value = new SmoothedValue(0, 4);
@@ -31,4 +31,9 @@ it("jumps to its target on snap", () => {
   value.snap();
   expect(value.settled).toBe(true);
   expect(value.next()).toBe(1);
+});
+
+it("ends a value that has faded away at 0", () => {
+  expect([1e-21, -1e-21].map(settle).every((value) => value === 0)).toBe(true);
+  expect([1e-19, -0.5].map(settle)).toEqual([1e-19, -0.5]);
 });

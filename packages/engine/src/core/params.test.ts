@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveParams, type ParamSchema } from "./params";
+import { resolveParams, sameValues, type ParamSchema } from "./params";
 
 const schema = {
   gain: { kind: "number", label: "Gain", min: -12, max: 12, default: 0, unit: "dB" },
@@ -30,4 +30,11 @@ describe("resolveParams", () => {
   it("drops parameters the effect does not have", () => {
     expect(resolveParams(schema, { gain: 1, extra: 5 })).not.toHaveProperty("extra");
   });
+});
+
+it("knows whether two sets of values are the same", () => {
+  const values = resolveParams(schema, {});
+  expect(sameValues(values, { ...values })).toBe(true);
+  expect(sameValues(values, { ...values, gain: 1 })).toBe(false);
+  expect(sameValues(values, {})).toBe(false);
 });

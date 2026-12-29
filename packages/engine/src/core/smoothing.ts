@@ -1,3 +1,14 @@
+/** Less than this is nothing. It is far below what can be heard, or even stored. */
+const NOTHING = 1e-20;
+
+/**
+ * Lets a value that fades away end at 0. Without it, it would go on shrinking, and some processors are
+ * up to 50 times slower with the tiny numbers that come before 0.
+ */
+export function settle(value: number): number {
+  return Math.abs(value) < NOTHING ? 0 : value;
+}
+
 /** A value that glides to its target in a straight line, one step per sample. */
 export class SmoothedValue {
   private current: number;

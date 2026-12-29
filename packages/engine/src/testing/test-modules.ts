@@ -2,7 +2,7 @@ import { DelayLine } from "../core/delay-line";
 import type { ModuleDefinition } from "../core/module";
 import type { ParamValues } from "../core/params";
 import type { PresetModule } from "../core/preset";
-import { SmoothedValue } from "../core/smoothing";
+import { settle, SmoothedValue } from "../core/smoothing";
 
 const ECHO_FRAMES = 4_800;
 const SILENCE = 1e-4;
@@ -83,23 +83,25 @@ export const testEcho: ModuleDefinition = {
   },
   create: ({ inputChannels }) => {
     const history = Array.from({ length: inputChannels }, () => new Float32Array(ECHO_FRAMES));
-    let feedback = 0;
+    const feedback = new SmoothedValue(0, 480);
     let position = 0;
     return {
       setParams: (values) => {
-        feedback = numberOf(values, "feedback");
+        feedback.setTarget(numberOf(values, "feedback"));
       },
       process: (input, output, frames) => {
         for (let i = 0; i < frames; i++) {
+          const level = feedback.next();
           for (let c = 0; c < inputChannels; c++) {
-            output[c][i] = input[c][i] + feedback * history[c][position];
-            history[c][position] = output[c][i];
+            output[c][i] = input[c][i] + level * history[c][position];
+            history[c][position] = settle(output[c][i]);
           }
           position = (position + 1) % ECHO_FRAMES;
         }
       },
       reset: () => {
         for (const channel of history) channel.fill(0);
+        feedback.snap();
         position = 0;
       },
     };

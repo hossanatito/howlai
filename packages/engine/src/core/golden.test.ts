@@ -29,6 +29,7 @@ const singer = arraySource(sing(phrase, { breath: 0.01 }));
 /** The same with a long rest and a lot of breath. */
 const pause = new Float32Array(120);
 const hoarse = arraySource(sing(Float32Array.of(...phrase, ...pause), { breath: 0.02 }));
+const hoarseTake = { vocal: hoarse, voice: drain(studyVoice(hoarse)), beat: null, mix: inTime };
 
 const cases: Record<
   string,
@@ -57,13 +58,8 @@ const cases: Record<
     modules: [],
     vocalPeaks: new Float32Array(10).fill(0.4),
   },
-  gate: {
-    vocal: hoarse,
-    voice: drain(studyVoice(hoarse)),
-    beat: null,
-    mix: inTime,
-    modules: [use("gate")],
-  },
+  gate: { ...hoarseTake, modules: [use("gate")] },
+  eq: { ...hoarseTake, modules: [use("eq", { lowCutHz: 120, bell1Db: -6, highShelfDb: 6 })] },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

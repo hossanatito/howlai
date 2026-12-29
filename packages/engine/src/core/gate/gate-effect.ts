@@ -1,6 +1,6 @@
 import type { AudioBlock } from "../audio";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import type { ParamValues } from "../params";
+import { sameValues, type ParamValues } from "../params";
 import { SmoothedValue } from "../smoothing";
 import { VOICE_HOP_FRAMES, type VoiceAnalysis } from "../voice/analysis";
 import { gateCurve } from "./gate-curve";
@@ -39,8 +39,7 @@ class Gate implements ModuleProcessor {
   constructor(private readonly voice: VoiceAnalysis) {}
 
   setParams(values: ParamValues): void {
-    const isNew = Object.keys(values).some((name) => values[name] !== this.values[name]);
-    if (!isNew) return;
+    if (sameValues(values, this.values)) return;
     const before = this.gainAt(this.position) + this.jump.value;
     this.values = values;
     this.gains = gateCurve(this.voice, {

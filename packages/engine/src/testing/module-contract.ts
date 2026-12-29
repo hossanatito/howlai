@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { createBlock } from "../core/audio";
+import { createBlock, type AudioBlock } from "../core/audio";
 import type { ModuleDefinition, ModuleProcessor } from "../core/module";
 import { resolveParams } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
-import { impulse, loudest, noise } from "./signals";
+import { impulse, loudest, noise, sine } from "./signals";
 
 const SAMPLE_RATE = 48_000;
 const MAX_FRAMES = 512;
 const INAUDIBLE = 1e-4;
+/** How much rougher than a steady tone a change of values may sound. */
+const ROUGHEST_CHANGE = 2;
+/** How much longer silence may take than sound. */
+const SLOWEST_SILENCE = 4;
 
 /** A voice that holds 200 Hz for 2 seconds. */
 const STEADY_VOICE: VoiceAnalysis = {
@@ -95,7 +99,54 @@ export function describeModuleContract(
         }
       });
 
-      async function start(): Promise<ModuleProcessor> {
+      // An effect whose lateness changes is started anew instead.
+      const keepsLatency =
+        latency === definition.latencyFrames(resolveParams(definition.params, {}), SAMPLE_RATE);
+      it.runIf(keepsLatency)("does not click when its values change", async () => {
+        const [quarter, second] = [SAMPLE_RATE / 4, SAMPLE_RATE];
+        const defaults = resolveParams(definition.params, {});
+        const processor = await start(defaults);
+        const input = sine(200, 1.5 * second, 0.25);
+        const change = (from: number) => {
+          if (from >= second) processor.setParams(defaults);
+          else if (from >= 2 * quarter) processor.setParams(values);
+        };
+        for (const channel of run(processor, input, 480, change)) {
+          const roughest = (from: number) => roughness(channel.subarray(from, from + quarter));
+          const steady = Math.max(...[1, 3, 5].map((part) => roughest(part * quarter)));
+          for (const changed of [2 * quarter, second]) {
+            expect(roughest(changed - 2)).toBeLessThanOrEqual(steady * ROUGHEST_CHANGE);
+          }
+        }
+      });
+
+      // Some processors are far slower with the tiny numbers that are left when sound fades away.
+      it.runIf(channels === 1 && voice === NO_VOICE)(
+        "is as quick on silence as on sound",
+        async () => {
+          const processor = await start();
+          const sound = [noise(MAX_FRAMES)];
+          const silence = [new Float32Array(MAX_FRAMES)];
+          const output = createBlock(outputChannels(), MAX_FRAMES);
+          const play = (input: AudioBlock, seconds: number) => {
+            const begin = performance.now();
+            for (let frames = 0; frames < seconds * SAMPLE_RATE; frames += MAX_FRAMES) {
+              processor.process(input, output, MAX_FRAMES);
+            }
+            return performance.now() - begin;
+          };
+          play(sound, 2);
+          let ratio = Infinity;
+          // Another program can hold up any single attempt.
+          for (let attempt = 0; attempt < 3 && ratio > SLOWEST_SILENCE; attempt++) {
+            const onSound = play(sound, 30);
+            ratio = Math.min(ratio, play(silence, 30) / onSound);
+          }
+          expect(ratio).toBeLessThanOrEqual(SLOWEST_SILENCE);
+        },
+      );
+
+      async function start(params = values): Promise<ModuleProcessor> {
         const processor = await definition.create({
           sampleRate: SAMPLE_RATE,
           maxFrames: MAX_FRAMES,
@@ -103,7 +154,7 @@ export function describeModuleContract(
           outputChannels: outputChannels(),
           voice,
         });
-        processor.setParams(values);
+        processor.setParams(params);
         processor.reset(0);
         return processor;
       }
@@ -116,13 +167,13 @@ export function describeModuleContract(
         processor: ModuleProcessor,
         signal: Float32Array,
         blockFrames = MAX_FRAMES,
-        beforeBlock?: () => void,
+        beforeBlock?: (from: number) => void,
       ) {
         // The channels differ, so that an effect that mixes them up is noticed.
         const input = [signal, signal.map((value) => value * -0.5)].slice(0, channels);
         const output = createBlock(outputChannels(), signal.length);
         for (let from = 0; from < signal.length; from += blockFrames) {
-          beforeBlock?.();
+          beforeBlock?.(from);
           const to = Math.min(signal.length, from + blockFrames);
           processor.process(
             input.map((channel) => channel.subarray(from, to)),
@@ -134,4 +185,13 @@ export function describeModuleContract(
       }
     },
   );
+}
+
+/** The sharpest bend in a signal. A click is one, however quiet it is. */
+function roughness(signal: Float32Array): number {
+  let sharpest = 0;
+  for (let i = 2; i < signal.length; i++) {
+    sharpest = Math.max(sharpest, Math.abs(signal[i] - 2 * signal[i - 1] + signal[i - 2]));
+  }
+  return sharpest;
 }
