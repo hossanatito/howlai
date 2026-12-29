@@ -135,6 +135,38 @@ describe("the notes that were missed", () => {
   });
 });
 
+describe("a note outside the key", () => {
+  /** Notes without a breath in between. */
+  const onOneBreath = (notes: readonly number[]) =>
+    Float32Array.from({ length: notes.length * 140 }, (_, hop) => {
+      const swing = 0.3 * Math.sin((2 * Math.PI * 5.5 * hop) / HOPS_PER_SECOND);
+      return toHz(notes[Math.floor(hop / 140)] + swing);
+    });
+  const near = (notes: readonly SungNote[]) =>
+    notes.map(({ note, startFrame }) => [
+      note,
+      Math.round(startFrame / VOICE_HOP_FRAMES / 14) / 10,
+    ]);
+
+  it("is a note of its own next to one in the key", () => {
+    const { notes } = study(onOneBreath([60, 61, 64, 63, 62]));
+    expect(near(notes)).toEqual([
+      [60, 0],
+      [61, 1],
+      [64, 2],
+      [63, 3],
+      [62, 4],
+    ]);
+    expect(notes.filter(({ miss }) => miss)).toEqual([]);
+  });
+
+  it("is a missed note of the key when it is closer to that", () => {
+    const { notes } = study(onOneBreath([60, 61.35, 64]));
+    expect(notes[1]).toMatchObject({ note: 62, miss: { where: "all" } });
+    expect(Math.abs((notes[1].miss?.cents ?? 0) + 65)).toBeLessThan(8);
+  });
+});
+
 describe("the notes to begin with", () => {
   it("are those furthest off for longest, in the order of the song", () => {
     const cents = [30, 0, 48, 35, 0, -45, 40, 33, 0, 38];

@@ -14,7 +14,7 @@ export * from "./module";
 export * from "./params";
 export * from "./peaks";
 export { INTERVALS, type Interval } from "./pitch/harmony";
-export { hasSameNotes, KEY_LABELS, type SongKey } from "./pitch/melody";
+export { hasSameNotes, KEY_LABELS, KEY_NAMES, SCALES, type SongKey } from "./pitch/melody";
 export { songKeyUse, type KeyUse } from "./pitch/pitch-effect";
 export { tuningFor, tuningNear, withSongTuning, type SongTuning } from "./pitch/song-tuning";
 export {

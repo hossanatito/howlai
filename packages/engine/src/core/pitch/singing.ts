@@ -15,7 +15,7 @@ const MIN_HELD_HOPS = 0.3 * HOPS_PER_SECOND;
 const MOST_CENTS = 28;
 /** Notes often begin and end a little off, so for a part it takes more. */
 const MOST_CENTS_IN_PART = 40;
-/** From here on, a voice is closer to the next semitone, and meant that. */
+/** Whoever holds a note this far off meant the next semitone, in the key or not. */
 const NEXT_NOTE = 0.75;
 /** Someone who sings holds at least two fifths of the time. Speech reaches a sixth. */
 const MIN_HELD_SHARE = 0.2;
@@ -72,8 +72,9 @@ export function* studySinging(
   const seen = pitch.map((hz, hop) => hz * 2 ** (-(offsets?.[hop] ?? cents / 100) / 12));
   const line = seen.map((hz) => (hz > 0 ? toNote(hz) : 0));
   yield OWN_PITCH_SHARE;
-  const melody = chooseNotes(seen, key);
+  const nearest = chooseNotes(seen, key);
   yield NOTES_SHARE;
+  const melody = withOtherNotes(nearest, slowMovement(seen, nearest));
   const slow = slowMovement(seen, melody);
   yield NOTES_SHARE;
 
@@ -89,7 +90,8 @@ export function* studySinging(
     notes.push({
       startFrame: start * VOICE_HOP_FRAMES,
       endFrame: end * VOICE_HOP_FRAMES,
-      ...(isJudged ? judge(melody[start], slow, held) : { note: melody[start], miss: null }),
+      note: melody[start],
+      miss: isJudged ? findMiss(slow, held) : null,
     });
   }
   yield 1;
@@ -107,29 +109,35 @@ export function worstNotes(notes: readonly SungNote[], count: number): readonly 
     .sort((a, b) => a.startFrame - b.startFrame);
 }
 
-/** Compares the hops where a note is held with the note that was most likely meant. */
-function judge(
-  nearest: number,
-  slow: Float32Array,
-  held: readonly number[],
-): Pick<SungNote, "note" | "miss"> {
-  const above = meanAt(slow, held);
-  const by = Math.abs(above) >= NEXT_NOTE ? Math.sign(above) : 0;
+/** Puts in the notes that were held outside the key, in place of those next to them. */
+function withOtherNotes(notes: Uint8Array, slow: Float32Array): Uint8Array {
+  const melody = notes.slice();
+  // Half-way to the next semitone is where one note ends and the other begins.
+  const closest = notes.map((note, hop) => note + Math.round(slow[hop]));
+  for (const [start, end] of heldRuns(closest)) {
+    const away = slow.subarray(start, end).reduce((sum, above) => sum + Math.abs(above), 0);
+    const isHeld = end - start >= MIN_HELD_HOPS && away >= NEXT_NOTE * (end - start);
+    if (isHeld) melody.set(closest.subarray(start, end), start);
+  }
+  return melody;
+}
+
+/** Finds out where a note was off, from the hops where it is held. */
+function findMiss(slow: Float32Array, held: readonly number[]): Miss | null {
   const missAt = (where: Miss["where"], hops: readonly number[]): Miss => ({
     startFrame: hops[0] * VOICE_HOP_FRAMES,
     endFrame: (hops[hops.length - 1] + 1) * VOICE_HOP_FRAMES,
-    cents: Math.round(100 * (meanAt(slow, hops) - by)),
+    cents: Math.round(100 * meanAt(slow, hops)),
     where,
   });
 
-  const note = nearest + by;
   const whole = missAt("all", held);
-  if (Math.abs(whole.cents) > MOST_CENTS) return { note, miss: whole };
-  if (held.length < 2 * MIN_HELD_HOPS) return { note, miss: null };
+  if (Math.abs(whole.cents) > MOST_CENTS) return whole;
+  if (held.length < 2 * MIN_HELD_HOPS) return null;
   const hops = Math.max(MIN_HELD_HOPS, Math.round(held.length / 3));
   const [start, end] = [missAt("start", held.slice(0, hops)), missAt("end", held.slice(-hops))];
   const worse = Math.abs(end.cents) > Math.abs(start.cents) ? end : start;
-  return { note, miss: Math.abs(worse.cents) > MOST_CENTS_IN_PART ? worse : null };
+  return Math.abs(worse.cents) > MOST_CENTS_IN_PART ? worse : null;
 }
 
 function meanAt(values: Float32Array, hops: readonly number[]): number {
