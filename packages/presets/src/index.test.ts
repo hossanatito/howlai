@@ -93,6 +93,13 @@ describe("presets", () => {
     });
   });
 
+  it("follow the beat with every echo", () => {
+    const echoes = parsed.flatMap(({ modules }) => modules.filter(({ type }) => type === "delay"));
+    expect(echoes.length).toBeGreaterThan(5);
+    for (const { params } of echoes)
+      expect(params).toMatchObject({ followsBeat: true, note: "nearest" });
+  });
+
   it("only use values that the controls can show", () => {
     for (const { type, params } of presets.flatMap(({ modules }) => modules)) {
       for (const [name, spec] of Object.entries(effects.get(type)?.params ?? {})) {

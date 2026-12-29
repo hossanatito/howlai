@@ -19,7 +19,7 @@ import { Buzz, buzzTailFrames, robotNote, unsungGainFor } from "./robot";
 import { tuneCurve } from "./tune-curve";
 
 /** Stands for "no key": every note goes to the nearest semitone. */
-const NEAREST = "nearest";
+export const NEAREST = "nearest";
 /** The robot's note goes with the key of the song. */
 const ROOT_OF_KEY = "key";
 
@@ -71,6 +71,17 @@ export const pitchEffect: ModuleDefinition = {
       group: "Tune",
       options: ["major", "minor"],
       default: "major",
+      isFromSong: true,
+    },
+    tuningCents: {
+      kind: "number",
+      label: "Tuning",
+      group: "Tune",
+      min: -65,
+      max: 65,
+      default: 0,
+      unit: "cents",
+      step: 1,
       isFromSong: true,
     },
     shift: semitonesParam("Pitch", 1),
@@ -149,11 +160,14 @@ class PitchEffect implements ModuleProcessor {
   private readonly buzz: Buzz;
   private readonly harmonies: readonly HarmonyVoice[];
   private values: ParamValues = {};
+  /** What was sung, as if the notes of the song were at concert pitch. */
+  private pitch: Float32Array;
   /** The melody that the singer most likely meant, or the one note of a robot. */
   private notes: Uint8Array = new Uint8Array(0);
   private robotNote = 0;
 
   constructor({ inputChannels, maxFrames, voice }: ProcessContext) {
+    this.pitch = voice.pitch;
     this.voice = voice;
     this.take = new TakeWindow(inputChannels, maxFrames);
     this.lead = new Singer(this.take, voice);
@@ -165,11 +179,12 @@ class PitchEffect implements ModuleProcessor {
     const hasChanged = (...names: string[]) =>
       names.some((name) => values[name] !== this.values[name]);
     const isRobot = values.robot === true;
-    const hasNewNotes = hasChanged("root", "scale", "robot", "robotNote");
+    const hasNewNotes = hasChanged("root", "scale", "tuningCents", "robot", "robotNote");
     const isNewMelody = hasNewNotes || hasChanged("speedMs", "shift", "formant");
     const key = keyOf(values);
     if (hasNewNotes) {
-      const { pitch } = this.voice;
+      this.pitch = transposed(this.voice.pitch, -Number(values.tuningCents));
+      const { pitch } = this;
       this.robotNote = robotNote(pitch, String(values.robotNote), key);
       this.notes = isRobot
         ? Uint8Array.from(pitch, (hz) => (hz > 0 ? this.robotNote : 0))
@@ -183,7 +198,8 @@ class PitchEffect implements ModuleProcessor {
         lateFrames: 0,
         unsungGain: unsungGainFor(buzzOf(values)),
       });
-      this.buzz.set(toHz(this.robotNote + Number(values.shift)), buzzOf(values));
+      const tone = this.robotNote + Number(values.shift) + Number(values.tuningCents) / 100;
+      this.buzz.set(toHz(tone), buzzOf(values));
     }
     HARMONIES.forEach(({ name, lateFrames }, index) => {
       const harmony = this.harmonies[index];
@@ -220,7 +236,7 @@ class PitchEffect implements ModuleProcessor {
   private curveTo(notes: Uint8Array, amount: number, values: ParamValues): Float32Array {
     const speedMs = values.robot === true ? 0 : Number(values.speedMs);
     const shift = Number(values.shift);
-    return tuneCurve(this.voice.pitch, notes, { speedMs, amount }).map((move) => move + shift);
+    return tuneCurve(this.pitch, notes, { speedMs, amount }).map((move) => move + shift);
   }
 }
 
@@ -274,6 +290,10 @@ class HarmonyVoice {
 
 function copyChannel(from: Float32Array, to: Float32Array, frames: number): void {
   for (let i = 0; i < frames; i++) to[i] = from[i];
+}
+
+function transposed(pitch: Float32Array, cents: number): Float32Array {
+  return cents === 0 ? pitch : pitch.map((hz) => hz * 2 ** (cents / 1_200));
 }
 
 function keyOf({ root, scale }: ParamValues): SongKey | null {

@@ -1,7 +1,17 @@
-import { expect, it } from "vitest";
-import { amplitudeAt, describeModuleContract, noise, runEffect, sine } from "../../testing";
+import { describe, expect, it } from "vitest";
+import {
+  amplitudeAt,
+  arraySource,
+  describeModuleContract,
+  loudest,
+  noise,
+  renderSong,
+  runEffect,
+  sine,
+  use,
+} from "../../testing";
 import type { ParamValues } from "../params";
-import { delayEffect } from "./delay-effect";
+import { delayEffect, followsTempo, withTempo } from "./delay-effect";
 
 const ECHO = 12_000;
 const inDb = (gain: number) => 20 * Math.log10(gain);
@@ -82,4 +92,47 @@ it("gets duller with every echo", async () => {
 it("keeps the voice exactly as it is", async () => {
   const voice = noise(ECHO);
   expect(await runEffect(delayEffect, { mix: 100 }, [voice])).toEqual([voice, voice]);
+});
+
+describe("echoes in time", () => {
+  it.each([
+    [145, 104, 144.2],
+    [145, 100, 150],
+    [290, 104, 288.5],
+    [380, 104, 432.7],
+    [180, 140, 160.7],
+  ])("move %d ms at %d beats a minute to %d ms", (timeMs, tempo, expected) => {
+    const [{ params }] = withTempo([use("delay", { timeMs, followsBeat: true })], tempo);
+    expect(params.timeMs).toBeCloseTo(expected, 1);
+  });
+
+  it("last as long as the note that was picked", () => {
+    const echo = use("delay", { timeMs: 145, followsBeat: true, note: "1/8 triplet" });
+    expect(withTempo([echo], 100)[0].params.timeMs).toBeCloseTo(200);
+  });
+
+  it("change nothing without a tempo, or in an echo that does not follow", () => {
+    const modules = [use("delay", { timeMs: 145 }), use("delay", { followsBeat: true }), use("eq")];
+    expect(withTempo(modules, null)).toEqual(modules);
+    expect(withTempo(modules.slice(0, 1), 104)).toEqual(modules.slice(0, 1));
+    expect(withTempo(modules, 104)[2]).toEqual(modules[2]);
+  });
+
+  it("have faded when the song ends", async () => {
+    const vocal = noise(24_000);
+    const echo = use("delay", { followsBeat: true, note: "1/1", feedback: 70, mix: 100 });
+    const [left] = await renderSong({
+      vocal: arraySource(vocal),
+      modules: withTempo([echo], 40),
+    });
+    expect(20 * Math.log10(loudest(left.subarray(-2_400)) / loudest(vocal))).toBeLessThan(-75);
+    expect(left.length).toBeGreaterThan(20 * 36_000);
+  });
+
+  it("count only while they can be heard", () => {
+    const echo = use("delay", { followsBeat: true });
+    expect(followsTempo([use("eq"), echo])).toBe(true);
+    expect(followsTempo([{ ...echo, bypass: true }])).toBe(false);
+    expect(followsTempo([use("delay")])).toBe(false);
+  });
 });

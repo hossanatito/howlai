@@ -4,6 +4,10 @@ interface SpecBase {
   readonly group?: string;
   /** Values of other controls that each leave this one with nothing to do. */
   readonly idleWhen?: Readonly<Record<string, ParamValue>>;
+  /** The song decides, so there is no control for it. */
+  readonly isFromSong?: true;
+  /** Shown only while the sound follows a tempo (true), or only while it does not (false). */
+  readonly isInTime?: boolean;
 }
 
 export interface NumberSpec extends SpecBase {
@@ -26,8 +30,6 @@ export interface ChoiceSpec extends SpecBase {
   readonly default: string;
   /** How options are shown that cannot be shown as they are. */
   readonly optionLabels?: Readonly<Record<string, string>>;
-  /** The song decides, so there is no control for it. */
-  readonly isFromSong?: true;
 }
 
 export interface SwitchSpec extends SpecBase {

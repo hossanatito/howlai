@@ -1,10 +1,13 @@
 import type { AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import type { ModuleDefinition, ModuleProcessor } from "../module";
-import { percent, type ParamValues } from "../params";
+import type { Modules } from "../edit-modules";
+import { percent, resolveParams, type ParamValues } from "../params";
 import { settle, SmoothedValue } from "../smoothing";
+import { LONGEST_MS, nearestNote, NOTE_LENGTHS, noteMilliseconds } from "./note-lengths";
 
-const LONGEST_MS = 1_000;
+/** Whatever note comes closest to the time of the echo. */
+const NEAREST = "nearest";
 const FRAMES_PER_MS = SAMPLE_RATE / 1_000;
 const GLIDE_FRAMES = 480;
 /** A new time or direction takes longer, as it changes what is heard more. */
@@ -24,6 +27,15 @@ export const delayEffect: ModuleDefinition = {
   name: "Delay",
   stage: "sound",
   params: {
+    followsBeat: { kind: "switch", label: "Follow the beat", default: false },
+    note: {
+      kind: "choice",
+      label: "Note length",
+      options: [NEAREST, ...NOTE_LENGTHS.map(({ name }) => name)],
+      default: NEAREST,
+      optionLabels: { [NEAREST]: "Nearest" },
+      isInTime: true,
+    },
     timeMs: {
       kind: "number",
       label: "Time",
@@ -33,6 +45,7 @@ export const delayEffect: ModuleDefinition = {
       unit: "ms",
       step: 1,
       scale: "log",
+      isInTime: false,
     },
     feedback: {
       kind: "number",
@@ -53,6 +66,28 @@ export const delayEffect: ModuleDefinition = {
   fadeFrames: repeatFrames,
   create: () => new Delay(),
 };
+
+/** Gives echoes that follow the beat the length of a note. Without a tempo they keep their own time. */
+export function withTempo(modules: Modules, tempo: number | null): Modules {
+  if (tempo === null) return modules;
+  return modules.map((module) => {
+    if (module.type !== delayEffect.type) return module;
+    const { followsBeat, note, timeMs } = resolveParams(delayEffect.params, module.params);
+    if (followsBeat !== true) return module;
+    const name = note === NEAREST ? nearestNote(Number(timeMs), tempo) : String(note);
+    return { ...module, params: { ...module.params, timeMs: noteMilliseconds(name, tempo) } };
+  });
+}
+
+/** Whether a tempo would change anything here. */
+export function followsTempo(modules: Modules): boolean {
+  return modules.some(
+    ({ type, params, bypass }) =>
+      type === delayEffect.type &&
+      !bypass &&
+      resolveParams(delayEffect.params, params).followsBeat === true,
+  );
+}
 
 class Delay implements ModuleProcessor {
   private readonly left = new EchoLine();

@@ -20,7 +20,14 @@ export const trap = {
     effect("compressor", { thresholdDb: -26, ratio: 5, attackMs: 4, releaseMs: 80 }),
     effect("de-esser", { amount: 70 }),
     effect("saturation", { drive: 9, toneHz: 12_000, mix: 35 }),
-    effect("delay", { timeMs: 180, feedback: 25, brightness: 50, mix: 14, pingPong: true }),
+    effect("delay", {
+      followsBeat: true,
+      timeMs: 180,
+      feedback: 25,
+      brightness: 50,
+      mix: 14,
+      pingPong: true,
+    }),
     effect("reverb", { size: 15, seconds: 0.7, preDelayMs: 10, brightness: 60, mix: 17 }),
   ],
 } as const;
@@ -62,7 +69,14 @@ export const afrobeats = {
     effect("compressor", { thresholdDb: -23, ratio: 3.5, attackMs: 8, releaseMs: 110 }),
     effect("de-esser", { amount: 50 }),
   ],
-  echo: effect("delay", { timeMs: 290, feedback: 30, brightness: 45, mix: 24, pingPong: true }),
+  echo: effect("delay", {
+    followsBeat: true,
+    timeMs: 290,
+    feedback: 30,
+    brightness: 45,
+    mix: 24,
+    pingPong: true,
+  }),
 } as const;
 
 /** Amapiano: nothing where the log drum plays, and clear above it. */
