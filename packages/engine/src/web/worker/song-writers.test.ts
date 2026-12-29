@@ -1,8 +1,9 @@
 import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { noise } from "../../testing/signals";
 import { installStandInAac } from "../../testing/stand-in-aac";
+import { installStandInMp3Worker } from "../../testing/stand-in-mp3-worker";
 import type { ExportFormat } from "../protocol";
 import { bytesFor, createSongWriter, exportFormats } from "./song-writers";
 
@@ -40,9 +41,13 @@ async function readBack(bytes: Uint8Array) {
   };
 }
 
+beforeEach(() => {
+  installStandInMp3Worker();
+});
+
 afterEach(() => {
-  vi.doUnmock("@mediabunny/mp3-encoder");
-  vi.resetModules();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("song writers", () => {
@@ -85,19 +90,46 @@ describe("song writers", () => {
     SLOW_MS,
   );
 
-  it("say when the MP3 encoder cannot be loaded, and work the next time", async () => {
-    vi.resetModules();
-    vi.doMock("@mediabunny/mp3-encoder", () => {
-      throw new TypeError("Failed to fetch dynamically imported module");
-    });
-    const { createSongWriter: createWriter } = await import("./song-writers");
-    const file = await new MemoryAudioStore().create("song");
+  describe("for MP3", () => {
     const shape = { channels: 1, frames: SECOND };
-    await expect(createWriter("mp3", file, shape)).rejects.toMatchObject({
-      code: "encoder-missing",
+    const newFile = () => new MemoryAudioStore().create("song");
+
+    it("say when their worker cannot be loaded, and work the next time", async () => {
+      const started = installStandInMp3Worker("cannot be loaded");
+      const attempt = createSongWriter("mp3", await newFile(), shape);
+      await expect(attempt).rejects.toMatchObject({ code: "encoder-missing" });
+      expect(started).toMatchObject([{ isRunning: false }]);
+      installStandInMp3Worker();
+      const { length } = await write("mp3", 1, SECOND);
+      expect(length).toBeGreaterThan(30_000);
     });
-    vi.doUnmock("@mediabunny/mp3-encoder");
-    const writer = await createWriter("mp3", file, shape);
-    await writer.cancel();
+
+    it("give up on a worker that does not arrive", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const started = installStandInMp3Worker("never arrives");
+      const attempt = createSongWriter("mp3", await newFile(), shape);
+      const outcome = expect(attempt).rejects.toMatchObject({ code: "encoder-missing" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await outcome;
+      expect(started).toMatchObject([{ isRunning: false }]);
+    });
+
+    it("stop waiting for their worker when called off", async () => {
+      const started = installStandInMp3Worker("never arrives");
+      const control = new AbortController();
+      const attempt = createSongWriter("mp3", await newFile(), shape, control.signal);
+      control.abort();
+      await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
+      expect(started).toMatchObject([{ isRunning: false }]);
+    });
+
+    it.each(["finish", "cancel"] as const)("leave no worker behind after %s", async (end) => {
+      const started = installStandInMp3Worker();
+      const writer = await createSongWriter("mp3", await newFile(), shape);
+      await writer.add([noise(BLOCK_FRAMES, 0.5, 1)], BLOCK_FRAMES);
+      expect(started).toMatchObject([{ isRunning: true }]);
+      await writer[end]();
+      expect(started).toMatchObject([{ isRunning: false }]);
+    });
   });
 });

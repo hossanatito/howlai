@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { noteAt, song, sungNotes, writeWav } from "./audio";
 import { framesHeard, heard, tapOutput } from "./output";
 import { expect, test, wavUpload } from "./studio";
@@ -69,7 +70,16 @@ test("holding it while the song is paused plays from there, and stops there", as
   await expect(position).toHaveAttribute("aria-valuenow", before ?? "");
 });
 
-test("the effects come back when the pointer slides off, or the window loses focus", async ({
+/** What the page notices when another tab or app comes to the front. */
+async function hide(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+}
+
+test("the effects come back when the pointer slides off, or the window loses focus or is hidden", async ({
   studio,
   page,
 }) => {
@@ -79,6 +89,7 @@ test("the effects come back when the pointer slides off, or the window loses foc
   for (const leave of [
     () => page.mouse.move(5, 5),
     () => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+    () => hide(page),
     () => button.dispatchEvent("pointercancel"),
   ]) {
     await button.hover();

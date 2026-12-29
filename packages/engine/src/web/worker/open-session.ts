@@ -2,9 +2,9 @@ import { effects } from "../../core/effects";
 import { chooseLevels } from "../../core/level/levels";
 import { createRenderer, type Renderer, type RenderMode } from "../../core/renderer";
 import { NO_VOICE } from "../../core/voice/analysis";
-import { EngineError } from "../errors";
 import type { RenderSession } from "../protocol";
 import type { AssetPool, OpenAsset } from "./asset-pool";
+import { unlessAborted } from "./unless-aborted";
 import type { VoiceLibrary } from "./voice-library";
 
 export interface OpenSession {
@@ -66,19 +66,4 @@ export async function openSession(
     close();
     throw reason;
   }
-}
-
-/** Stops waiting on abort. The work itself goes on, since others may be waiting for it too. */
-function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return work;
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => {
-      reject(new EngineError("cancelled"));
-    };
-    if (signal.aborted) abort();
-    signal.addEventListener("abort", abort);
-    work.then(resolve, reject).finally(() => {
-      signal.removeEventListener("abort", abort);
-    });
-  });
 }

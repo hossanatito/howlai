@@ -1,3 +1,4 @@
+import type { Response } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { likeness, song, writeWav } from "./audio";
 import { decode } from "./output";
@@ -107,14 +108,19 @@ test("an MP3 sounds like the WAV of the same song", async ({ studio, page }) => 
 });
 
 test("the MP3 maker is loaded with the first MP3, not before", async ({ page, studio }) => {
-  const scripts: string[] = [];
+  const scripts: Response[] = [];
   page.context().on("response", (response) => {
-    if (response.url().endsWith(".js")) scripts.push(response.url());
+    if (response.url().endsWith(".js")) scripts.push(response);
   });
   const timesLoaded = async () => {
-    const answers = await Promise.all(scripts.map((url) => page.request.get(url)));
-    const texts = await Promise.all(answers.map((answer) => answer.text()));
-    return texts.filter((text) => text.includes('"registerMp3Encoder"')).length;
+    const texts = await Promise.all(
+      scripts.map(async (script) => {
+        const { responseBodySize } = await script.request().sizes();
+        // What the browser still has from last time comes without a body.
+        return responseBodySize > 0 ? (await page.request.get(script.url())).text() : "";
+      }),
+    );
+    return texts.filter((text) => text.includes("mp3-encoder loaded")).length;
   };
 
   await studio.open();
@@ -133,15 +139,34 @@ test("without a connection, the first MP3 fails politely and WAV works", async (
 }) => {
   await studio.upload("Upload vocal", fixture("song.mp3"));
   await page.context().setOffline(true);
+  // The switch above does not reach a worker that was started by a worker.
+  const scripts = "**/*.js";
+  await page.context().route(scripts, (route) => route.abort("internetdisconnected"));
   await studio.startExport({ format: "MP3" });
   await expect(studio.message()).toContainText("couldn't load the MP3 maker");
   const { wav } = await studio.exportWav();
   expect(likeness(original, wav.channels[0], CODEC_SLACK)).toBeGreaterThan(0.999);
   expect(await studio.files("exports")).toHaveLength(1);
 
+  await page.context().unroute(scripts);
   await page.context().setOffline(false);
   const { name } = await studio.export({ format: "MP3" });
   expect(name).toBe("song.mp3");
+});
+
+test("an MP3 can be called off while its maker is still on the way", async ({ studio, page }) => {
+  await studio.upload("Upload vocal", fixture("song.mp3"));
+  const held: string[] = [];
+  // Held back without an answer, like on a connection that hangs.
+  await page.context().route("**/*.js", (route) => {
+    held.push(route.request().url());
+  });
+  await studio.startExport({ format: "MP3" });
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await studio.button("Cancel").click();
+  await expect(studio.button("Play")).toBeEnabled();
+  await studio.exportWav();
+  expect(await studio.files("exports")).toHaveLength(1);
 });
 
 test("the last format for each is remembered after a reload", async ({ studio, page }) => {

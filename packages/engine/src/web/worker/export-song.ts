@@ -52,7 +52,7 @@ export async function exportSong(
     const file = await exports.create(id);
     let writer: SongWriter | null = null;
     try {
-      writer = await createSongWriter(format, file, shape);
+      writer = await createSongWriter(format, file, shape, signal);
       const block = createBlock(channels, FRAMES_PER_STEP);
       for (let from = 0; from < totalFrames; from += FRAMES_PER_STEP) {
         const frames = Math.min(FRAMES_PER_STEP, totalFrames - from);
@@ -77,8 +77,9 @@ export async function exportSong(
   }
 }
 
-/** Only a WAV can hold a recording sample for sample, and only one with nothing done to it. */
-function isExactCopy({ session: { beat, modules }, mode, format }: ExportParams): boolean {
+/** Only a WAV can hold a recording sample for sample, and only the Original has nothing done to it. */
+function isExactCopy({ session: { beat, mix, modules }, mode, format }: ExportParams): boolean {
   const isAlone = mode === "vocal" || !beat;
-  return format === "wav" && isAlone && modules.every(({ bypass }) => bypass);
+  const isOriginal = modules.length === 0 && mix.vocalTrimDb === 0;
+  return format === "wav" && isAlone && isOriginal;
 }

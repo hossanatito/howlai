@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWavHeader, WAV_HEADER_BYTES } from "../../core/wav";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { studyVoice } from "../../core/voice/study";
@@ -9,6 +9,7 @@ import { loudest, noise } from "../../testing/signals";
 import { sing } from "../../testing/singer";
 import { arraySource } from "../../testing/sources";
 import { encodedAudio, installStandInAac } from "../../testing/stand-in-aac";
+import { installStandInMp3Worker } from "../../testing/stand-in-mp3-worker";
 import { use } from "../../testing/test-modules";
 import type { ExportFormat, ExportMode, RenderSession } from "../protocol";
 import { AssetPool } from "./asset-pool";
@@ -68,6 +69,14 @@ function markAsRecent(store: MemoryAudioStore, recentId: string) {
   };
 }
 
+beforeEach(() => {
+  installStandInMp3Worker();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("exportSong", () => {
   it("writes a mono WAV that matches the vocal sample for sample", async () => {
     const { deps, session, exports, context } = await setUp();
@@ -102,7 +111,6 @@ describe("exportSong", () => {
 
     it("is left alone when the original comes out by itself", async () => {
       expect(await exportOf({ vocal: quiet })).toEqual([quiet]);
-      expect(await exportOf({ vocal: quiet }, { modules: [switchedOff] })).toEqual([quiet]);
       expect(await exportOf({ vocal: quiet, beat: loud }, { mode: "vocal" })).toEqual([quiet]);
     });
 
@@ -110,6 +118,23 @@ describe("exportSong", () => {
       installStandInAac();
       const [audio] = await exportOf({ vocal: quiet }, { format: "m4a" });
       expect(Math.abs(loudnessOf([audio.slice(0, quiet.length)]) + 16)).toBeLessThan(0.3);
+    });
+
+    it.each([0, 2.4])(
+      "is evened out in a sound with all of its effects off, with a trim of %s dB",
+      async (vocalTrimDb) => {
+        const changes = { modules: [switchedOff], mix: { ...mix, vocalTrimDb } };
+        const [soft] = await exportOf({ vocal: quiet }, changes);
+        expect(Math.abs(loudnessOf([soft]) - vocalTrimDb + 16)).toBeLessThan(0.3);
+        const [shouted] = await exportOf({ vocal: loud }, changes);
+        expect(loudest(shouted)).toBeLessThan(10 ** (-1 / 20));
+      },
+    );
+
+    it("does not change when the last effect that was off is removed", async () => {
+      const trimmed = { mix: { ...mix, vocalTrimDb: 2.4 } };
+      const off = await exportOf({ vocal: quiet }, { ...trimmed, modules: [switchedOff] });
+      expect(await exportOf({ vocal: quiet }, { ...trimmed, modules: [] })).toEqual(off);
     });
 
     it.each([
@@ -233,6 +258,20 @@ describe("exportSong", () => {
       },
     };
     const attempt = exportSong(deps, { session, mode: "mix", format }, context);
+    await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
+    expect(exports.files.size).toBe(0);
+  });
+
+  it("leaves nothing behind when cancelled before the MP3 maker has arrived", async () => {
+    installStandInMp3Worker("never arrives");
+    const { deps, session, exports, context } = await setUp();
+    const control = new AbortController();
+    const options = { ...context, signal: control.signal };
+    const attempt = exportSong(deps, { session, mode: "mix", format: "mp3" }, options);
+    await vi.waitFor(() => {
+      expect(exports.files.size).toBe(1);
+    });
+    control.abort();
     await expect(attempt).rejects.toMatchObject({ code: "cancelled" });
     expect(exports.files.size).toBe(0);
   });

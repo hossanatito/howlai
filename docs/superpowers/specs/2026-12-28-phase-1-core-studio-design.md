@@ -135,7 +135,7 @@ public will see first.
   (256 kbit/s) where the browser can make it. A song starts on MP3, with or without a beat, because
   that is what people send to each other. "Vocal only" starts on WAV, because it goes into other music software and MP3 adds a
   short silence that would put it off the beat. The last choice for each is remembered. The MP3 encoder
-  (about 121 KB) loads the first time.
+  (about 125 KB) loads the first time.
 - **Meter.** One glowing output meter beside the transport.
 
 The dark room and the pink voice colour from Phase 0 stay. The landing page gets a finished look and
