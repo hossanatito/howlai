@@ -143,7 +143,7 @@ plays nothing by itself. Visitors can tap six sounds there and see what each doe
 
 ## Presets
 
-Twenty at launch, besides Original. Names are proposals.
+Twenty at launch, besides Original. The names wait for the founder's verdict, like the sounds.
 
 | Pack        | Presets                                                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -155,6 +155,15 @@ Noise cleanup is part of every Clean vocal preset at a gentle setting, and does 
 no noise, or with its pauses cut out: what is left between the words is there on purpose. The builder
 makes a first version of each preset against measured targets and on test vocals, then sends the founder
 samples to judge. No preset ships before the founder has heard it.
+
+Under its name a card says what the sound does, in at most 19 characters, which fit on one line. The two
+stand-ins from the earlier steps, Soft Tune and Hard Tune, are gone; a project that used one opens with
+Original. Afro Snap and Trap Snap are both hard tunes at the same speed, so they are told apart by the
+rest: Trap Snap is close and dense, Afro Snap warmer and wider, with a clear echo.
+
+A song ends when its last echo has faded. In a chain, what comes late adds up, but of all that fades only
+the slowest counts, because a fade goes on through whatever comes after it. The large halls end after 5
+seconds that way, instead of 8 to 10 that were mostly silence.
 
 ## How it is built
 
@@ -316,8 +325,8 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
   signals within 0.1 LU.
 - **Pitch tracker:** no octave errors on the synthetic singer from 80 to 1,000 Hz with slides, vibrato,
   breath and hiss, and on the VocalSet scales, whose notes are known.
-- **Tune:** a sung scale that is up to 40 cents off lands within 5 cents of the key. Hard Tune arrives
-  within 10 ms.
+- **Tune:** a sung scale that is up to 40 cents off lands within 5 cents of the key. Tuning at speed 0
+  arrives within 10 ms.
 - **Cleanup and gate:** no held note loses more than 0.5 dB, in rooms at least 30 dB below the voice. In
   louder ones, cleanup at full strength can take up to about 2 dB off a note. Presets use half the
   strength, where it is up to about 1.7.
@@ -335,6 +344,7 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 ## Done when
 
 - All five steps are built, all tests pass on GitHub, and the founder has approved the presets by ear.
+- **Open now:** the founder's verdict on the twenty sounds.
 - **Open until deployed:** the device matrix, speed on a real phone, and counting exports.
 
 ## Left to the builder
