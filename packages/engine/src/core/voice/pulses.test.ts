@@ -3,7 +3,7 @@ import { arraySource, drain, noise, sing } from "../../testing";
 import { MAX_PULSE_GAP_FRAMES, STUDY_STEP_FRAMES } from "./analysis";
 import { findPulses } from "./pulses";
 
-const gaps = (pulses: Int32Array) => Array.from(pulses.subarray(1), (at, i) => at - pulses[i]);
+const gaps = (pulses: Float64Array) => Array.from(pulses.subarray(1), (at, i) => at - pulses[i]);
 
 it("finds one pulse per period", () => {
   const pitch = new Float32Array(200).fill(220);
@@ -13,6 +13,19 @@ it("finds one pulse per period", () => {
   const mean = inside.reduce((sum, gap) => sum + gap, 0) / inside.length;
   expect(Math.abs(mean - period)).toBeLessThan(0.5);
   for (const gap of inside) expect(Math.abs(gap - period)).toBeLessThan(2);
+});
+
+it("marks the same point of every period, however long a note is held", () => {
+  for (const hz of [196, 261.6, 392, 784, 987.8]) {
+    const pitch = new Float32Array(600).fill(hz);
+    const pulses = drain(findPulses(arraySource(sing(pitch)), pitch));
+    const periods = [...pulses]
+      .filter((at) => at > 4_800 && at < 139_200)
+      .map((at) => (at * hz) / 48_000);
+    const strays = periods.map((at) => at - periods[0] - Math.round(at - periods[0]));
+    // In almost three seconds. That is less than a tenth of a cent.
+    expect(Math.max(...strays.map(Math.abs)), `${hz} Hz`).toBeLessThan(0.05);
+  }
 });
 
 it("covers the whole take without holes", () => {

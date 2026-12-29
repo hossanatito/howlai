@@ -18,6 +18,8 @@ const SILENCE = 1e-18;
 
 /** The search first takes steps this large, then looks at every frame around the best one. */
 const SEARCH_STEP = 4;
+/** Marks lie on this many places per frame, so that adding them up leaves no rounding errors. */
+const PLACES_PER_FRAME = 65_536;
 /** Every second sample is enough to tell pulses apart, and twice as fast. */
 const COMPARE_STEP = 2;
 
@@ -28,7 +30,7 @@ const COMPARE_STEP = 2;
 export function* findPulses(
   source: FrameSource,
   pitch: Float32Array,
-): Generator<number, Int32Array, void> {
+): Generator<number, Float64Array, void> {
   const tape = new Tape(source);
   const pulses = [-VOICE_HOP_FRAMES];
   /** Fills up to a frame with evenly spaced pulses. */
@@ -63,22 +65,28 @@ export function* findPulses(
   }
   restUntil(source.frames + 2 * VOICE_HOP_FRAMES);
   yield 1;
-  return Int32Array.from(pulses);
+  return Float64Array.from(pulses);
 }
 
-/** Finds the pulse one period after another, or before it if `period` is negative. */
+/**
+ * Finds the pulse one period after another, or before it if `period` is negative. Few periods are a
+ * whole number of frames, so it is found to a part of a frame. Otherwise the marks would slowly drift
+ * away from their point of the period, and the voice would come out at a slightly wrong pitch.
+ */
 function findNeighbour(tape: Tape, pulse: number, period: number): number {
+  const origin = Math.round(pulse);
   const half = Math.round(Math.abs(period) / 2);
   const reach = Math.round(Math.abs(period) * REACH);
-  const guess = Math.round(pulse + period);
-  const { samples, start } = tape.cue(Math.min(pulse, guess - reach) - half);
+  const guess = Math.round(origin + period);
+  const { samples, start } = tape.cue(Math.min(origin, guess - reach) - half - 1);
+  const likenessAt = (offset: number) =>
+    compare(samples, origin - start, guess + offset - start, half);
 
   let found = 0;
   let best = -Infinity;
   const search = (from: number, to: number, step: number) => {
     for (let offset = from; offset <= to; offset += step) {
-      const likeness = compare(samples, pulse - start, guess + offset - start, half);
-      const score = likeness - DISTANCE_PRICE * (offset / reach) ** 2;
+      const score = likenessAt(offset) - DISTANCE_PRICE * (offset / reach) ** 2;
       if (score > best) {
         best = score;
         found = offset;
@@ -87,7 +95,16 @@ function findNeighbour(tape: Tape, pulse: number, period: number): number {
   };
   search(-reach, reach, SEARCH_STEP);
   search(Math.max(-reach, found - SEARCH_STEP + 1), Math.min(reach, found + SEARCH_STEP - 1), 1);
-  return guess + found;
+  const between = peakBetween(likenessAt(found - 1), likenessAt(found), likenessAt(found + 1));
+  const lag = guess + found + between - origin;
+  return pulse + Math.round(lag * PLACES_PER_FRAME) / PLACES_PER_FRAME;
+}
+
+/** Where a curve through three neighbouring values peaks, from -0.5 to 0.5 around the middle one. */
+function peakBetween(before: number, middle: number, after: number): number {
+  const bend = before - 2 * middle + after;
+  if (middle < before || middle < after || bend === 0) return 0;
+  return (0.5 * (before - after)) / bend;
 }
 
 /** How alike the sound around two samples is, from -1 to 1. */

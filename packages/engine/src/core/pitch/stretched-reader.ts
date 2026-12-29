@@ -23,7 +23,7 @@ export class StretchedReader {
     this.reach = Math.ceil(REACH * Math.max(1, ratio));
     const cutoff = Math.min(1, 0.95 / ratio);
     for (let step = 0; step <= STEPS; step++) {
-      const options = { fraction: step / STEPS, reach: this.reach, cutoff, beta: 5.5 };
+      const options = { fraction: step / STEPS, reach: this.reach, cutoff, beta: 8 };
       this.weights.set(createSincFilter(options), step * 2 * this.reach);
     }
   }

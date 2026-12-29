@@ -12,7 +12,7 @@ function voiceOf(...parts: readonly [hops: number, level: number, pitch?: number
   return {
     pitch: spread(([, , pitch]) => pitch ?? 0),
     level: spread(([, level]) => level),
-    pulses: new Int32Array(0),
+    pulses: new Float64Array(0),
   } satisfies VoiceAnalysis;
 }
 

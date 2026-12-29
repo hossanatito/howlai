@@ -18,7 +18,7 @@ const SILENCE_TIMEOUT_MS = 30_000;
 /** A voice that holds 200 Hz for 2 seconds. */
 const STEADY_VOICE: VoiceAnalysis = {
   pitch: new Float32Array(400).fill(200),
-  pulses: Int32Array.from({ length: 403 }, (_, i) => (i - 1) * VOICE_HOP_FRAMES),
+  pulses: Float64Array.from({ length: 403 }, (_, i) => (i - 1) * VOICE_HOP_FRAMES),
   level: new Float32Array(400).fill(-20),
 };
 

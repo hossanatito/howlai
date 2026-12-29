@@ -92,7 +92,11 @@ it("moves to new settings without a click", async () => {
   // A steady hum with a note known only in its second half, so that the first half is turned down.
   const hum = Float32Array.from({ length: 96_000 }, (_, i) => 0.1 * Math.sin(i / 50));
   const level = new Float32Array(400).fill(-60);
-  const voice = { pitch: new Float32Array(400).fill(200, 300), pulses: Int32Array.of(-240), level };
+  const voice = {
+    pitch: new Float32Array(400).fill(200, 300),
+    pulses: Float64Array.of(-240),
+    level,
+  };
   const renderer = await open(hum, { voice });
   play(renderer, 24_000);
   const output = [play(renderer, 512)];

@@ -3,7 +3,7 @@ import { decodeVoice, encodeVoice, type VoiceAnalysis } from "./analysis";
 
 const voice: VoiceAnalysis = {
   pitch: Float32Array.of(0, 220.5, 221),
-  pulses: Int32Array.of(-240, 0, 218, 960),
+  pulses: Float64Array.of(-240, 0, 218.25, 960),
   level: Float32Array.of(-60.5, -20, -21),
 };
 

@@ -59,7 +59,7 @@ it("ends up at the last of several changes in a row", async () => {
     maxFrames: 512,
     inputChannels: 1,
     outputChannels: 1,
-    voice: { pitch: new Float32Array(0), pulses: new Int32Array(0), level: new Float32Array(0) },
+    voice: { pitch: new Float32Array(0), pulses: new Float64Array(0), level: new Float32Array(0) },
   });
   const flat = { lowCutHz: 20, lowShelfDb: 0, bell1Db: 0, bell2Db: 0, highShelfDb: 0 };
   const settings = { ...flat, lowShelfHz: 150, bell1Hz: 300, bell1Q: 1, bell2Hz: 3_000, bell2Q: 1 };

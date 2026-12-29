@@ -99,6 +99,8 @@ export class Singer {
   /** The pulse that is copied next, and where to. That can be between two frames. */
   private pulse = 0;
   private target = 0;
+  /** The first frame that has not gone out yet. */
+  private unheard = 0;
 
   constructor(
     private readonly take: TakeWindow,
@@ -127,13 +129,14 @@ export class Singer {
   /** Has to be called every time after the same number of frames went into the window. */
   sing(output: AudioBlock, frames: number): void {
     const { mask } = this;
-    const finished = this.take.position - frames - SHIFTER_LATENCY_FRAMES;
-    const needed = finished + frames - this.settings.lateFrames + MAX_PULSE_GAP_FRAMES;
+    const first = this.take.position - frames - SHIFTER_LATENCY_FRAMES;
+    const needed = first + frames - this.settings.lateFrames + MAX_PULSE_GAP_FRAMES;
+    this.unheard = first;
     while (this.target < needed) this.placeNextPulse();
-    output.forEach((target, c) => {
-      const channel = this.sung[c];
+    this.sung.forEach((channel, c) => {
+      const target = output[c];
       for (let i = 0; i < frames; i++) {
-        const at = (finished + i) & mask;
+        const at = (first + i) & mask;
         target[i] = channel[at];
         channel[at] = 0;
       }
@@ -184,25 +187,29 @@ export class Singer {
 
   /** Adds the sound around a pulse, faded in from the pulse before it and out to the one after. */
   private copy(source: number, before: number, after: number, gain: number): void {
-    const { mask, taps } = this;
-    const middle = Math.floor(this.target);
-    const fraction = this.target - middle;
-    const target = middle + this.settings.lateFrames;
+    const { mask, taps, target } = this;
+    const { lateFrames } = this.settings;
+    const move = Math.ceil(source - target);
+    const fraction = move - (source - target);
     if (fraction > 0) placeBetween(taps, fraction);
+    // What is too late to be heard would come back when the buffer goes round.
+    const start = Math.max(Math.ceil(target - before), this.unheard - lateFrames);
+    const last = Math.floor(target + after);
     for (let c = 0; c < this.sung.length; c++) {
       const from = this.take.channels[c];
       const to = this.sung[c];
-      for (let i = 1 - before; i < after; i++) {
+      for (let frame = start; frame <= last; frame++) {
         let sample = 0;
         if (fraction === 0) {
-          sample = from[(source + i) & mask];
+          sample = from[(frame + move) & mask];
         } else {
-          const first = source + i - TAPS / 2;
+          const first = frame + move - TAPS / 2;
           for (let tap = 0; tap < TAPS; tap++) sample += taps[tap] * from[(first + tap) & mask];
         }
         // The two fades of neighbouring pulses add up to exactly 1.
+        const i = frame - target;
         const level = i <= 0 ? fadeIn(before + i, before) : 1 - fadeIn(i, after);
-        to[(target + i) & mask] += gain * level * sample;
+        to[(frame + lateFrames) & mask] += gain * level * sample;
       }
     }
   }
@@ -219,8 +226,9 @@ export class Singer {
     const target = this.target + this.settings.lateFrames;
     const fadesIn = Math.min(MAX_PULSE_GAP_FRAMES, before / speed);
     const fadesOut = Math.min(MAX_PULSE_GAP_FRAMES, after / speed);
+    const start = Math.max(Math.ceil(target - fadesIn), this.unheard);
     const last = Math.floor(target + fadesOut);
-    for (let frame = Math.ceil(target - fadesIn); frame <= last; frame++) {
+    for (let frame = start; frame <= last; frame++) {
       const i = frame - target;
       const level = gain * (i <= 0 ? fade(fadesIn + i, fadesIn) : fade(fadesOut - i, fadesOut));
       const from = source + i * speed;
@@ -233,7 +241,7 @@ export class Singer {
 
 /** The pulses of a take, carried on evenly before the first and after the last. */
 class PulseLine {
-  constructor(private readonly pulses: Int32Array) {}
+  constructor(private readonly pulses: Float64Array) {}
 
   at(index: number): number {
     const { length } = this.pulses;
@@ -278,7 +286,8 @@ function placeBetween(taps: Float64Array, fraction: number): void {
   for (let tap = 0; tap < TAPS; tap++) {
     const distance = tap - TAPS / 2 + fraction;
     const window = 0.5 + 0.5 * Math.cos((2 * Math.PI * distance) / TAPS);
-    taps[tap] = (Math.sin(Math.PI * distance) / (Math.PI * distance)) * window;
+    const sinc = distance === 0 ? 1 : Math.sin(Math.PI * distance) / (Math.PI * distance);
+    taps[tap] = sinc * window;
     sum += taps[tap];
   }
   for (let tap = 0; tap < TAPS; tap++) taps[tap] /= sum;

@@ -210,16 +210,15 @@ describe("moving a voice", () => {
   });
 
   it.each([
-    [80, -12],
-    [1_000, 12],
-  ])("stays clean for a voice of %i Hz moved by %i", async (sungHz, shift) => {
-    const audio = sing(new Float32Array(200).fill(sungHz));
+    [39, -12],
+    [79, -12],
+    [83, 7],
+    [84, 12],
+  ])("stays clean for note %i moved by %i", async (note, shift) => {
+    const audio = sing(new Float32Array(200).fill(hz(note)));
     for (const formant of [-6, 0, 6]) {
-      const moved = await tune(audio, { amount: 0, shift, formant });
-      const falseTones = outsideHarmonicsDb(
-        moved.subarray(16_000, 28_000),
-        sungHz * 2 ** (shift / 12),
-      );
+      const moved = await tune(audio, { speedMs: 0, shift, formant });
+      const falseTones = outsideHarmonicsDb(moved.subarray(16_000, 28_000), hz(note + shift));
       expect(falseTones, `tone ${formant}`).toBeLessThan(-50);
     }
   });
@@ -261,20 +260,33 @@ function centsOff(audio: Float32Array, pitch: Float32Array, semitones: number): 
   return off[off.length / 2];
 }
 
-/** The power of all that is not a multiple of a frequency, in dB below the whole. */
+/**
+ * The power of all that is not a multiple of a frequency, in dB below the whole. A tenth of a cent,
+ * which nobody hears, would count as well, so the exact frequency is looked up first.
+ */
 function outsideHarmonicsDb(audio: Float32Array, frequency: number): number {
   const window = Float64Array.from(audio, (_, i) => Math.sin((Math.PI * i) / audio.length) ** 2);
   const weight = window.reduce((sum, value) => sum + value, 0);
   const rest = Float64Array.from(audio);
   const power = () => rest.reduce((sum, value, i) => sum + window[i] * value ** 2, 0);
-  const whole = power();
-  for (let harmonic = 1; harmonic * frequency < 23_000; harmonic++) {
-    const step = (2 * Math.PI * harmonic * frequency) / 48_000;
+  const waveAt = (hz: number) => {
+    const step = (2 * Math.PI * hz) / 48_000;
     let [a, b] = [0, 0];
     rest.forEach((value, i) => {
       a += (2 * window[i] * value * Math.cos(step * i)) / weight;
       b += (2 * window[i] * value * Math.sin(step * i)) / weight;
     });
+    return { a, b, step, size: Math.hypot(a, b) };
+  };
+  const nearby = Array.from({ length: 41 }, (_, i) => frequency * 2 ** ((i - 20) / 200 / 1_200));
+  // The voice is loudest near 700 Hz, where a small difference shows better than at a low note.
+  const strong = Math.ceil(700 / frequency);
+  const sizes = nearby.map((hz) => waveAt(strong * hz).size);
+  const exact = nearby[sizes.indexOf(Math.max(...sizes))];
+
+  const whole = power();
+  for (let harmonic = 1; harmonic * exact < 23_000; harmonic++) {
+    const { a, b, step } = waveAt(harmonic * exact);
     rest.forEach((value, i) => {
       rest[i] = value - a * Math.cos(step * i) - b * Math.sin(step * i);
     });

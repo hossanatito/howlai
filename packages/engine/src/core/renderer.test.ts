@@ -254,7 +254,7 @@ describe("voice effects", () => {
   it("are given what is known about the voice", async () => {
     const voice = {
       pitch: Float32Array.of(220),
-      pulses: Int32Array.of(-240, 0, 240),
+      pulses: Float64Array.of(-240, 0, 240),
       level: Float32Array.of(-20),
     };
     const seen: unknown[] = [];
