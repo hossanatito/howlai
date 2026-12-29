@@ -301,21 +301,6 @@ function keyOf({ root, scale }: ParamValues): SongKey | null {
   return { root: KEY_NAMES.indexOf(String(root)), scale: scale === "minor" ? "minor" : "major" };
 }
 
-/** Gives the key of a song to the effects in a preset that need it. */
-export function withSongKey(
-  modules: readonly PresetModule[],
-  key: SongKey | null,
-): readonly PresetModule[] {
-  const params = key
-    ? { root: KEY_NAMES[key.root], scale: key.scale }
-    : { root: NEAREST, scale: "major" };
-  return modules.map((module) =>
-    module.type === pitchEffect.type
-      ? { ...module, params: { ...module.params, ...params } }
-      : module,
-  );
-}
-
 /** What the key of a song is good for: nothing, the notes that are sung, or also harmonies. */
 export type KeyUse = "none" | "notes" | "harmony";
 

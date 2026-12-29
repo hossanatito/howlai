@@ -19,8 +19,7 @@ import { createRegistry } from "../module";
 import type { ParamValues } from "../params";
 import { createRenderer, type Renderer } from "../renderer";
 import { studyVoice } from "../voice/study";
-import { KEY_NAMES } from "./melody";
-import { pitchEffect, songKeyUse, withSongKey } from "./pitch-effect";
+import { pitchEffect, songKeyUse } from "./pitch-effect";
 import { robotNote } from "./robot";
 
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
@@ -566,22 +565,6 @@ function outsideHarmonicsDb(audio: Float32Array, frequency: number): number {
   }
   return 10 * Math.log10(power() / whole);
 }
-
-describe("withSongKey", () => {
-  const modules = [use("pitch", { speedMs: 0 }), use(testGain.type, { gainDb: 3 })];
-
-  it("gives the key of the song to the effects that need it", () => {
-    expect(withSongKey(modules, { root: KEY_NAMES.indexOf("A"), scale: "minor" })).toEqual([
-      use("pitch", { speedMs: 0, root: "A", scale: "minor" }),
-      modules[1],
-    ]);
-  });
-
-  it("asks for the nearest note when the song has no key", () => {
-    const keyed = withSongKey(modules, { root: 9, scale: "minor" });
-    expect(withSongKey(keyed, null)[0].params).toMatchObject({ root: "nearest" });
-  });
-});
 
 describe("songKeyUse", () => {
   it.each([
