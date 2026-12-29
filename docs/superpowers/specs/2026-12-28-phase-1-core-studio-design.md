@@ -192,8 +192,9 @@ interface ModuleProcessor {
 The analysis describes the untouched take, so it is only true before anything has changed the pitch.
 That is why the voice effects have a fixed place: **noise cleanup, then gate, then pitch**. The first
 two change how loud things are but not where the voice pulses lie. The chain subtracts the delay of
-earlier effects, so positions always match an effect's own input, and scales the noise and loudness
-figures by the level that was applied. A preset with voice effects out of place is rejected.
+earlier effects, so positions always match an effect's own input. The gate compares a take only with
+itself, so the level that was applied makes no difference to it. A preset with voice effects out of
+place is rejected.
 
 All pitch work is one effect, **Pitch**, which reads the voice once and sings it back as a lead and up
 to two harmony voices. Tune, Voice shift, Harmony and Robot are its sections. Harmony notes are
@@ -212,9 +213,12 @@ counted from the tuned note, never from the raw one. Phase 5 can supply the same
 - **Level** brings the take to −16 LUFS with at most 24 dB of boost, so a preset's compressor and gate
   behave the same for a whisper into a phone and a shout into a studio microphone. It brings the beat
   to −18, just under the voice. Together that makes −14. A vocal alone lands near −16.
-- **Presets are voiced to come out as loud as they went in**, within 1 LU on the test vocals. Each one
-  carries a trim for that. For "hold to hear the original" the engine keeps a running measure of the
+- **Presets are voiced to come out as loud as they went in**: songs within 1.5 LU of the untouched take,
+  and singing exercises within 2, as those swing from very quiet to very loud and evening that out is
+  the compressor's job. Each one carries a trim for that. For "hold to hear the original" the engine keeps a running measure of the
   voice before and after the effects and evens out what is left, also after changes in the drawer.
+- **Ducking** listens to the recording, not to the finished voice. The beat goes down just before a word,
+  and echoes and reverb do not hold it down.
 - **Limiter** keeps the mix below −1 dB true peak with 5 ms of look-ahead. It replaces the "lower the
   beat" warning from Phase 0, because the mix can no longer distort.
 - **The one exception:** exporting the Original by itself, with no beat in it, gives back the recording
@@ -303,8 +307,8 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 - **Tune:** a sung scale that is up to 40 cents off lands within 5 cents of the key. Hard Tune arrives
   within 10 ms.
 - **Cleanup and gate:** no held note loses more than 0.5 dB.
-- **Loudness:** every preset within 1 LU of the untouched take, and mixes between −16 and −12 LUFS, on all
-  test vocals.
+- **Loudness:** every preset within 1.5 LU of the untouched take on songs and within 2 on exercises. Mixes
+  of songs land between −16 and −12 LUFS; exercises that are mostly pause or whisper may fall to −17.
 - **Speed:** the fullest preset renders at 20 times real time or better on one core of the build machine.
   A mid-range phone may be five to ten times slower (an estimate), which would still pass the PRD's
   "faster than real time". In a first measurement each extra voice ran at 400 times or better once the

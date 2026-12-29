@@ -1,0 +1,129 @@
+import { presets } from "@howlsai/presets";
+import { likeness, noteAt, song, sungNotes, writeWav } from "./audio";
+import { expect, test, wavUpload } from "./studio";
+
+const RATE = 48_000;
+/** Where the limiter keeps a mix: 1 dB below full scale. */
+const CEILING = 10 ** (-1 / 20);
+
+const wavOf = (samples: Float32Array) =>
+  writeWav({ sampleRate: RATE, bitDepth: 24, channels: [samples] });
+const offKey = sungNotes([60.35, 63.7, 67.3, 64.4], 0.5, RATE);
+
+const loudest = (sound: Float32Array) =>
+  sound.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
+const levelDb = (sound: Float32Array, from: number, to: number) => {
+  const part = sound.subarray(from * RATE, to * RATE);
+  return 10 * Math.log10(part.reduce((sum, sample) => sum + sample ** 2, 0) / part.length);
+};
+
+test("every preset can be exported and sounds different", async ({ studio }) => {
+  await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
+  const exports: Float32Array[] = [];
+  for (const { name } of presets) {
+    await studio.sound(name).click();
+    const { wav } = await studio.export();
+    for (const channel of wav.channels) expect(loudest(channel), name).toBeLessThan(CEILING);
+    const [sound] = wav.channels;
+    expect(loudest(sound), name).toBeGreaterThan(0.1);
+    for (const other of exports) expect(likeness(other, sound), name).toBeLessThan(0.999);
+    exports.push(sound);
+  }
+});
+
+test("a preset with reverb rings out in the file", async ({ studio }) => {
+  await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
+  await studio.sound("Worship Hall").click();
+  const { wav } = await studio.export();
+  expect(wav.channels).toHaveLength(2);
+  for (const channel of wav.channels) {
+    const seconds = channel.length / RATE;
+    // The echoes take 3.8 seconds to fade, and then the last one still rings in the hall.
+    expect(seconds).toBeGreaterThan(2 + 7);
+    expect(levelDb(channel, 2.2, 2.7)).toBeGreaterThan(-45);
+    expect(levelDb(channel, seconds - 0.2, seconds)).toBeLessThan(-70);
+  }
+});
+
+test("switching presets while playing keeps the song in place", async ({ studio }) => {
+  await studio.upload("Upload vocal", wavUpload("Long.wav", wavOf(song(30, RATE))));
+  const position = studio.slider("Playback position");
+  const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
+  await studio.button("Play").click();
+  await expect.poll(seconds).toBeGreaterThanOrEqual(3);
+  for (const { name } of [...presets].reverse()) {
+    const before = await seconds();
+    await studio.sound(name).click();
+    await expect(studio.sound(name)).toBeChecked();
+    // Too soon for playback that went back to the start.
+    await expect.poll(seconds, { timeout: 2_500 }).toBeGreaterThan(before);
+    expect(await seconds()).toBeLessThan(before + 4);
+    await expect(studio.button("Pause")).toBeVisible();
+  }
+});
+
+test("the gate quiets the room between words", async ({ studio }) => {
+  let seed = 1;
+  const hiss = () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return 0.004 * (seed / 2_147_483_647 - 0.5);
+  };
+  const words = sungNotes([60, 60, 64], 2, RATE);
+  const take = words.map((sample, i) => (i >= 2 * RATE && i < 4 * RATE ? 0 : sample) + hiss());
+  await studio.upload("Upload vocal", wavUpload("Room.wav", wavOf(take)));
+
+  /** How far the room is below the voice, late in the pause. */
+  const quiet = async () => {
+    const [sound] = (await studio.export()).wav.channels;
+    return levelDb(sound, 0.5, 1.5) - levelDb(sound, 3.2, 3.7);
+  };
+  const before = await quiet();
+  await studio.sound("Natural").click();
+  expect(await quiet()).toBeGreaterThan(before + 3);
+});
+
+test("a take that the last version studied is studied again", async ({ studio, page }) => {
+  /** The version and size of what is known about the voice. */
+  const study = () =>
+    page.evaluate(async () => {
+      const storage = await navigator.storage.getDirectory();
+      const folder = await storage.getDirectoryHandle("voices");
+      for await (const handle of folder.values()) {
+        const bytes = await (await (handle as FileSystemFileHandle).getFile()).arrayBuffer();
+        if (bytes.byteLength > 12)
+          return { version: new Uint32Array(bytes)[0], bytes: bytes.byteLength };
+      }
+      return null;
+    });
+  await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
+  await expect.poll(study).toMatchObject({ version: 2 });
+  const current = await study();
+  const { id } = await studio.stored();
+  await page.goto("/projects");
+  await page.evaluate(async () => {
+    const storage = await navigator.storage.getDirectory();
+    const folder = await storage.getDirectoryHandle("voices");
+    for await (const handle of folder.values()) {
+      const file = handle as FileSystemFileHandle;
+      const bytes = await (await file.getFile()).arrayBuffer();
+      const [, hops, pulses] = new Uint32Array(bytes);
+      // Version 1 did not know how loud each moment is, which now comes last.
+      const old = new Uint32Array(bytes.slice(0, 4 * (3 + hops + pulses)));
+      old[0] = 1;
+      const writer = await file.createWritable();
+      await writer.write(old);
+      await writer.close();
+    }
+  });
+  expect(await study()).toMatchObject({ version: 1 });
+
+  await page.goto(`/studio?project=${id}`);
+  await studio.sound("Hard Tune").click();
+  await studio.menu("Key").selectOption("C");
+  const { wav } = await studio.export();
+  [60, 64, 67, 64].forEach((note, index) => {
+    const heard = noteAt(wav.channels[0], (index + 0.5) * 0.5, RATE);
+    expect(Math.abs(heard - note), `note ${index}: ${heard}`).toBeLessThan(0.1);
+  });
+  await expect.poll(study).toEqual(current);
+});

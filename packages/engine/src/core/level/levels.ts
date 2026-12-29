@@ -2,7 +2,7 @@
 const VOCAL_LUFS = -16;
 const BEAT_LUFS = -18;
 /** More would mostly bring up the noise of the room. */
-const MAX_BOOST_DB = 24;
+export const MAX_BOOST_DB = 24;
 
 /** How much louder each track has to be, in dB. */
 export interface TrackLevels {
