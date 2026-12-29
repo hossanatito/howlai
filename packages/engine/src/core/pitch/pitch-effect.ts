@@ -7,7 +7,7 @@ import type { PresetModule } from "../preset";
 import { SmoothedValue } from "../smoothing";
 import type { VoiceAnalysis } from "../voice/analysis";
 import { harmonyNotes, INTERVALS, type Interval } from "./harmony";
-import { chooseNotes, KEY_NAMES, type SongKey } from "./melody";
+import { chooseNotes, KEY_NAMES, toHz, type SongKey } from "./melody";
 import {
   SHIFTER_LATENCY_FRAMES,
   SHIFTER_TAIL_FRAMES,
@@ -15,10 +15,13 @@ import {
   TakeWindow,
   type SingerSettings,
 } from "./pulse-shifter";
+import { Buzz, buzzTailFrames, robotNote, unsungGainFor } from "./robot";
 import { tuneCurve } from "./tune-curve";
 
 /** Stands for "no key": every note goes to the nearest semitone. */
 const NEAREST = "nearest";
+/** The robot's note goes with the key of the song. */
+const ROOT_OF_KEY = "key";
 
 /**
  * Nobody sings exactly together. If the harmonies did, every consonant would come three times as
@@ -33,7 +36,7 @@ const FADE_FRAMES = 960;
 
 /**
  * Brings a voice in tune, moves it up or down, changes how large the singer sounds, and lets the
- * singer be joined by two others.
+ * singer be joined by two others. Or it turns the singer into a robot, which knows only one note.
  */
 export const pitchEffect: ModuleDefinition = {
   type: "pitch",
@@ -51,10 +54,19 @@ export const pitchEffect: ModuleDefinition = {
     harmony2: intervalParam("Harmony 2"),
     harmony2Db: levelParam("Harmony 2 level"),
     harmony2Side: sideParam("Harmony 2 side", 60),
+    robot: { kind: "switch", label: "Robot", default: false },
+    robotNote: {
+      kind: "choice",
+      label: "Robot note",
+      options: [ROOT_OF_KEY, ...KEY_NAMES],
+      default: ROOT_OF_KEY,
+    },
+    buzz: { kind: "number", label: "Buzz", min: 0, max: 100, default: 60, unit: "%" },
   },
   output: (values) => (lateness(values) > 0 ? "stereo" : "same"),
   latencyFrames: () => SHIFTER_LATENCY_FRAMES,
-  tailFrames: (values) => SHIFTER_TAIL_FRAMES + lateness(values),
+  tailFrames: (values) =>
+    SHIFTER_TAIL_FRAMES + lateness(values) + buzzTailFrames(buzzOf(values), Number(values.shift)),
   create: (context) => new PitchEffect(context),
 };
 
@@ -79,33 +91,53 @@ function lateness(values: ParamValues): number {
   );
 }
 
+/** From 0 to 1. Only a robot buzzes. */
+function buzzOf({ robot, buzz }: ParamValues): number {
+  return robot === true ? Number(buzz) / 100 : 0;
+}
+
 class PitchEffect implements ModuleProcessor {
   private readonly voice: VoiceAnalysis;
   private readonly take: TakeWindow;
   private readonly lead: Singer;
+  private readonly buzz: Buzz;
   private readonly harmonies: readonly HarmonyVoice[];
   private values: ParamValues = {};
-  /** The melody that the singer most likely meant. */
+  /** The melody that the singer most likely meant, or the one note of a robot. */
   private notes: Uint8Array = new Uint8Array(0);
+  private robotNote = 0;
 
   constructor({ inputChannels, maxFrames, voice }: ProcessContext) {
     this.voice = voice;
     this.take = new TakeWindow(inputChannels, maxFrames);
     this.lead = new Singer(this.take, voice);
+    this.buzz = new Buzz(inputChannels);
     this.harmonies = HARMONIES.map(() => new HarmonyVoice(this.take, voice));
   }
 
   setParams(values: ParamValues): void {
     const hasChanged = (...names: string[]) =>
       names.some((name) => values[name] !== this.values[name]);
-    const isNewKey = hasChanged("root", "scale");
-    const isNewMelody = isNewKey || hasChanged("speedMs", "shift", "formant");
+    const isRobot = values.robot === true;
+    const hasNewNotes = hasChanged("root", "scale", "robot", "robotNote");
+    const isNewMelody = hasNewNotes || hasChanged("speedMs", "shift", "formant");
     const key = keyOf(values);
-    if (isNewKey) this.notes = chooseNotes(this.voice.pitch, key);
-    if (isNewMelody || hasChanged("amount")) {
-      const amount = Number(values.amount) / 100;
-      const curve = this.curveTo(this.notes, amount, values);
-      this.lead.set({ curve, formant: Number(values.formant), lateFrames: 0, unsungGain: 1 });
+    if (hasNewNotes) {
+      const { pitch } = this.voice;
+      this.robotNote = robotNote(pitch, String(values.robotNote), key);
+      this.notes = isRobot
+        ? Uint8Array.from(pitch, (hz) => (hz > 0 ? this.robotNote : 0))
+        : chooseNotes(pitch, key);
+    }
+    if (isNewMelody || hasChanged("amount", "buzz")) {
+      const amount = isRobot ? 1 : Number(values.amount) / 100;
+      this.lead.set({
+        curve: this.curveTo(this.notes, amount, values),
+        formant: Number(values.formant),
+        lateFrames: 0,
+        unsungGain: unsungGainFor(buzzOf(values)),
+      });
+      this.buzz.set(toHz(this.robotNote + Number(values.shift)), buzzOf(values));
     }
     HARMONIES.forEach(({ name, lateFrames }, index) => {
       const harmony = this.harmonies[index];
@@ -127,6 +159,7 @@ class PitchEffect implements ModuleProcessor {
   process(input: AudioBlock, output: AudioBlock, frames: number): void {
     this.take.add(input, frames);
     this.lead.sing(output, frames);
+    this.buzz.process(output, frames);
     if (output.length > input.length) copyChannel(output[0], output[1], frames);
     for (const harmony of this.harmonies) harmony.addTo(output, frames);
   }
@@ -134,11 +167,12 @@ class PitchEffect implements ModuleProcessor {
   reset(frame: number): void {
     this.take.reset(frame);
     this.lead.reset(frame);
+    this.buzz.reset();
     for (const harmony of this.harmonies) harmony.reset(frame);
   }
 
   private curveTo(notes: Uint8Array, amount: number, values: ParamValues): Float32Array {
-    const speedMs = Number(values.speedMs);
+    const speedMs = values.robot === true ? 0 : Number(values.speedMs);
     const shift = Number(values.shift);
     return tuneCurve(this.voice.pitch, notes, { speedMs, amount }).map((move) => move + shift);
   }

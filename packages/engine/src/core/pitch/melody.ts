@@ -29,6 +29,11 @@ export function toNote(hz: number): number {
   return 69 + 12 * Math.log2(hz / 440);
 }
 
+/** The other way round. */
+export function toHz(note: number): number {
+  return 440 * 2 ** ((note - 69) / 12);
+}
+
 /**
  * Chooses the melody the singer most likely meant, as one MIDI note for every hop; 0 where nothing is
  * sung. It weighs a whole phrase at once: close to what was sung, with few changes of note.

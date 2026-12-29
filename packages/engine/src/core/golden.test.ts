@@ -103,6 +103,10 @@ const cases: Record<
       }),
     ],
   },
+  robot: {
+    ...hoarseTake,
+    modules: [use("pitch", { robot: true, robotNote: "A", buzz: 60 })],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

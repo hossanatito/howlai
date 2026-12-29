@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  amplitudeAt,
   arraySource,
   describeModuleContract,
   drain,
@@ -20,6 +21,7 @@ import { createRenderer, type Renderer } from "../renderer";
 import { studyVoice } from "../voice/study";
 import { KEY_NAMES } from "./melody";
 import { pitchEffect, withSongKey } from "./pitch-effect";
+import { robotNote } from "./robot";
 
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const cents = (a: number, b: number) => 1_200 * Math.log2(a / b);
@@ -71,6 +73,10 @@ describeModuleContract(pitchEffect, [
 describeModuleContract(pitchEffect, [
   { harmony1: "third above", harmony2: "sixth below" },
   { shift: 12, harmony1: "octave above", harmony1Side: 100, harmony1Db: 0 },
+]);
+describeModuleContract(pitchEffect, [
+  { robot: true, buzz: 100 },
+  { robot: true, buzz: 0, harmony1: "third above" },
 ]);
 // To move the tone of what is not sung, its copies are scattered, and a single sample with them.
 describeModuleContract(
@@ -399,6 +405,87 @@ describe("harmonies", () => {
         .reduce((sum, value, i) => sum + (value - lead[24_480 + i]) ** 2, 0);
     const change = 10 * Math.log10(power(sides[1], 480) / power(whole, 24_480));
     expect(Math.abs(change)).toBeLessThan(1);
+  });
+});
+
+describe("a robot", () => {
+  /** Eight notes with vibrato, and a rest after each. */
+  const scale = Float32Array.from({ length: 480 }, (_, hop) => {
+    const note = [57, 59, 60, 62, 64, 65, 67, 69][Math.floor(hop / 60)];
+    return hop % 60 >= 50 ? 0 : hz(note + 0.5 * Math.sin(2 * Math.PI * 5.5 * hop * 0.005));
+  });
+  const singer = sing(scale, { breath: 0.002 });
+  const robotInA = { robot: true, robotNote: "A" };
+
+  it("holds one note, whatever is sung", async () => {
+    // Whatever is set for tuning.
+    const params = { ...robotInA, buzz: 0, amount: 0, speedMs: 400 };
+    const { pitch } = drain(studyVoice(arraySource(await tune(singer, params))));
+    const note = hz(57);
+    const steady = Array.from(pitch.entries()).filter(([hop]) => hop % 60 >= 4 && hop % 60 < 46);
+    const octave = Math.round(cents(steady[0][1], note) / 1_200) * 1_200;
+    for (const [hop, heard] of steady) {
+      expect(Math.abs(cents(heard, note) - octave), `hop ${hop}`).toBeLessThan(5);
+    }
+  });
+
+  it("gives an s the note of the robot", async () => {
+    const hiss = noise(96_000, 0.3);
+    const output = await tune(hiss, { robot: true, robotNote: "G", buzz: 100 });
+    // Whole periods of all the tones that are compared.
+    const heard = output.subarray(48_000, 67_200);
+    const root = hz(robotNote(new Float32Array(0), "G", null));
+    let near = 0;
+    let all = 0;
+    for (let at = 0; at <= 4_000; at += 2.5) {
+      const power = amplitudeAt(at, heard) ** 2;
+      all += power;
+      if (Math.abs(at - Math.round(at / root) * root) <= 10 && at > 10) near += power;
+    }
+    expect(near / all).toBeGreaterThan(0.8);
+  });
+
+  it.each([0, 60, 100])("is about as loud as the take with a buzz of %i", async (buzz) => {
+    // Further away, the harmonics of a voice meet other resonances, which makes a difference too.
+    const nearby = scale.map((value, hop) => (value ? hz(56 + (Math.floor(hop / 60) % 4)) : 0));
+    for (const breath of [0.002, 0.02]) {
+      const take = sing(nearby, { breath });
+      const output = await tune(take, { ...robotInA, buzz });
+      expect(Math.abs(loudnessOf([output]) - loudnessOf([take]))).toBeLessThan(1.5);
+    }
+  });
+
+  it("sings a chord with harmonies", async () => {
+    const steady = new Float32Array(400).fill(hz(58));
+    const params = { ...inC, robot: true, buzz: 0, harmony1Side: -100, harmony2Side: 100 };
+    const chord = { ...params, harmony1: "third above", harmony2: "fifth above" };
+    const render = async (values: ParamValues) => {
+      const renderer = await open(sing(steady, { breath: 0.002 }), values);
+      const output = createBlock(renderer.channels, 96_000);
+      renderer.render(output, 96_000);
+      return output;
+    };
+    const [lead] = await render(params);
+    const [left, right] = await render(chord);
+    // C, with an E on the left and a G on the right.
+    expect(centsOff(lead, steady, 2)).toBeLessThan(5);
+    const [third, fifth] = [left, right].map((side) => side.map((value, i) => value - lead[i]));
+    expect(centsOff(third, steady, 6)).toBeLessThan(5);
+    expect(centsOff(fifth, steady, 9)).toBeLessThan(5);
+  });
+
+  it("buzzes on the root when no note is known", async () => {
+    const whisper = noise(96_000, 0.1);
+    const output = await tune(whisper, { root: "D", scale: "minor", robot: true, buzz: 100 });
+    const heard = output.subarray(48_000);
+    const period = 48_000 / hz(robotNote(new Float32Array(0), "D", null));
+    let [product, power] = [0, 0];
+    for (let i = 0; i + 1_000 < heard.length; i++) {
+      product += heard[i] * heard[i + Math.round(period)];
+      power += heard[i] ** 2;
+    }
+    expect(product / power).toBeGreaterThan(0.6);
+    expect(Math.abs(loudnessOf([heard]) - loudnessOf([whisper]))).toBeLessThan(3);
   });
 });
 
