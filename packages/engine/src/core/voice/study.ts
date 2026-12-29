@@ -1,5 +1,6 @@
 import { createBlock, type AudioBlock, type FrameSource } from "../audio";
 import { STUDY_STEP_FRAMES, type VoiceAnalysis } from "./analysis";
+import { HopLevels } from "./hop-levels";
 import { PitchListener } from "./pitch-listener";
 import { findPitch } from "./pitch-path";
 import { findPulses } from "./pulses";
@@ -11,17 +12,19 @@ const PATH_SHARE = 0.1;
 /** Gets to know a vocal, as it comes in. */
 export class VoiceStudy {
   private readonly listener = new PitchListener();
+  private readonly levels = new HopLevels();
 
   /** Takes the next stretch of a mono vocal. */
   add(block: AudioBlock, frames: number): void {
     this.listener.add(block[0], frames);
+    this.levels.add(block[0], frames);
   }
 
   /** Does the part that needs the whole vocal. Yields progress from 0 to 1. */
   *finish(source: FrameSource): Generator<number, VoiceAnalysis, void> {
     const pitch = yield* within(0, PATH_SHARE, findPitch(this.listener.finish()));
     const pulses = yield* within(PATH_SHARE, 1, findPulses(source, pitch));
-    return { pitch, pulses };
+    return { pitch, pulses, level: this.levels.finish() };
   }
 }
 

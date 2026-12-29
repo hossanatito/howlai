@@ -13,6 +13,7 @@ const INAUDIBLE = 1e-4;
 const STEADY_VOICE: VoiceAnalysis = {
   pitch: new Float32Array(400).fill(200),
   pulses: Int32Array.from({ length: 403 }, (_, i) => (i - 1) * VOICE_HOP_FRAMES),
+  level: new Float32Array(400).fill(-20),
 };
 
 /**

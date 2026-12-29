@@ -4,6 +4,7 @@ import { decodeVoice, encodeVoice, type VoiceAnalysis } from "./analysis";
 const voice: VoiceAnalysis = {
   pitch: Float32Array.of(0, 220.5, 221),
   pulses: Int32Array.of(-240, 0, 218, 960),
+  level: Float32Array.of(-60.5, -20, -21),
 };
 
 it("can be stored and read back", () => {
@@ -21,6 +22,9 @@ it("rejects files it cannot trust", () => {
   const bytes = encodeVoice(voice);
   const newer = bytes.slice();
   newer[0]++;
+  const older = bytes.slice();
+  older[0]--;
+  expect(decodeVoice(older)).toBeNull();
   expect(decodeVoice(bytes.subarray(0, -1))).toBeNull();
   expect(decodeVoice(newer)).toBeNull();
   expect(decodeVoice(new Uint8Array(0))).toBeNull();

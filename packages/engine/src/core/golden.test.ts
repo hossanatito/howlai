@@ -7,8 +7,8 @@ import { sing } from "../testing/singer";
 import { arraySource } from "../testing/sources";
 import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
+import { effects } from "./effects";
 import { createRegistry } from "./module";
-import { pitchEffect } from "./pitch/pitch-effect";
 import { createRenderer, type RendererOptions } from "./renderer";
 import { NO_VOICE } from "./voice/analysis";
 import { studyVoice } from "./voice/study";
@@ -26,6 +26,9 @@ const phrase = Float32Array.from({ length: 160 }, (_, hop) => {
   return 440 * 2 ** ((note - 69) / 12);
 });
 const singer = arraySource(sing(phrase, { breath: 0.01 }));
+/** The same with a long rest and a lot of breath. */
+const pause = new Float32Array(120);
+const hoarse = arraySource(sing(Float32Array.of(...phrase, ...pause), { breath: 0.02 }));
 
 const cases: Record<
   string,
@@ -54,6 +57,13 @@ const cases: Record<
     modules: [],
     vocalPeaks: new Float32Array(10).fill(0.4),
   },
+  gate: {
+    vocal: hoarse,
+    voice: drain(studyVoice(hoarse)),
+    beat: null,
+    mix: inTime,
+    modules: [use("gate")],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),
@@ -70,7 +80,7 @@ it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
     levels: null,
     vocalPeaks: null,
     ...cases[name],
-    registry: createRegistry([pitchEffect, testGain, testDelay, testEcho]),
+    registry: createRegistry([...effects.values(), testGain, testDelay, testEcho]),
     mode: "mix",
   });
   const output = createBlock(renderer.channels, renderer.totalFrames);

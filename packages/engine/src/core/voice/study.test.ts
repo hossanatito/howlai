@@ -16,6 +16,9 @@ it("gives the same result however the vocal comes in", () => {
   expect(voice).toEqual(drain(studyVoice(arraySource(audio))));
   expect(voice.pitch[400]).toBeCloseTo(180, 0);
   expect(voice.pulses.length).toBeGreaterThan(600);
+  expect(voice.level).toHaveLength(voice.pitch.length);
+  expect(voice.level[400]).toBeGreaterThan(-20);
+  expect(voice.level[20]).toBeCloseTo(-58.8, 0);
 });
 
 it("reports progress that only rises", () => {

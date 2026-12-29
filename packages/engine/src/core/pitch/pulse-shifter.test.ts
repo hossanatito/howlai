@@ -99,7 +99,11 @@ it("has all it needs in time, even for the deepest and most uneven voice", () =>
   while (pulses[pulses.length - 1] < 48_000) {
     pulses.push(pulses[pulses.length - 1] + (pulses.length % 3 === 0 ? 704 : 896));
   }
-  const deep = { pitch: new Float32Array(200).fill(60), pulses: Int32Array.from(pulses) };
+  const deep = {
+    pitch: new Float32Array(200).fill(60),
+    pulses: Int32Array.from(pulses),
+    level: new Float32Array(200).fill(-20),
+  };
   const input = noise(48_000);
   expect(shift(input, 0, deep)).toEqual(input);
   for (const semitones of [-12, 0.5, 12]) {
