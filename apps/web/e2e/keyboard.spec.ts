@@ -40,6 +40,33 @@ test("the button that opened a dialog can be reached and seen after it closed", 
   }
 });
 
+test("a dialog that closed does not take the focus back from where it went since", async ({
+  studio,
+  page,
+}) => {
+  const lateMs = 400;
+  // On a busy phone, what should happen next can happen a good while later.
+  await page.addInitScript((late) => {
+    const start = window.setTimeout.bind(window);
+    const setLateTimeout = (run: () => void, ms = 0) => start(run, ms === 0 ? late : ms);
+    Object.assign(window, { setTimeout: setLateTimeout });
+  }, lateMs);
+  await studio.open();
+  await studio.upload("Upload vocal", vocal);
+  await studio.pickSound("Natural");
+  for (const name of ["Record", "Export", "Adjust Natural"]) {
+    const dialog = page.locator("[role=dialog], [role=alertdialog]");
+    await studio.button(name).press("Enter");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(studio.button(name)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.waitForTimeout(lateMs + 100);
+    await expect(studio.button(name)).not.toBeFocused();
+  }
+});
+
 test("messages can be read and closed on a small phone", async ({ studio, page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await studio.pick("Upload vocal", fixture("lyrics.mp3"));

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "./button";
+import { leaveFocusWhereItIs } from "./dialog-focus";
 import { titleStyles } from "./dialog-styles";
 
 /**
@@ -41,6 +42,7 @@ export function PanelContent({ title, actions, toolbar, children }: PanelContent
         // Where the panel covers the lower part of the page, the top is what is worth seeing.
         if (matchMedia("(width < 64rem)").matches) window.scrollTo({ top: 0 });
       }}
+      onCloseAutoFocus={leaveFocusWhereItIs}
       onInteractOutside={(event) => {
         event.preventDefault();
       }}

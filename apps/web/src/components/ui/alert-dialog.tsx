@@ -3,6 +3,7 @@
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./button";
+import { isFocusBack } from "./dialog-focus";
 import { contentStyles, descriptionStyles, overlayStyles, titleStyles } from "./dialog-styles";
 
 export const AlertDialog = AlertDialogPrimitive.Root;
@@ -22,6 +23,8 @@ export function AlertDialogContent({ children }: { children: ReactNode }) {
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          const [button] = openers.current;
+          if (button?.isConnected && isFocusBack()) return;
           const opener = openers.current.find((element) => element?.isConnected);
           if (opener instanceof HTMLElement) opener.focus();
         }}
