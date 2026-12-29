@@ -74,7 +74,10 @@ export function* studySinging(
   yield OWN_PITCH_SHARE;
   const nearest = chooseNotes(seen, key);
   yield NOTES_SHARE;
-  const melody = withOtherNotes(nearest, slowMovement(seen, nearest));
+  const aboveNearest = slowMovement(seen, nearest);
+  yield NOTES_SHARE;
+  const melody = withOtherNotes(nearest, aboveNearest);
+  yield NOTES_SHARE;
   const slow = slowMovement(seen, melody);
   yield NOTES_SHARE;
 
