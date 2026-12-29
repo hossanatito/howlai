@@ -17,6 +17,13 @@ export { INTERVALS, type Interval } from "./pitch/harmony";
 export { hasSameNotes, KEY_LABELS, type SongKey } from "./pitch/melody";
 export { songKeyUse, type KeyUse } from "./pitch/pitch-effect";
 export { tuningFor, tuningNear, withSongTuning, type SongTuning } from "./pitch/song-tuning";
+export {
+  worstNotes,
+  type Miss,
+  type PitchReference,
+  type Singing,
+  type SungNote,
+} from "./pitch/singing";
 export type { SungKey } from "./pitch/sung-key";
 export * from "./preset";
 export * from "./renderer";

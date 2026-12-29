@@ -1,3 +1,5 @@
+import { SAMPLE_RATE } from "../constants";
+import { VOICE_HOP_FRAMES } from "../voice/analysis";
 import { toNote } from "./melody";
 
 /**
@@ -5,6 +7,9 @@ import { toNote } from "./melody";
  * second, the other nothing of 5.4, and together next to nothing of what is between.
  */
 const REACHES = [25, 18] as const;
+/** Over how many hops to either side a movement is measured. */
+const STEADY_REACH = 10;
+const HOPS_IN_100_MS = (0.1 * SAMPLE_RATE) / VOICE_HOP_FRAMES;
 
 /**
  * The voice without its vibrato: how far it is above its note at every hop, in semitones. 0 where
@@ -43,4 +48,20 @@ function averaged(values: Float64Array, reach: number): Float64Array {
     const to = Math.min(values.length, i + reach + 1);
     return (sums[to] - sums[from]) / (to - from);
   });
+}
+
+/** The hops from `start` to `end` where a slow movement goes less than some semitones in 100 ms. */
+export function steadyHops(
+  slow: Float32Array | Float64Array,
+  [start, end]: readonly [number, number],
+  semitonesIn100Ms: number,
+): number[] {
+  const hops: number[] = [];
+  for (let hop = start; hop < end; hop++) {
+    const from = Math.max(start, hop - STEADY_REACH);
+    const to = Math.min(end - 1, hop + STEADY_REACH);
+    const most = (semitonesIn100Ms * (to - from)) / HOPS_IN_100_MS;
+    if (Math.abs(slow[to] - slow[from]) < most) hops.push(hop);
+  }
+  return hops;
 }
