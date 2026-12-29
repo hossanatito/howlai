@@ -72,7 +72,13 @@ export const tuned: readonly SoundCard[] = [
     pack: "Tuned",
     hint: "Hard tune, up front",
     trimDb: -0.1,
-    modules: [gate(18), tune({ speedMs: 0 }), ...trap, effect("limiter", { ceilingDb: -4 })],
+    modules: [
+      gate(18),
+      tune({ speedMs: 0 }),
+      trap.tone,
+      ...trap.voice,
+      effect("limiter", { ceilingDb: -4 }),
+    ],
   },
   {
     version: 1,
@@ -164,7 +170,8 @@ export const tuned: readonly SoundCard[] = [
     modules: [
       gate(12),
       tune({ speedMs: 25 }),
-      ...pop,
+      pop.tone,
+      ...pop.voice,
       effect("doubler", { width: 100, drift: 35, level: 70 }),
       effect("reverb", { size: 40, seconds: 1.6, preDelayMs: 25, brightness: 80, mix: 26 }),
     ],

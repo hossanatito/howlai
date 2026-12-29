@@ -46,11 +46,18 @@ export const funVoices: readonly SoundCard[] = [
     name: "Lo-fi Tape",
     pack: "Fun voices",
     hint: "Worn and warm",
-    trimDb: 0.5,
+    trimDb: -0.1,
     modules: [
-      effect("eq", { lowCutHz: 100, highShelfHz: 6_000, highShelfDb: -4 }),
-      effect("saturation", { drive: 8, toneHz: 8_000, mix: 60 }),
-      effect("lo-fi", { rateHz: 16_000, wobble: 40, noise: 30 }),
+      effect("eq", {
+        lowCutHz: 180,
+        bell2Hz: 2_000,
+        bell2Db: 3,
+        bell2Q: 0.7,
+        highShelfHz: 6_000,
+        highShelfDb: -3,
+      }),
+      effect("saturation", { drive: 16, toneHz: 9_000, mix: 100 }),
+      effect("lo-fi", { rateHz: 22_000, wobble: 12, noise: 45 }),
     ],
   },
   {
@@ -62,6 +69,19 @@ export const funVoices: readonly SoundCard[] = [
     trimDb: 2.4,
     modules: [
       effect("pitch", { amount: 0, shift: -12, formant: -3 }),
+      effect("eq", { lowCutHz: 40 }),
+      evenOut,
+    ],
+  },
+  {
+    version: 1,
+    id: "big-voice",
+    name: "Big Voice",
+    pack: "Fun voices",
+    hint: "Your notes, bigger",
+    trimDb: 0.8,
+    modules: [
+      effect("pitch", { amount: 0, shift: 0, formant: -5 }),
       effect("eq", { lowCutHz: 40 }),
       evenOut,
     ],

@@ -143,13 +143,15 @@ plays nothing by itself. Visitors can tap six sounds there and see what each doe
 
 ## Presets
 
-Twenty at launch, besides Original. The names wait for the founder's verdict, like the sounds.
+Twenty-one at launch, besides Original. The founder heard them all and kept eighteen as they were. Trap
+Upfront, Pop Polish and Lo-fi Tape were changed after that. Big Voice was the other candidate for Deep
+Voice, and the founder wanted both.
 
 | Pack        | Presets                                                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Clean vocal | Natural · Afro Clean · Log Drum Ready (Amapiano) · Trap Upfront · Worship Hall · Pop Polish                                                          |
 | Tuned       | Afro Glide (soft) · Afro Snap (hard) · Piano Drift (Amapiano, soft) · Trap Snap (hard) · Melodic Rap · Worship Harmony · R&B Silk (soft) · Pop Gloss |
-| Fun voices  | Robot · Telephone · Lo-fi Tape · Deep Voice · Helium · Octave Twins                                                                                  |
+| Fun voices  | Robot · Telephone · Lo-fi Tape · Deep Voice · Big Voice · Helium · Octave Twins                                                                                  |
 
 Noise cleanup is part of every Clean vocal preset at a gentle setting, and does nothing on a take with
 no noise, or with its pauses cut out: what is left between the words is there on purpose. The builder
@@ -313,7 +315,7 @@ and 5.
 2. **Mix chain.** Level, limiter, ducking, gate, EQ, compressor, de-esser, saturation, delay, reverb.
 3. **Voices and cleanup.** Voice shift, harmony, doubler, robot, lo-fi, noise cleanup.
 4. **Studio.** Cards, compare, Adjust panel, meter, MP3 and M4A, landing page.
-5. **Presets.** All twenty, tuned on real vocals and by the founder's ear.
+5. **Presets.** All of them, tuned on real vocals and by the founder's ear.
 
 Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 
@@ -344,7 +346,7 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 ## Done when
 
 - All five steps are built, all tests pass on GitHub, and the founder has approved the presets by ear.
-- **Open now:** the founder's verdict on the twenty sounds.
+- **Open now:** the founder's verdict on Trap Upfront, Pop Polish and Lo-fi Tape after their changes.
 - **Open until deployed:** the device matrix, speed on a real phone, and counting exports.
 
 ## Left to the builder
@@ -355,7 +357,6 @@ formats and ranges of controls, layout of the panel, and copy within the rules a
 ## Calls made while writing this up
 
 Not discussed with the founder, open to change: MP3 as the preselected format for mixes; 3 dB of ducking by
-default; "nearest note" as the first key; major and minor only; the key belonging to the project; twenty
-presets and their names; two harmony voices, singing an octave and a fifth when there is no key; no
+default; "nearest note" as the first key; major and minor only; the key belonging to the project; the presets and their names; two harmony voices, singing an octave and a fifth when there is no key; no
 presets saved by name yet; the loudness targets of −16, −18 and −14 LUFS; changes kept for each card;
 "Vocal only" starting on WAV; no separate vibrato control until natural tuning in Phase 2.

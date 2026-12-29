@@ -3,9 +3,10 @@ import { effect } from "./sound-card";
 
 // What the sounds of one style have in common, with and without tuning.
 
-/** Modern trap: up front, bright and dense. */
-export const trap: readonly PresetModule[] = [
-  effect("eq", {
+/** Modern trap: up front and dense. */
+export const trap = {
+  /** Bright, for a voice that is tuned hard. */
+  tone: effect("eq", {
     lowCutHz: 110,
     bell1Hz: 350,
     bell1Db: -3,
@@ -15,12 +16,14 @@ export const trap: readonly PresetModule[] = [
     highShelfHz: 9_000,
     highShelfDb: 4,
   }),
-  effect("compressor", { thresholdDb: -26, ratio: 5, attackMs: 4, releaseMs: 80 }),
-  effect("de-esser", { amount: 70 }),
-  effect("saturation", { drive: 9, toneHz: 12_000, mix: 35 }),
-  effect("delay", { timeMs: 180, feedback: 25, brightness: 50, mix: 14, pingPong: true }),
-  effect("reverb", { size: 15, seconds: 0.7, preDelayMs: 10, brightness: 60, mix: 17 }),
-];
+  voice: [
+    effect("compressor", { thresholdDb: -26, ratio: 5, attackMs: 4, releaseMs: 80 }),
+    effect("de-esser", { amount: 70 }),
+    effect("saturation", { drive: 9, toneHz: 12_000, mix: 35 }),
+    effect("delay", { timeMs: 180, feedback: 25, brightness: 50, mix: 14, pingPong: true }),
+    effect("reverb", { size: 15, seconds: 0.7, preDelayMs: 10, brightness: 60, mix: 17 }),
+  ],
+} as const;
 
 /** Worship: open and smooth, in a large hall. */
 export const worship = {
@@ -82,8 +85,9 @@ export const amapiano: readonly PresetModule[] = [
 ];
 
 /** Pop: steady, with a shine on top. */
-export const pop: readonly PresetModule[] = [
-  effect("eq", {
+export const pop = {
+  /** As shiny as it gets. */
+  tone: effect("eq", {
     lowCutHz: 100,
     bell1Hz: 350,
     bell1Db: -2,
@@ -94,6 +98,8 @@ export const pop: readonly PresetModule[] = [
     highShelfHz: 9_000,
     highShelfDb: 5,
   }),
-  effect("compressor", { thresholdDb: -25, ratio: 4, attackMs: 6, releaseMs: 100 }),
-  effect("de-esser", { amount: 65 }),
-];
+  voice: [
+    effect("compressor", { thresholdDb: -25, ratio: 4, attackMs: 6, releaseMs: 100 }),
+    effect("de-esser", { amount: 65 }),
+  ],
+} as const;

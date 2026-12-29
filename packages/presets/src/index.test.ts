@@ -48,7 +48,7 @@ describe("presets", () => {
     }
   });
 
-  it("are the twenty of the design, in its order", () => {
+  it("are the ones of the design, in its order", () => {
     const namesIn = (pack: string) =>
       presets.filter((preset) => preset.pack === pack).map(({ name }) => name);
     expect(namesIn("Clean vocal")).toEqual([
@@ -59,7 +59,7 @@ describe("presets", () => {
       ...["Melodic Rap", "Worship Harmony", "R&B Silk", "Pop Gloss"],
     ]);
     expect(namesIn("Fun voices")).toEqual([
-      ...["Robot", "Telephone", "Lo-fi Tape", "Deep Voice", "Helium", "Octave Twins"],
+      ...["Robot", "Telephone", "Lo-fi Tape", "Deep Voice", "Big Voice", "Helium", "Octave Twins"],
     ]);
   });
 
@@ -87,6 +87,7 @@ describe("presets", () => {
       Telephone: "none",
       "Lo-fi Tape": "none",
       "Deep Voice": "none",
+      "Big Voice": "none",
       Helium: "none",
       "Octave Twins": "notes",
     });

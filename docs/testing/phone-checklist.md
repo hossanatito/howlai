@@ -27,7 +27,7 @@ You need headphones, a beat (MP3 or M4A), and a second phone to call with.
 | 17  | Open a project and hold **Hold to hear the original** without having pressed **Play**. Then again while it plays. | The song starts and you hear the untouched voice, as loud as before. Let go: the effects are back, or it stops again where it was. No menu or text selection pops up. |
 | 18  | Open **Adjust** while it plays. Move a few sliders, then scroll the panel with your thumb on a slider.            | You hear each change within a moment. Scrolling does not move the sliders.                                                                                            |
 | 19  | Turn on VoiceOver or TalkBack. Pick a card, compare, open **Adjust**, change a slider and export.                 | Everything is read out with a name and a value. The compare button switches on and off with a double tap.                                                             |
-| 20  | Play a take through all twenty sounds on the phone's own speaker, then on headphones.                             | The voice stays clear and full on both.                                                                                                                               |
+| 20  | Play a take through all the sounds on the phone's own speaker, then on headphones.                                | The voice stays clear and full on both.                                                                                                                               |
 
 Also open the link from inside Instagram or TikTok and press **Record**. If the app blocks the
 microphone, the message should say to open HowlsAI in Safari or Chrome.
