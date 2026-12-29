@@ -1,5 +1,5 @@
 import type { Modules } from "../edit-modules";
-import { hasSameNotes, KEY_NAMES, type SongKey } from "./melody";
+import { differentNotes, KEY_NAMES, type SongKey } from "./melody";
 import { NEAREST, pitchEffect } from "./pitch-effect";
 
 /** Further off than this, a beat may just as well be in the key a semitone away. */
@@ -33,15 +33,26 @@ export function withSongTuning(
 
 /**
  * How far a beat is off, seen from the key somebody chose. A beat half-way between two notes has two
- * names: 48 cents above A minor is 52 below B♭ minor.
+ * names: 48 cents above A minor is 52 below B♭ minor. The key belongs to the one it has more notes
+ * in common with.
  */
 export function tuningFor(
   key: SongKey | null,
-  heard: { readonly key: SongKey | null; readonly tuningCents: number },
+  { likelyKey, tuningCents }: { readonly likelyKey: SongKey; readonly tuningCents: number },
 ): number {
-  const { tuningCents } = heard;
-  if (!key || !heard.key || Math.abs(tuningCents) <= BETWEEN_KEYS_CENTS) return tuningCents;
+  if (!key || Math.abs(tuningCents) <= BETWEEN_KEYS_CENTS) return tuningCents;
   const step = Math.sign(tuningCents);
-  const neighbour = { ...heard.key, root: (heard.key.root + step + 12) % 12 };
-  return hasSameNotes(key, neighbour) ? tuningCents - step * SEMITONE_CENTS : tuningCents;
+  const neighbour = { ...likelyKey, root: (likelyKey.root + step + 12) % 12 };
+  const isNeighbour = differentNotes(key, neighbour) < differentNotes(key, likelyKey);
+  return isNeighbour ? tuningCents - step * SEMITONE_CENTS : tuningCents;
+}
+
+/**
+ * How far a beat is off, seen from a key that was heard in the singing. Whoever sings to a beat is
+ * near its notes, so it is never more than half a semitone from how far the singer is off.
+ */
+export function tuningNear(tuningCents: number, sungCents: number): number {
+  const apart = tuningCents - sungCents;
+  if (tuningCents === 0 || Math.abs(apart) <= SEMITONE_CENTS / 2) return tuningCents;
+  return tuningCents - Math.sign(apart) * SEMITONE_CENTS;
 }

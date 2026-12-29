@@ -151,6 +151,15 @@ test("a picked key stays when the beat changes, and the new one is offered", asy
   await expect(page.getByText("from your beat")).toBeHidden();
 });
 
+test("a note picked for the robot keeps the scale of the beat", async ({ studio }) => {
+  await studio.upload("Upload vocal", singing());
+  await studio.pickSound("Robot");
+  await studio.addBeat(inAMinor);
+  expect(await studio.key()).toBe("Nearest note");
+  await studio.menu("Key").selectOption("A");
+  expect(await studio.key()).toBe("A minor");
+});
+
 test("a corrected key and a typed tempo are still there after a reload", async ({
   studio,
   page,

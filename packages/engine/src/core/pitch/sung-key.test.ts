@@ -4,8 +4,10 @@ import { VOICE_HOP_FRAMES } from "../voice/analysis";
 import { studyVoice } from "../voice/study";
 import { SAMPLE_RATE } from "../constants";
 import { hasSameNotes, SCALES, toHz, toNote, type SongKey } from "./melody";
+import { tuningNear } from "./song-tuning";
 import { findSungKey } from "./sung-key";
 
+const A_MINOR: SongKey = { root: 9, scale: "minor" };
 const HOPS_PER_SECOND = SAMPLE_RATE / VOICE_HOP_FRAMES;
 
 /** Sings notes of half a second each, with vibrato, and a short breath after every fourth. */
@@ -45,7 +47,21 @@ describe("the key of a singer", () => {
   ])("is heard in a tune in %s, in tune or not", (_, key) => {
     for (const cents of [0, 30, -45]) {
       const heard = drain(findSungKey(tune(melodyIn(key), cents)));
-      expect(heard && hasSameNotes(heard, key), `${cents} cents off`).toBe(true);
+      expect(heard && hasSameNotes(heard.key, key), `${cents} cents off`).toBe(true);
+      expect(Math.abs((heard?.cents ?? 99) - cents), `${cents} cents off`).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("leads to the notes of the beat that the singer is on, wherever that lies", () => {
+    for (const beatCents of [-48, -40, -30, -15, 15, 30, 36, 40, 48]) {
+      for (const slip of [-10, 0, 10]) {
+        const sung = drain(findSungKey(tune(melodyIn(A_MINOR), beatCents + slip)));
+        if (!sung) throw new Error("not heard");
+        // The key and the tuning may have changed names, but only both together.
+        const by = Math.round((beatCents - tuningNear(beatCents, sung.cents)) / 100);
+        const played = { ...A_MINOR, root: (A_MINOR.root + by + 12) % 12 };
+        expect(hasSameNotes(sung.key, played), `${beatCents} and ${slip} cents`).toBe(true);
+      }
     }
   });
 
@@ -65,7 +81,7 @@ describe("the key of a singer", () => {
       Array.from({ length: 50 }, () => melodyIn({ root: 2, scale: "major" })).flat(),
     );
     const start = performance.now();
-    expect(drain(findSungKey(song))).toEqual({ root: 2, scale: "major" });
+    expect(drain(findSungKey(song))).toMatchObject({ key: { root: 2, scale: "major" } });
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 });
@@ -103,7 +119,7 @@ it.skipIf(realVocals.length === 0)("hears the key of real singing", { timeout: 1
   const clips = realVocals.filter((name) => isSong(name) || name.includes("scales"));
   const sure = clips.flatMap((name) => {
     const { pitch } = drain(studyVoice(arraySource(readRealVocal(name))));
-    const key = drain(findSungKey(pitch));
+    const key = drain(findSungKey(pitch))?.key;
     return key ? [{ name, key, isRight: isSungKey(key, name, pitch) }] : [];
   });
   const right = sure.filter(({ isRight }) => isRight);

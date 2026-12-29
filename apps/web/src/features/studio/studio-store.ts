@@ -739,8 +739,10 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         opening.abort();
         get().stopRecording();
         get().pause();
+        // It may be opened again meanwhile, and that waits for this.
+        const running = task;
         await stopListening();
-        await task;
+        await running;
         await save();
         await player.dispose();
         unlock?.();

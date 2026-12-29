@@ -15,6 +15,7 @@ export const asset = (id: string, frames = 480_000, channels: 1 | 2 = 1): AudioA
 /** What the engine says about a beat that tells it nothing. */
 export const UNSURE: BeatStudy = {
   key: null,
+  likelyKey: { root: 0, scale: "major" },
   tempo: null,
   tuningCents: 0,
   firstBeatFrame: 0,

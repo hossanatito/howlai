@@ -371,6 +371,7 @@ export function followsTempo(modules: Modules): boolean;
 
 - `tuningCents`: a number from −65 to 65, default 0, from the song. Notes are chosen and the curve is drawn as if the voice were that much lower; the robot's tone is that much higher. At 0 nothing is computed differently, to the last bit.
 - `tuningFor`: the heard offset, unless it is more than 35 cents and the notes of the picked key are those of the heard key one semitone towards it (up for a positive offset). Then 100 cents are taken off (or added). So a beat at +48 cents from A minor is at −52 from B♭ minor.
+- Changed after the final review: a beat between two notes may have an unsure or wrong key. So the study also keeps `likelyKey`, the best guess, and `tuningFor` takes the direction whose key has more notes in common with the picked one. A key from the singing comes with the singer's own offset (`SungKey`), and `tuningNear` keeps the tuning within 50 cents of it. `tuningCents` goes from −100 to 100.
 - A robot gets the key only if it was picked. Its tuning it always gets.
 - Notes: 1/32, 1/16, 1/8, 1/4, 1/2, 1/1; dotted 1/16, 1/8, 1/4; triplets of 1/16, 1/8, 1/4. Labels like "1/8", "1/8 dotted", "1/8 triplet". A beat is 1/4.
 - Nearest is by ratio, and only among notes that last 20 to 1,000 ms at this tempo. A note picked by hand that is longer than 1,000 ms is halved until it fits.

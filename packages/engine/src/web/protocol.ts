@@ -1,5 +1,5 @@
 import type { BeatStudy } from "../core/beat/study-beat";
-import type { SongKey } from "../core/pitch/melody";
+import type { SungKey } from "../core/pitch/sung-key";
 import type { PresetModule } from "../core/preset";
 import type { MixSettings, RenderMode } from "../core/renderer";
 import type { PcmEndReason } from "./pcm-stream";
@@ -95,7 +95,7 @@ export interface EngineApi {
    * The key a vocal is sung in, or null if that is not clear. Gets to know the vocal first, and fails
    * like `prepareVoice`.
    */
-  hearKey(vocal: AssetRef): SongKey | null;
+  hearKey(vocal: AssetRef): SungKey | null;
   /** Listens to a beat. Takes seconds, and lets other work come in between. */
   studyBeat(beat: AssetRef): BeatStudy;
   /** Resolves once enough is rendered to start playing. */

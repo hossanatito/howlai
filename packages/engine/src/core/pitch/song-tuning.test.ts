@@ -4,7 +4,7 @@ import type { AudioBlock } from "../audio";
 import type { ParamValues } from "../params";
 import { studyVoice } from "../voice/study";
 import { toHz, type SongKey } from "./melody";
-import { tuningFor, withSongTuning } from "./song-tuning";
+import { tuningFor, tuningNear, withSongTuning } from "./song-tuning";
 
 const HOPS = 300;
 const A_MINOR: SongKey = { root: 9, scale: "minor" };
@@ -32,7 +32,7 @@ describe("tuning to a beat that is off", () => {
     expect(await held(60.3, { ...params, tuningCents: 0 })).toEqual(await held(60.3, params));
   });
 
-  it.each([-52, -20, 30, 48])(
+  it.each([-85, -52, -20, 30, 48])(
     "brings a voice to the notes of a beat %i cents off",
     async (cents) => {
       for (const note of [57, 57.3, 59.6]) {
@@ -61,7 +61,7 @@ describe("tuning to a beat that is off", () => {
 });
 
 describe("the tuning for a key", () => {
-  const heard = { key: A_MINOR, tuningCents: 48 };
+  const heard = { likelyKey: A_MINOR, tuningCents: 48 };
 
   it.each<[string, SongKey | null, number]>([
     ["A minor", A_MINOR, 48],
@@ -69,18 +69,33 @@ describe("the tuning for a key", () => {
     ["D♭ major", { root: 1, scale: "major" }, -52],
     ["C major", { root: 0, scale: "major" }, 48],
     ["D minor", { root: 2, scale: "minor" }, 48],
+    ["E minor", { root: 4, scale: "minor" }, 48],
+    ["F minor", { root: 5, scale: "minor" }, -52],
     ["no key", null, 48],
   ])("of a beat 48 cents above A minor, seen from %s", (_, key, expected) => {
     expect(tuningFor(key, heard)).toBe(expected);
   });
 
   it("goes the other way for a beat that is too low", () => {
-    expect(tuningFor({ root: 8, scale: "minor" }, { key: A_MINOR, tuningCents: -48 })).toBe(52);
+    expect(tuningFor({ root: 8, scale: "minor" }, { likelyKey: A_MINOR, tuningCents: -48 })).toBe(
+      52,
+    );
   });
 
   it("leaves a beat alone that is clearly nearer to its own key", () => {
-    expect(tuningFor(B_FLAT_MINOR, { key: A_MINOR, tuningCents: 35 })).toBe(35);
-    expect(tuningFor(B_FLAT_MINOR, { key: null, tuningCents: 48 })).toBe(48);
+    expect(tuningFor(B_FLAT_MINOR, { likelyKey: A_MINOR, tuningCents: 35 })).toBe(35);
+  });
+});
+
+describe("the tuning for a key that was heard in the singing", () => {
+  it.each([
+    ["a beat between two notes, and a key above it", 48, -50, -52],
+    ["a beat between two notes, and a key below it", 48, 45, 48],
+    ["a beat between two notes that is too low", -47, 45, 53],
+    ["a singer who is a little higher than the beat", 30, -50, -70],
+    ["a beat at concert pitch, whatever the singer does", 0, -50, 0],
+  ])("goes to the notes of the beat that are nearest: %s", (_, beat, sung, expected) => {
+    expect(tuningNear(beat, sung)).toBe(expected);
   });
 });
 

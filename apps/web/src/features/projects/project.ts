@@ -14,6 +14,7 @@ import {
   type Modules,
   type PresetModule,
   type SongKey,
+  type SungKey,
 } from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
@@ -37,7 +38,7 @@ export interface Beat extends AudioAsset {
 
 export interface Vocal extends AudioAsset {
   /** Missing until somebody has listened for it, and null when that did not make it clear. */
-  readonly sungKey?: SongKey | null;
+  readonly sungKey?: SungKey | null;
 }
 
 /** A recording that has been started. It stays on the project until the take is safely saved. */
@@ -208,7 +209,7 @@ export function withBeatStudy(project: Project, beatId: string, study: BeatStudy
 }
 
 /** Adds the key that was sung, or null if it is not clear. */
-export function withSungKey(project: Project, vocalId: string, sungKey: SongKey | null): Project {
+export function withSungKey(project: Project, vocalId: string, sungKey: SungKey | null): Project {
   const { vocal } = project;
   return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, sungKey } } : project;
 }

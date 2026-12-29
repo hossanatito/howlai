@@ -1,5 +1,5 @@
 import type { BeatStudy } from "../core/beat/study-beat";
-import type { SongKey } from "../core/pitch/melody";
+import type { SungKey } from "../core/pitch/sung-key";
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
 import { EnginePlayer, type Player } from "./player";
@@ -40,7 +40,7 @@ export interface EngineClient {
    * The key a vocal is sung in, or null if that is not clear. Gets to know the vocal first, and fails
    * like `prepareVoice`.
    */
-  hearKey(vocal: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<SongKey | null>;
+  hearKey(vocal: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<SungKey | null>;
   /** Listens to a beat. Takes seconds, and can be called off. */
   studyBeat(beat: AssetRef, options?: TaskOptions): Promise<BeatStudy>;
   createPlayer(): Player;

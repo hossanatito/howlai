@@ -8,6 +8,7 @@ import {
   type MadeBeatOptions,
 } from "../../testing";
 import { SAMPLE_RATE } from "../constants";
+import { hasSameNotes } from "../pitch/melody";
 import { studyBeat, type BeatStudy } from "./study-beat";
 
 const A_MINOR = { root: 9, scale: "minor" } as const;
@@ -42,6 +43,19 @@ describe("a study of a beat", () => {
 
   it("does not know the tempo of a short loop, but its key", () => {
     expect(studyMade("pop", 5)).toMatchObject({ key: A_MINOR, tempo: null });
+  });
+
+  it("tells the likeliest key of a beat between two notes, sure or not", () => {
+    // Two of these keys are too close to call.
+    const keys = [0, 2, 4, 6, 8].map((root) => ({ root, scale: "minor" }) as const);
+    const studies = keys.map((key) => studyMade("afrobeats", 12, { key, cents: 46 }));
+    expect(studies.some(({ key }) => key === null)).toBe(true);
+    studies.forEach(({ likelyKey, tuningCents }, i) => {
+      // A beat half-way between two notes has two names.
+      const by = Math.round((46 - tuningCents) / 100);
+      const made = { ...keys[i], root: (keys[i].root + by + 12) % 12 };
+      expect(hasSameNotes(likelyKey, made), `key ${keys[i].root}`).toBe(true);
+    });
   });
 
   it("is not sure of silence, of noise and of a single frame", () => {

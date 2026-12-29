@@ -20,26 +20,36 @@ const MIN_SHARE = 0.04;
 /** How far the best key has to be ahead of the best one with other notes. */
 const CLEAR_LEAD = 0.15;
 
+/** The key of a singer. */
+export interface SungKey {
+  readonly key: SongKey;
+  /** How far the singer is above the notes of this key, from −50 to 50. */
+  readonly cents: number;
+}
+
 interface Melody {
   /** Hops spent on each of the twelve notes, C first. */
   readonly times: readonly number[];
   readonly hops: number;
   /** How far the notes are from what was sung, in semitones on average. */
   readonly miss: number;
+  readonly cents: number;
 }
 
 /**
  * Finds the key a voice sings in, from its pitch in every hop. Null when that is not clear. Yields
  * progress from 0 to 1.
  */
-export function* findSungKey(pitch: Float32Array): Generator<number, SongKey | null, void> {
+export function* findSungKey(pitch: Float32Array): Generator<number, SungKey | null, void> {
   let closest: Melody | null = null;
   for (const [i, cents] of SHIFTS.entries()) {
     const melody = melodyAt(pitch, cents);
     if (!closest || melody.miss < closest.miss) closest = melody;
     yield (i + 1) / SHIFTS.length;
   }
-  return closest && keyOf(closest);
+  if (!closest) return null;
+  const key = keyOf(closest);
+  return key && { key, cents: closest.cents };
 }
 
 /** The melody if everything was sung this many cents too high. */
@@ -53,7 +63,7 @@ function melodyAt(pitch: Float32Array, cents: number): Melody {
     hops++;
     missed += Math.min(MAX_MISS, Math.abs(toNote(shifted[hop]) - note));
   });
-  return { times, hops, miss: missed / Math.max(1, hops) };
+  return { times, hops, miss: missed / Math.max(1, hops), cents };
 }
 
 function keyOf({ times, hops }: Melody): SongKey | null {

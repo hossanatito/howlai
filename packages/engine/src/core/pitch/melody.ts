@@ -42,6 +42,13 @@ export function hasSameNotes(a: SongKey, b: SongKey): boolean {
   return majorRoot(a) === majorRoot(b);
 }
 
+/** How many notes one key has that the other does not, from 0 to 6. */
+export function differentNotes(a: SongKey, b: SongKey): number {
+  // Every fifth up changes one note, and twelve of them lead back.
+  const fifths = (7 * (majorRoot(a) - majorRoot(b) + 12)) % 12;
+  return Math.min(fifths, 12 - fifths);
+}
+
 function majorRoot({ root, scale }: SongKey): number {
   return scale === "major" ? root : (root + RELATIVE_MAJOR) % 12;
 }

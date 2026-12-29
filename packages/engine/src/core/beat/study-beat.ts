@@ -19,6 +19,8 @@ const MIN_CENTS = 10;
 export interface BeatStudy {
   /** Null when it is not sure. */
   readonly key: SongKey | null;
+  /** The best guess, sure or not. It tells which way a beat between two notes is off. */
+  readonly likelyKey: SongKey;
   /** Beats a minute, or null when it is not sure that one tempo fits the whole song. */
   readonly tempo: number | null;
   /** How far the beat is from concert pitch. 0 when it is not sure, or when nobody would hear it. */
@@ -63,7 +65,7 @@ function studyNotes(notes: HeldNotes) {
   const cents = Math.round(notes.tuningCents);
   const isOff = notes.tuningSureness > SURE_OF_TUNING && Math.abs(cents) >= MIN_CENTS;
   return {
-    facts: { key: isSure ? key : null, tuningCents: isOff ? cents : 0 },
+    facts: { key: isSure ? key : null, likelyKey: key, tuningCents: isOff ? cents : 0 },
     sureness: { key: sureness, tuning: notes.tuningSureness },
   };
 }

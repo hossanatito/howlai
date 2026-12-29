@@ -558,6 +558,27 @@ describe("reopening", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("opens again right after it was closed, as React does in development", async () => {
+    // Like the browser's locks: whoever comes later waits, and gives up after a while.
+    let holder = Promise.resolve();
+    fakes.deps.lockProject.mockImplementation(async () => {
+      const before = holder;
+      const next = deferred<undefined>();
+      const release = () => {
+        next.resolve(undefined);
+      };
+      holder = before.then(() => next.promise);
+      const patience = new Promise((resolve) => setTimeout(resolve, 1_500, "busy"));
+      return (await Promise.race([before, patience])) === "busy" ? null : release;
+    });
+    const project = { ...createProject(0), vocal: oldVocal };
+    fakes.saved.set(project.id, project);
+    const all = [state().open(project.id), state().close(), state().open(project.id)];
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(all);
+    expect(state().phase).toBe("idle");
+  });
+
   it("lets other tabs in once it is closed", async () => {
     const release = vi.fn();
     fakes.deps.lockProject.mockResolvedValue(release);
@@ -923,7 +944,7 @@ describe("listening", () => {
     const beats = holdBeats();
     const voice = deferred<undefined>();
     fakes.engine.prepareVoice.mockReturnValue(voice.promise);
-    fakes.engine.hearKey.mockResolvedValue({ root: 2, scale: "major" });
+    fakes.engine.hearKey.mockResolvedValue({ key: { root: 2, scale: "major" }, cents: 5 });
     const { id } = await open({ vocal: newVocal, beat: newBeat });
     await settle();
     expect(state().isListening).toBe(true);
@@ -934,7 +955,10 @@ describe("listening", () => {
     expect(fakes.engine.hearKey).not.toHaveBeenCalled();
     beats[0].hear(UNSURE);
     await settle();
-    expect(fakes.saved.get(id)?.vocal?.sungKey).toEqual({ root: 2, scale: "major" });
+    expect(fakes.saved.get(id)?.vocal?.sungKey).toEqual({
+      key: { root: 2, scale: "major" },
+      cents: 5,
+    });
   });
 
   it("does not listen twice", async () => {

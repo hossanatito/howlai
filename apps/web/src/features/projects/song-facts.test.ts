@@ -16,12 +16,13 @@ import {
   withUploadedVocal,
   type Project,
 } from "./project";
-import { isUnsureOfKey, songKey, songTempo, songTuning, usesTempo } from "./song-facts";
+import { heardKey, isUnsureOfKey, songKey, songTempo, songTuning, usesTempo } from "./song-facts";
 
 const A_MINOR: SongKey = { root: 9, scale: "minor" };
 const C_MAJOR: SongKey = { root: 0, scale: "major" };
 const B_FLAT_MINOR: SongKey = { root: 10, scale: "minor" };
 const F_MINOR: SongKey = { root: 5, scale: "minor" };
+const SUNG_F_MINOR = { key: F_MINOR, cents: 0 };
 
 const study = (changes: Partial<BeatStudy>): BeatStudy => ({ ...UNSURE, ...changes });
 const beat = (id: string) => ({ ...asset(id, 96_000, 2), name: id });
@@ -34,7 +35,7 @@ const song = withBeat(
 const heard = withSungKey(
   withBeatStudy(song, "beat", study({ key: A_MINOR, tempo: 104 })),
   "vocal",
-  F_MINOR,
+  SUNG_F_MINOR,
 );
 
 /** What reaches the engine for one kind of effect. */
@@ -44,7 +45,10 @@ const paramsOf = (project: Project, type: string) =>
 describe("the key of a song", () => {
   it("takes the key that was picked, then the beat's, then the singer's", () => {
     expect(songKey(song)).toEqual({ key: null, from: null });
-    expect(songKey(withSungKey(song, "vocal", F_MINOR))).toEqual({ key: F_MINOR, from: "singing" });
+    expect(songKey(withSungKey(song, "vocal", SUNG_F_MINOR))).toEqual({
+      key: F_MINOR,
+      from: "singing",
+    });
     expect(songKey(heard)).toEqual({ key: A_MINOR, from: "beat" });
     expect(songKey(withPickedKey(heard, C_MAJOR))).toEqual({ key: C_MAJOR, from: "picked" });
     expect(songKey(withPickedKey(heard, "nearest"))).toEqual({ key: null, from: "picked" });
@@ -58,7 +62,7 @@ describe("the key of a song", () => {
 
   it("forgets what was sung with a new vocal", () => {
     const withoutKey = withBeatStudy(song, "beat", UNSURE);
-    const sung = withSungKey(withoutKey, "vocal", F_MINOR);
+    const sung = withSungKey(withoutKey, "vocal", SUNG_F_MINOR);
     expect(songKey(withUploadedVocal(sung, asset("new"), "new.wav")).key).toBeNull();
     expect(songKey(withTake(sung, asset("new"), 0, 0)).key).toBeNull();
   });
@@ -107,12 +111,31 @@ describe("the key of a song", () => {
   });
 
   it("follows a beat that is not at concert pitch", () => {
-    const off = withBeatStudy(song, "beat", study({ key: A_MINOR, tuningCents: 48 }));
+    const off = withBeatStudy(
+      song,
+      "beat",
+      study({ key: A_MINOR, likelyKey: A_MINOR, tuningCents: 48 }),
+    );
     expect(songTuning(off)).toEqual({ key: A_MINOR, isPicked: false, tuningCents: 48 });
     expect(paramsOf(off, "pitch")).toMatchObject({ root: "A", tuningCents: 48 });
     // The same pitch has two names.
     expect(songTuning(withPickedKey(off, B_FLAT_MINOR)).tuningCents).toBe(-52);
     expect(songTuning(withoutBeat(off)).tuningCents).toBe(0);
+  });
+
+  it("follows such a beat also when its key is not sure", () => {
+    const unsure = withBeatStudy(song, "beat", study({ likelyKey: A_MINOR, tuningCents: 48 }));
+    // The singer is right on the beat, and that is just as well 50 cents below B♭ minor.
+    const sung = withSungKey(unsure, "vocal", { key: B_FLAT_MINOR, cents: -50 });
+    expect(songTuning(sung)).toEqual({ key: B_FLAT_MINOR, isPicked: false, tuningCents: -52 });
+    expect(songTuning(withPickedKey(sung, A_MINOR)).tuningCents).toBe(48);
+    expect(songTuning(withPickedKey(unsure, B_FLAT_MINOR)).tuningCents).toBe(-52);
+  });
+
+  it("knows what was heard also where a robot does not use it", () => {
+    expect(heardKey({ ...heard, presetId: "robot" })).toEqual({ key: A_MINOR, from: "beat" });
+    expect(heardKey(withPickedKey(heard, C_MAJOR))).toEqual({ key: A_MINOR, from: "beat" });
+    expect(heardKey(song)).toEqual({ key: null, from: null });
   });
 
   it("is a doubt only once everything was heard, and nothing was picked", () => {
@@ -124,7 +147,7 @@ describe("the key of a song", () => {
     expect(isUnsureOfKey(unsure)).toBe(true);
     expect(isUnsureOfKey({ ...unsure, presetId: "robot" })).toBe(true);
     expect(isUnsureOfKey(withPickedKey(unsure, "nearest"))).toBe(false);
-    expect(isUnsureOfKey(withSungKey(unsure, "vocal", F_MINOR))).toBe(false);
+    expect(isUnsureOfKey(withSungKey(unsure, "vocal", SUNG_F_MINOR))).toBe(false);
     expect(isUnsureOfKey({ ...heard, presetId: "robot" })).toBe(false);
     expect(isUnsureOfKey(withBeatStudy(withBeat(blank, beat("beat")), "beat", UNSURE))).toBe(true);
   });
@@ -163,7 +186,7 @@ describe("the tempo of a song", () => {
 it("ignores what was heard about audio that is gone", () => {
   expect(withBeatStudy(song, "gone", study({ key: A_MINOR }))).toBe(song);
   expect(withBeatStudy(withoutBeat(song), "beat", study({ key: A_MINOR })).beat).toBeNull();
-  expect(withSungKey(song, "gone", A_MINOR)).toBe(song);
+  expect(withSungKey(song, "gone", SUNG_F_MINOR)).toBe(song);
 });
 
 describe("a project from before the studio could listen", () => {

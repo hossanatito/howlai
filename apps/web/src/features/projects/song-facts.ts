@@ -1,6 +1,7 @@
 import {
   followsTempo,
   tuningFor,
+  tuningNear,
   type BeatStudy,
   type SongKey,
   type SongTuning,
@@ -14,17 +15,22 @@ export interface KnownKey {
   readonly from: "picked" | "beat" | "singing" | null;
 }
 
-/** A key that was picked comes first, then the one of the beat, then the one of the singing. */
+const NO_KEY: KnownKey = { key: null, from: null };
+
+/** A key that was picked comes first, then what was heard. */
 export function songKey(project: Project): KnownKey {
-  const { pickedKey, isHeard, vocal } = project;
+  const { pickedKey } = project;
   if (pickedKey) return { key: pickedKey === "nearest" ? null : pickedKey, from: "picked" };
   // What was heard can have the right notes and the wrong name, and a robot holds the name.
-  if (isHeard && !isRobot(project)) {
-    const beatKey = studyOf(project)?.key;
-    if (beatKey) return { key: beatKey, from: "beat" };
-    if (vocal?.sungKey) return { key: vocal.sungKey, from: "singing" };
-  }
-  return { key: null, from: null };
+  return isRobot(project) ? NO_KEY : heardKey(project);
+}
+
+/** The key of the beat, or else the one of the singing. */
+export function heardKey(project: Project): KnownKey {
+  const beatKey = studyOf(project)?.key;
+  if (beatKey) return { key: beatKey, from: "beat" };
+  const sung = project.isHeard && project.vocal?.sungKey;
+  return sung ? { key: sung.key, from: "singing" } : NO_KEY;
 }
 
 export function songTempo(project: Project): number | null {
@@ -34,8 +40,16 @@ export function songTempo(project: Project): number | null {
 /** What a voice in this song is tuned to. */
 export function songTuning(project: Project): SongTuning {
   const { key, from } = songKey(project);
+  return { key, isPicked: from === "picked", tuningCents: tuningCents(project, key, from) };
+}
+
+function tuningCents(project: Project, key: SongKey | null, from: KnownKey["from"]): number {
   const study = studyOf(project);
-  return { key, isPicked: from === "picked", tuningCents: study ? tuningFor(key, study) : 0 };
+  if (!study) return 0;
+  const sung = project.vocal?.sungKey;
+  return from === "singing" && sung
+    ? tuningNear(study.tuningCents, sung.cents)
+    : tuningFor(key, study);
 }
 
 /** Whether there is nothing more to hear, and still no key. */

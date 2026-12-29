@@ -2,7 +2,7 @@ import { KEY_LABELS } from "@howlsai/engine";
 import { useId } from "react";
 import { Select } from "@/components/ui/select";
 import { keyUse } from "../projects/project";
-import { isUnsureOfKey, songKey } from "../projects/song-facts";
+import { heardKey, isUnsureOfKey, songKey } from "../projects/song-facts";
 import { useStudio } from "./studio-context";
 
 const NEAREST_NOTE = "nearest";
@@ -15,6 +15,8 @@ export function KeyMenu() {
   const use = useStudio((state) => keyUse(state.project));
   const key = useStudio((state) => songKey(state.project).key);
   const from = useStudio((state) => songKey(state.project).from);
+  // A robot does not show what was heard, but the scale that goes with it is known.
+  const scale = useStudio((state) => key?.scale ?? heardKey(state.project).key?.scale ?? "major");
   const isUnsure = useStudio((state) => isUnsureOfKey(state.project));
   const isIdle = useStudio((state) => state.phase === "idle");
   const setKey = useStudio((state) => state.setKey);
@@ -32,7 +34,6 @@ export function KeyMenu() {
           aria-describedby={hintId}
           disabled={!isIdle}
           onChange={({ target: { value } }) => {
-            const scale = key?.scale ?? "major";
             setKey(value === NEAREST_NOTE ? NEAREST_NOTE : { root: Number(value), scale });
           }}
         >
