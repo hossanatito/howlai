@@ -6,7 +6,8 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "HowlsAI", template: "%s | HowlsAI" },
-  description: "Record a vocal in your browser and export it. Everything stays on your device.",
+  description:
+    "Record a vocal in your browser, tap a sound and download the song. Everything stays on your device.",
 };
 
 export const viewport: Viewport = { themeColor: "#08232b", colorScheme: "dark" };

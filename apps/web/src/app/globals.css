@@ -68,20 +68,24 @@
     drop-shadow(0 0 22px color-mix(in srgb, var(--voice) 45%, transparent));
 }
 
+/* It comes in from left to right, the way it would be sung. */
 .howl {
-  stroke-dasharray: 1;
-  animation: howl 1.6s cubic-bezier(0.3, 0, 0.2, 1) both;
+  animation: howl 1.6s cubic-bezier(0.3, 0, 0.2, 1) backwards;
+
+  /* Browsers that cannot do this for a shape change it at once. */
+  path {
+    transition:
+      d 300ms ease-out,
+      opacity 300ms ease-out;
+  }
 }
 
+/* The space above and below is for the glow. */
 @keyframes howl {
   from {
-    fill-opacity: 0;
-    stroke-dashoffset: 1;
-  }
-  60% {
-    fill-opacity: 0;
+    clip-path: inset(-100% 100% -100% 0);
   }
   to {
-    stroke-dashoffset: 0;
+    clip-path: inset(-100% 0 -100% 0);
   }
 }

@@ -107,12 +107,15 @@ test("an MP3 sounds like the WAV of the same song", async ({ studio, page }) => 
 });
 
 test("the MP3 maker is loaded with the first MP3, not before", async ({ page, studio }) => {
-  const scripts: Promise<string>[] = [];
+  const scripts: string[] = [];
   page.context().on("response", (response) => {
-    if (response.url().endsWith(".js")) scripts.push(response.text());
+    if (response.url().endsWith(".js")) scripts.push(response.url());
   });
-  const timesLoaded = async () =>
-    (await Promise.all(scripts)).filter((script) => script.includes('"registerMp3Encoder"')).length;
+  const timesLoaded = async () => {
+    const answers = await Promise.all(scripts.map((url) => page.request.get(url)));
+    const texts = await Promise.all(answers.map((answer) => answer.text()));
+    return texts.filter((text) => text.includes('"registerMp3Encoder"')).length;
+  };
 
   await studio.open();
   await studio.upload("Upload vocal", fixture("song.mp3"));
