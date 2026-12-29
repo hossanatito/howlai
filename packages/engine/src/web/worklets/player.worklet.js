@@ -39,6 +39,9 @@ class PlayerProcessor extends AudioWorkletProcessor {
     this.previous = null;
     /** What is fading away. @type {Stream[]} */
     this.leaving = [];
+    /** The loudest sample since the last report, and how long ago that was. */
+    this.peak = 0;
+    this.framesSinceReport = 0;
     this.port.onmessage = (/** @type {{ data: PlayerCommand }} */ { data }) => this.obey(data);
   }
 
@@ -115,7 +118,25 @@ class PlayerProcessor extends AudioWorkletProcessor {
       this.tell({ type: "ended", id: this.stream.id });
       this.stream = null;
     }
+    this.reportLevel(output);
     return true;
+  }
+
+  /** @param {Float32Array[]} output */
+  reportLevel(output) {
+    if (!this.stream || !(this.stream.isHeard || this.previous)) {
+      this.peak = 0;
+      this.framesSinceReport = 0;
+      return;
+    }
+    for (const channel of output) {
+      for (const sample of channel) this.peak = Math.max(this.peak, Math.abs(sample));
+    }
+    this.framesSinceReport += output[0].length;
+    if (this.framesSinceReport < FRAMES_PER_REPORT) return;
+    this.tell({ type: "level", id: this.stream.id, peak: this.peak });
+    this.peak = 0;
+    this.framesSinceReport = 0;
   }
 
   /**

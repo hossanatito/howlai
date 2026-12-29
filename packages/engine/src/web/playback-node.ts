@@ -9,6 +9,8 @@ export class PlaybackNode {
   /** Called with the context frame that playback began on. */
   onStarted: (contextFrame: number) => void = () => undefined;
   onEnded: () => void = () => undefined;
+  /** Called with the loudest sample of every 1,024 frames that are heard. */
+  onLevel: (peak: number) => void = () => undefined;
   /** Counts playbacks, so that news about an old one can be told apart. */
   private current = 0;
   private readonly node: AudioWorkletNode;
@@ -24,6 +26,7 @@ export class PlaybackNode {
     this.node.port.onmessage = ({ data }: MessageEvent<PlayerEvent>) => {
       if (data.id !== this.current) return;
       if (data.type === "started") this.onStarted(data.contextFrame);
+      else if (data.type === "level") this.onLevel(data.peak);
       else this.onEnded();
     };
     this.node.connect(context.destination);

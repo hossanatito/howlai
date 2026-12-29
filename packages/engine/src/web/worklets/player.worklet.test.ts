@@ -131,6 +131,58 @@ describe("player worklet", () => {
     expect(left.subarray(512)).toEqual(silence(512));
   });
 
+  describe("levels", () => {
+    const levels = () =>
+      worklet.sent.filter((event) => (event as { type: string }).type === "level") as {
+        id: number;
+        peak: number;
+      }[];
+
+    it("are the loudest sample of what was played, on either side", () => {
+      stream.deliver({
+        type: "chunk",
+        position: 0,
+        channels: [new Float32Array(4_096).fill(0.1), new Float32Array(4_096).fill(-0.6, 1_024)],
+        last: false,
+      });
+      worklet.send({ type: "start", id: 1, atFrame: null });
+      worklet.run(16);
+      expect(levels()).toEqual([
+        { type: "level", id: 1, peak: Math.fround(0.1) },
+        { type: "level", id: 1, peak: Math.fround(0.6) },
+      ]);
+    });
+
+    it("are not there while nothing plays", () => {
+      worklet.run(32);
+      stream.deliver(chunk(0, 1_000));
+      worklet.run(32);
+      worklet.send({ type: "start", id: 1, atFrame: null });
+      worklet.send({ type: "stop" });
+      worklet.run(32);
+      expect(levels()).toEqual([]);
+    });
+
+    it("go on while one stream takes over from another", () => {
+      const loud = (last = false) => ({
+        type: "chunk",
+        position: 0,
+        channels: [new Float32Array(9_600).fill(0.5)],
+        last,
+      });
+      stream.deliver(loud());
+      worklet.send({ type: "start", id: 1, atFrame: null });
+      worklet.run(8);
+      const next = open(2);
+      worklet.send({ type: "start", id: 2, atFrame: null });
+      worklet.run(8);
+      next.deliver(loud());
+      worklet.run(16);
+      expect(levels().map(({ id }) => id)).toEqual([1, 2, 2, 2]);
+      for (const { peak } of levels()) expect(peak).toBeCloseTo(0.5, 5);
+    });
+  });
+
   it("plays a mono stream on both sides", () => {
     stream.deliver({ type: "chunk", position: 0, channels: [audio[0].slice(0, 500)], last: false });
     worklet.send({ type: "start", id: 1, atFrame: null });

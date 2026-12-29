@@ -12,7 +12,9 @@ export type PlayerCommand =
 /** From the player worklet to the page. */
 export type PlayerEvent =
   | { readonly type: "started"; readonly id: number; readonly contextFrame: number }
-  | { readonly type: "ended"; readonly id: number };
+  | { readonly type: "ended"; readonly id: number }
+  /** The loudest sample that was played since the last report. */
+  | { readonly type: "level"; readonly id: number; readonly peak: number };
 
 /** From the engine worker to the player worklet. Positions count from the start of the stream. */
 export interface PlayerChunk {
