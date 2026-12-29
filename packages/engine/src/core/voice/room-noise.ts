@@ -1,5 +1,5 @@
 import type { FrameSource } from "../audio";
-import { quantile } from "../level/room";
+import { quantile, trimSilence } from "../level/room";
 import { SILENT_LEVEL_DB, VOICE_HOP_FRAMES, type VoiceAnalysis } from "./analysis";
 import { BANDS, RealSpectrum, SPECTRUM_FRAMES, SPECTRUM_WINDOW } from "./real-spectrum";
 
@@ -60,8 +60,12 @@ export function* learnRoomNoise(
   return Float32Array.from(total, (power) => power / count);
 }
 
-/** All stretches in which only the room is heard; none if that cannot be told. */
+/**
+ * All stretches in which only the room is heard; none if that cannot be told. If somebody cut the
+ * pauses out, breaths and consonants are all that is left between the notes.
+ */
 function findRoom({ pitch, level }: Pick<VoiceAnalysis, "pitch" | "level">): readonly Stretch[] {
+  if (hasCutPauses(pitch, level)) return [];
   const unsung = findUnsung(pitch, level);
   if (unsung.length < MIN_STRETCHES) return [];
   const room = quantile(
@@ -73,6 +77,13 @@ function findRoom({ pitch, level }: Pick<VoiceAnalysis, "pitch" | "level">): rea
   if (room > quantile(level, LOUD_SHARE) - distance) return [];
   const quiet = unsung.filter((stretch) => stretch.level <= room + ROOM_RANGE_DB);
   return quiet.length < MIN_ROOM_STRETCHES ? [] : quiet;
+}
+
+/** Whether the quietest rests are digital silence. Before and after the take, that says nothing. */
+function hasCutPauses(pitch: Float32Array, level: Float32Array): boolean {
+  const unsung = level.filter((_, hop) => pitch[hop] === 0);
+  const rests = trimSilence(unsung, EMPTY_DB);
+  return rests.length > 0 && quantile(rests, ROOM_SHARE) <= EMPTY_DB;
 }
 
 /** Every stretch without a note, and without digital silence. */

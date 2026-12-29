@@ -148,8 +148,9 @@ Twenty at launch, besides Original. Names are proposals.
 | Fun voices  | Robot · Telephone · Lo-fi Tape · Deep Voice · Helium · Octave Twins                                                                                  |
 
 Noise cleanup is part of every Clean vocal preset at a gentle setting, and does nothing on a take with
-no noise. The builder makes a first version of each preset against measured targets and on test vocals,
-then sends the founder samples to judge. No preset ships before the founder has heard it.
+no noise, or with its pauses cut out: what is left between the words is there on purpose. The builder
+makes a first version of each preset against measured targets and on test vocals, then sends the founder
+samples to judge. No preset ships before the founder has heard it.
 
 ## How it is built
 
@@ -313,7 +314,8 @@ Steps 1 to 3 use a plain list of presets in the studio until step 4 replaces it.
 - **Tune:** a sung scale that is up to 40 cents off lands within 5 cents of the key. Hard Tune arrives
   within 10 ms.
 - **Cleanup and gate:** no held note loses more than 0.5 dB, in rooms at least 30 dB below the voice. In
-  louder ones, cleanup at full strength can take up to about 2 dB off a note. Presets use half of that.
+  louder ones, cleanup at full strength can take up to about 2 dB off a note. Presets use half the
+  strength, where it is up to about 1.7.
 - **Loudness:** every preset within 1.5 LU of the untouched take on songs and within 2 on exercises. Mixes
   of songs land between −16 and −12 LUFS; exercises that are mostly pause or whisper may fall to −18.
 - **Speed:** the fullest preset renders at 20 times real time or better on one core of the build machine.

@@ -42,6 +42,26 @@ it("knows no noise in a take without pauses, in silence, and where soft singing 
   expect(noiseOf(new Float32Array(0))).toHaveLength(0);
 });
 
+it("knows no noise where somebody cut the pauses out: what is left is there on purpose", () => {
+  // A breath before every note. All else between the notes is gone.
+  const breaths = hiss(-45).map((value, i) =>
+    i % 48_000 >= 14_000 && i % 48_000 < 24_000 ? value : 0,
+  );
+  expect(noiseOf(mix(singer, breaths))).toHaveLength(0);
+});
+
+it("knows no noise where a gate left holes in the pauses", () => {
+  // 60 ms of breath, then 40 ms of nothing.
+  const holes = hiss(-45).map((value, i) => (i % 4_800 < 2_880 ? value : 0));
+  expect(noiseOf(mix(singer, holes))).toHaveLength(0);
+});
+
+it("still learns the room where the recording broke off for a moment", () => {
+  // As long as it takes a busy browser to come back.
+  const broken = hiss(-50).map((value, i) => (i >= 60_000 && i < 62_048 ? 0 : value));
+  expect(noiseOf(mix(singer, broken))).toHaveLength(BANDS);
+});
+
 it("asks for more distance where hardly a note is found", () => {
   // A whisper in bursts, 25 dB above the room: this could be a voice, too.
   const whisper = hiss(-25, 9).map((value, i) => (i % 48_000 < 24_000 ? 0 : value));
