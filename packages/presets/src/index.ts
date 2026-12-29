@@ -132,19 +132,20 @@ export const presets: readonly Preset[] = [
     version: 1,
     id: "robot",
     name: "Robot",
-    trimDb: 0.9,
+    trimDb: 1,
     modules: [
       effect("gate", { sensitivityDb: 12, depthDb: 18 }),
       effect("pitch", { robot: true, robotNote: "key", buzz: 60 }),
       effect("eq", { lowCutHz: 120, bell2Hz: 3_000, bell2Db: 3 }),
-      effect("compressor", { thresholdDb: -24, ratio: 4, attackMs: 5, releaseMs: 100 }),
+      // How sharp a robot's pulses are depends on the singer. This rounds them all off.
+      effect("saturation", { drive: 6, toneHz: 8_000, mix: 100 }),
     ],
   },
   {
     version: 1,
     id: "telephone",
     name: "Telephone",
-    trimDb: -0.1,
+    trimDb: -1.3,
     modules: [
       effect("eq", {
         lowCutHz: 400,
@@ -155,6 +156,7 @@ export const presets: readonly Preset[] = [
         highShelfDb: -12,
       }),
       effect("saturation", { drive: 12, toneHz: 3_000, mix: 100 }),
+      effect("compressor", { thresholdDb: -24, ratio: 4, attackMs: 5, releaseMs: 100 }),
     ],
   },
   {
