@@ -78,7 +78,7 @@ function findNeighbour(tape: Tape, pulse: number, period: number): number {
   const half = Math.round(Math.abs(period) / 2);
   const reach = Math.round(Math.abs(period) * REACH);
   const guess = Math.round(origin + period);
-  const { samples, start } = tape.cue(Math.min(origin, guess - reach) - half - 1);
+  const { samples, start } = tape.cue(Math.min(origin, guess - reach) - half - 2);
   const likenessAt = (offset: number) =>
     compare(samples, origin - start, guess + offset - start, half);
 
@@ -95,6 +95,10 @@ function findNeighbour(tape: Tape, pulse: number, period: number): number {
   };
   search(-reach, reach, SEARCH_STEP);
   search(Math.max(-reach, found - SEARCH_STEP + 1), Math.min(reach, found + SEARCH_STEP - 1), 1);
+  // The price of the distance can hold the search back one frame short of the peak.
+  const before = likenessAt(found - 1);
+  const after = likenessAt(found + 1);
+  if (Math.max(before, after) > likenessAt(found)) found += after > before ? 1 : -1;
   const between = peakBetween(likenessAt(found - 1), likenessAt(found), likenessAt(found + 1));
   const lag = guess + found + between - origin;
   return pulse + Math.round(lag * PLACES_PER_FRAME) / PLACES_PER_FRAME;
