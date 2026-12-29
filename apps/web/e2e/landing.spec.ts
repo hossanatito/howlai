@@ -39,7 +39,7 @@ test("tapping a sound changes the howl", async ({ page }) => {
   const sounds = page.getByRole("radiogroup", { name: "See what a sound does" });
   await expect(sounds.getByRole("radio")).toHaveText([
     "Original",
-    "Hard Tune",
+    "Afro Snap",
     "Worship Harmony",
     "Worship Hall",
     "Robot",

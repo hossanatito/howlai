@@ -68,6 +68,20 @@ export class Studio {
     return this.page.getByRole("group", { name: effect, exact: true });
   }
 
+  /** Leaves nothing of a sound but its hard tuning, so that notes can be measured. */
+  async tuneOnly(): Promise<void> {
+    await this.pickSound("Afro Snap");
+    const panel = await this.adjust();
+    await panel.getByRole("switch", { name: "Gate", exact: true }).click();
+    const chain = panel.getByRole("list").nth(1).getByRole("heading", { level: 4 });
+    for (const effect of await chain.allTextContents()) {
+      await this.unfold(effect);
+      await panel.getByRole("button", { name: "Remove" }).click();
+    }
+    await expect(chain).toHaveCount(0);
+    await panel.getByRole("button", { name: "Close" }).click();
+  }
+
   /** Starts a take and waits until it is running. */
   async record(): Promise<void> {
     await this.button("Record").click();

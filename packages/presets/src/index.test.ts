@@ -13,7 +13,7 @@ import {
   type Modules,
   type Preset,
 } from "@howlsai/engine";
-import { arraySource, drain, renderSong, sing } from "@howlsai/engine/testing";
+import { arraySource, drain, loudnessOf, noise, renderSong, sing } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
 import { packs, presets } from "./index";
 
@@ -44,8 +44,23 @@ describe("presets", () => {
     for (const pack of packs) expect(inPack(pack).length, pack).toBeGreaterThan(1);
     for (const { hint } of presets) {
       expect(hint).toMatch(/^[A-Z]/);
-      expect(hint.length).toBeLessThanOrEqual(21);
+      expect(hint.length).toBeLessThanOrEqual(19);
     }
+  });
+
+  it("are the twenty of the design, in its order", () => {
+    const namesIn = (pack: string) =>
+      presets.filter((preset) => preset.pack === pack).map(({ name }) => name);
+    expect(namesIn("Clean vocal")).toEqual([
+      ...["Natural", "Afro Clean", "Log Drum Ready", "Trap Upfront", "Worship Hall", "Pop Polish"],
+    ]);
+    expect(namesIn("Tuned")).toEqual([
+      ...["Afro Glide", "Afro Snap", "Piano Drift", "Trap Snap"],
+      ...["Melodic Rap", "Worship Harmony", "R&B Silk", "Pop Gloss"],
+    ]);
+    expect(namesIn("Fun voices")).toEqual([
+      ...["Robot", "Telephone", "Lo-fi Tape", "Deep Voice", "Helium", "Octave Twins"],
+    ]);
   });
 
   it("use the key of the song where they should", () => {
@@ -54,13 +69,20 @@ describe("presets", () => {
     );
     expect(uses).toEqual({
       Original: "none",
-      "Soft Tune": "notes",
-      "Hard Tune": "notes",
       Natural: "none",
+      "Afro Clean": "none",
+      "Log Drum Ready": "none",
       "Trap Upfront": "none",
       "Worship Hall": "none",
+      "Pop Polish": "none",
+      "Afro Glide": "notes",
+      "Afro Snap": "notes",
+      "Piano Drift": "notes",
       "Trap Snap": "notes",
+      "Melodic Rap": "notes",
       "Worship Harmony": "harmony",
+      "R&B Silk": "notes",
+      "Pop Gloss": "notes",
       Robot: "notes",
       Telephone: "none",
       "Lo-fi Tape": "none",
@@ -114,6 +136,36 @@ it.each(presets)("$name is still a valid preset after any changes", (preset) => 
   }
 });
 
+describe("a take without notes", () => {
+  const vocal = arraySource(noise(96_000, 0.2, 3));
+  const voice = drain(studyVoice(vocal));
+
+  it.each(presets.filter(({ pack }) => pack === "Tuned"))(
+    "is not changed by the tuning of $name",
+    async ({ name, modules }) => {
+      const render = (chain: Modules) => renderSong({ vocal, voice, modules: chain, to: 96_000 });
+      const tuned = await render(modules);
+      const untuned = await render(withSwitch(modules, "pitch", false));
+      // Its hall gets the voice in stereo, because of the harmonies.
+      const least = name === "Worship Harmony" ? 0.95 : 0.999;
+      expect(likeness(tuned, untuned)).toBeGreaterThan(least);
+    },
+  );
+});
+
+describe("on a phone with a single speaker", () => {
+  const melody = Float32Array.from({ length: 600 }, (_, hop) => 220 * 2 ** ((hop % 7) / 60));
+  const vocal = arraySource(sing(melody, { breath: 0.01 }));
+  const voice = drain(studyVoice(vocal));
+
+  it.each(presets)("$name keeps its body", async ({ modules }) => {
+    const [left, right = left] = await renderSong({ vocal, voice, modules });
+    const both = left.map((value, i) => (value + right[i]) / 2);
+    const lostDb = loudnessOf([left, right]) - loudnessOf([both, both]);
+    expect(lostDb).toBeLessThan(2);
+  });
+});
+
 describe("playback from the middle", () => {
   /** Four notes over and over, with vibrato. */
   const melody = Float32Array.from({ length: 600 }, (_, hop) => {
@@ -135,6 +187,13 @@ describe("playback from the middle", () => {
     }
   });
 });
+
+/** 1 if both sound the same, whatever their level. */
+function likeness(a: AudioBlock, b: AudioBlock): number {
+  const product = (x: AudioBlock, y: AudioBlock) =>
+    x.reduce((sum, channel, c) => channel.reduce((all, v, i) => all + v * y[c][i], sum), 0);
+  return product(a, b) / Math.sqrt(product(a, a) * product(b, b));
+}
 
 /** The energy of one window, on all channels together. */
 function energyDb(block: AudioBlock, from: number): number {

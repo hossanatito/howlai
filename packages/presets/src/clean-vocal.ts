@@ -1,0 +1,97 @@
+import { cleanup, effect, gate, type SoundCard } from "./sound-card";
+import { afrobeats, amapiano, pop, trap, worship } from "./styles";
+
+/** The voice as it is, ready for the song. */
+export const cleanVocal: readonly SoundCard[] = [
+  {
+    version: 1,
+    id: "natural",
+    name: "Natural",
+    pack: "Clean vocal",
+    hint: "Clean and warm",
+    trimDb: 0.3,
+    modules: [
+      cleanup,
+      gate(12),
+      effect("eq", {
+        lowCutHz: 80,
+        bell1Hz: 300,
+        bell1Db: -2,
+        highShelfHz: 9_000,
+        highShelfDb: 2,
+      }),
+      effect("compressor", { thresholdDb: -20, ratio: 2.5, attackMs: 12, releaseMs: 140 }),
+      effect("de-esser", { amount: 40 }),
+      effect("reverb", { size: 35, seconds: 1, preDelayMs: 15, brightness: 50, mix: 20 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "afro-clean",
+    name: "Afro Clean",
+    pack: "Clean vocal",
+    hint: "Warm, with an echo",
+    trimDb: -0.1,
+    modules: [
+      cleanup,
+      gate(12),
+      ...afrobeats.voice,
+      afrobeats.echo,
+      effect("reverb", { size: 35, seconds: 1.1, preDelayMs: 20, brightness: 45, mix: 14 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "log-drum-ready",
+    name: "Log Drum Ready",
+    pack: "Clean vocal",
+    hint: "Room for the bass",
+    trimDb: -1.7,
+    modules: [
+      cleanup,
+      gate(12),
+      ...amapiano,
+      effect("delay", { timeMs: 400, feedback: 35, brightness: 40, mix: 18, pingPong: true }),
+      effect("reverb", { size: 65, seconds: 2.2, preDelayMs: 30, brightness: 50, mix: 36 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "trap-upfront",
+    name: "Trap Upfront",
+    pack: "Clean vocal",
+    hint: "Bright and dense",
+    trimDb: -0.5,
+    modules: [cleanup, gate(18), ...trap],
+  },
+  {
+    version: 1,
+    id: "worship-hall",
+    name: "Worship Hall",
+    pack: "Clean vocal",
+    hint: "Wide and far away",
+    trimDb: -2.1,
+    modules: [
+      cleanup,
+      gate(12),
+      ...worship.voice,
+      effect("delay", { timeMs: 380, feedback: 35, brightness: 40, mix: 16 }),
+      worship.hall,
+    ],
+  },
+  {
+    version: 1,
+    id: "pop-polish",
+    name: "Pop Polish",
+    pack: "Clean vocal",
+    hint: "Shiny and wide",
+    trimDb: -1.1,
+    modules: [
+      cleanup,
+      gate(12),
+      ...pop,
+      effect("doubler", { width: 100, drift: 30, level: 45 }),
+      effect("reverb", { size: 30, seconds: 1.3, preDelayMs: 25, brightness: 75, mix: 20 }),
+    ],
+  },
+];

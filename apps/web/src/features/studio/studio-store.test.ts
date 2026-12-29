@@ -641,6 +641,11 @@ describe("playback", () => {
 });
 
 describe("sound", () => {
+  /** Tuning and nothing else. */
+  const tuneOnly = {
+    presetId: "afro-snap",
+    edits: { "afro-snap": [{ type: "pitch", bypass: false, params: { speedMs: 0 } }] },
+  };
   const tuned = { modules: [expect.objectContaining({ type: "pitch" })] };
   const untuned = { modules: [] };
 
@@ -660,7 +665,7 @@ describe("sound", () => {
 
   it("plays the original until the voice is known, then the preset, without losing its place", async () => {
     const studies = holdStudies();
-    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    await open({ vocal: oldVocal, ...tuneOnly });
     expect(state()).toMatchObject({ phase: "idle", voice: "studying" });
     await state().play();
     expect(fakes.player.play).toHaveBeenLastCalledWith(expect.objectContaining(untuned), 0);
@@ -751,7 +756,7 @@ describe("sound", () => {
 
   it("exports with the preset while the study is still running", async () => {
     holdStudies();
-    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    await open({ vocal: oldVocal, ...tuneOnly });
     await state().exportSong("mix", "wav");
     expect(fakes.engine.exportSong.mock.lastCall?.[0]).toMatchObject(tuned);
   });
@@ -759,7 +764,7 @@ describe("sound", () => {
   it("says when a vocal could not be studied, and can try again", async () => {
     vi.spyOn(console, "error").mockReturnValue();
     fakes.engine.prepareVoice.mockRejectedValueOnce(new EngineError("internal", "Out of memory"));
-    await open({ vocal: oldVocal, presetId: "hard-tune" });
+    await open({ vocal: oldVocal, ...tuneOnly });
     await vi.waitUntil(() => state().voice === "failed");
 
     await state().exportSong("mix", "wav");
@@ -775,17 +780,17 @@ describe("sound", () => {
   it("saves the preset and the key with the project", async () => {
     const { id } = await open({ vocal: oldVocal });
     const key = { root: 9, scale: "minor" } as const;
-    state().setPreset("soft-tune");
+    state().setPreset("afro-glide");
     state().setKey(key);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(fakes.saved.get(id)).toMatchObject({ presetId: "soft-tune", key });
+    expect(fakes.saved.get(id)).toMatchObject({ presetId: "afro-glide", key });
   });
 
   it("is heard at once when changed", async () => {
-    await open({ vocal: oldVocal });
+    await open({ vocal: oldVocal, edits: tuneOnly.edits });
     await vi.waitUntil(() => state().voice === "ready");
     await state().play();
-    state().setPreset("hard-tune");
+    state().setPreset("afro-snap");
     expect(fakes.player.update).toHaveBeenLastCalledWith(expect.objectContaining(tuned));
   });
 

@@ -58,6 +58,36 @@ test("the pack of the chosen sound is open after a reload, scrolled to it", asyn
   expect(overflow).toBe(0);
 });
 
+test("the last card of a full pack can be reached on a small phone", async ({ studio, page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await studio.upload("Upload vocal", vocalOf(2));
+  await studio.pack("Tuned").click();
+  const last = studio.sound("Pop Gloss");
+  /** Whether all of it can be seen without moving the row. */
+  const isInRow = async () => {
+    const { x, width } = (await last.boundingBox()) ?? { x: Infinity, width: 0 };
+    return x >= 0 && x + width <= 360;
+  };
+  await expect.poll(isInRow).toBe(false);
+  await studio.sound("Original").focus();
+  // From the first card backwards comes the last.
+  await page.keyboard.press("ArrowLeft");
+  await expect(last).toBeChecked();
+  await expect.poll(isInRow).toBe(true);
+
+  await studio.sound("Original").click();
+  await expect.poll(isInRow).toBe(false);
+  const { x, y } = (await studio.sound("Afro Glide").boundingBox()) ?? { x: 0, y: 0 };
+  await page.mouse.move(x + 20, y + 20);
+  await page.mouse.wheel(5_000, 0);
+  await expect.poll(isInRow).toBe(true);
+  await last.click();
+  await expect.poll(async () => (await studio.stored()).presetId).toBe("pop-gloss");
+  await page.reload();
+  await expect(last).toBeChecked();
+  await expect.poll(isInRow).toBe(true);
+});
+
 test("cards can be reached and chosen with the keyboard", async ({ studio, page }) => {
   await studio.upload("Upload vocal", vocalOf(2));
   await studio.pack("Clean vocal").focus();
@@ -66,8 +96,8 @@ test("cards can be reached and chosen with the keyboard", async ({ studio, page 
   await page.keyboard.press("Tab");
   await expect(studio.sound("Original")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(studio.sound("Soft Tune")).toBeFocused();
-  await expect(studio.sound("Soft Tune")).toBeChecked();
+  await expect(studio.sound("Afro Glide")).toBeFocused();
+  await expect(studio.sound("Afro Glide")).toBeChecked();
   await page.keyboard.press("Shift+Tab");
   // The sound uses the key of the song, so its menu lies between the packs and the cards.
   await expect(studio.menu("Key")).toBeFocused();

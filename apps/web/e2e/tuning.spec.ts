@@ -43,7 +43,7 @@ test("an off-key scale comes out in the chosen key", async ({ studio }) => {
     C_MAJOR.map((note, index) => note + ERRORS[index]),
   );
 
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   await studio.menu("Key").selectOption("C");
   await expect(studio.menu("Scale")).toHaveValue("major");
   const { wav: tuned } = await studio.exportWav();
@@ -57,7 +57,7 @@ test("the key can be chosen where the sound uses it", async ({ studio, page }) =
     await expect(studio.menu("Key")).toBeHidden();
   }
   const hint = page.getByText("Pick a key and the harmonies sing thirds and sixths.");
-  for (const name of ["Hard Tune", "Robot", "Octave Twins"]) {
+  for (const name of ["Afro Snap", "Robot", "Octave Twins"]) {
     await studio.pickSound(name);
     await expect(studio.menu("Key")).toBeVisible();
     await expect(hint).toBeHidden();
@@ -74,7 +74,7 @@ test("the key can be chosen where the sound uses it", async ({ studio, page }) =
 test("Original still comes out exactly as it went in after trying a sound", async ({ studio }) => {
   const file = wavOf(song(3, RATE));
   await studio.upload("Upload vocal", wavUpload("Hook.wav", file));
-  await studio.pickSound("Hard Tune");
+  await studio.pickSound("Afro Snap");
   await studio.button("Play").click();
   await expect(studio.slider("Playback position")).toHaveAttribute("aria-valuenow", "1");
   await studio.pickSound("Original");
@@ -83,14 +83,14 @@ test("Original still comes out exactly as it went in after trying a sound", asyn
   expect(writeWav(wav).equals(file)).toBe(true);
 });
 
-test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => {
+test("a vocal without notes is not changed by tuning", async ({ studio }) => {
   let seed = 1;
   const noise = Float32Array.from({ length: 2 * RATE }, () => {
     seed = (seed * 48_271) % 2_147_483_647;
     return seed / 2_147_483_647 - 0.5;
   });
   await studio.upload("Upload vocal", wavUpload("Shh.wav", wavOf(noise)));
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   const { wav } = await studio.exportWav();
   const [samples] = wav.channels;
   // Only its loudness is different.
@@ -101,7 +101,7 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
 test("a whole song uploaded as the vocal can be tuned and exported", async ({ studio }) => {
   await studio.upload("Upload vocal", fixture("song.mp3"));
   const { wav: original } = await studio.exportWav();
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   const { wav: tuned } = await studio.exportWav();
   expect(tuned.channels[0].length).toBe(original.channels[0].length + TAIL_FRAMES);
 });
@@ -115,7 +115,7 @@ test("a recorded note is tuned", async ({ studio, page }) => {
     69 + 12 * Math.log2(MICROPHONE_HZ / 440),
     2,
   );
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   const { wav: tuned } = await studio.exportWav();
   // The nearest note is a B, 21 cents down.
   expect(noteAt(tuned.channels[0], 1.5, RATE)).toBeCloseTo(71, 1);
@@ -127,7 +127,7 @@ test("changing the sound while playing keeps the place", async ({ studio }) => {
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await studio.button("Play").click();
   await expect.poll(seconds).toBeGreaterThanOrEqual(3);
-  for (const name of ["Hard Tune", "Soft Tune", "Original"]) {
+  for (const name of ["Afro Snap", "Afro Glide", "Original"]) {
     const before = await seconds();
     await studio.pickSound(name);
     await expect(studio.sound(name)).toBeChecked();
@@ -140,12 +140,12 @@ test("changing the sound while playing keeps the place", async ({ studio }) => {
 
 test("sound and key are still there after a reload", async ({ studio, page }) => {
   await studio.upload("Upload vocal", offKey);
-  await studio.pickSound("Soft Tune");
+  await studio.pickSound("Afro Glide");
   await studio.menu("Key").selectOption("D♯ / E♭");
   await studio.menu("Scale").selectOption("Minor");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(studio.sound("Soft Tune")).toBeChecked();
+  await expect(studio.sound("Afro Glide")).toBeChecked();
   await expect(studio.menu("Key").locator("option:checked")).toHaveText("D♯ / E♭");
   await expect(studio.menu("Scale")).toHaveValue("minor");
 });
@@ -163,7 +163,7 @@ test("a project from before there were sounds can be tuned", async ({ studio, pa
 
   await page.goto(`/studio?project=${id}`);
   await expect(studio.sound("Original")).toBeChecked();
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   await expect(studio.menu("Key").locator("option:checked")).toHaveText("Nearest note");
   await studio.menu("Key").selectOption("C");
   const { wav } = await studio.exportWav();

@@ -189,7 +189,7 @@ test("a chain with everything removed, and one with everything at its end, still
 
 test("controls that do nothing right now cannot be set", async ({ studio }) => {
   await studio.upload("Upload vocal", upload("Hook.wav", song(2, RATE)));
-  await studio.pickSound("Hard Tune");
+  await studio.pickSound("Afro Snap");
   const pitch = await studio.unfold("Pitch");
   const slider = (name: string) => pitch.getByRole("slider", { name, exact: true });
   await expect(slider("Harmony 1 level")).toBeDisabled();

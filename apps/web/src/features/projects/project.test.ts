@@ -95,16 +95,17 @@ describe("project", () => {
   });
 
   it("puts the key of the song into the preset", () => {
-    const project = { ...blank, vocal, presetId: "hard-tune" };
+    const project = { ...blank, vocal, presetId: "afro-snap" };
     const inKey = { ...project, key: { root: 9, scale: "minor" as const } };
-    const params = (from: Project) => toRenderSession(from, true).modules[0].params;
+    const params = (from: Project) =>
+      toRenderSession(from, true).modules.find(({ type }) => type === "pitch")?.params;
     expect(params(inKey)).toMatchObject({ speedMs: 0, root: "A", scale: "minor" });
     expect(params(project)).toMatchObject({ speedMs: 0, root: "nearest" });
   });
 
   it("knows what the chosen preset uses the key for", () => {
     const useOf = (presetId: string) => keyUse({ ...blank, vocal, presetId });
-    expect(["clean", "hard-tune", "worship-harmony", "no longer there"].map(useOf)).toEqual([
+    expect(["clean", "afro-snap", "worship-harmony", "no longer there"].map(useOf)).toEqual([
       "none",
       "notes",
       "harmony",
@@ -133,8 +134,11 @@ describe("project", () => {
   });
 
   it("leaves out voice effects while the voice is not known", () => {
-    const project = { ...blank, vocal, presetId: "hard-tune" };
-    expect(toRenderSession(project, false).modules).toEqual([]);
+    const project = { ...blank, vocal, presetId: "afro-snap" };
+    const { modules } = soundOf(project);
+    const soundEffects = modules.filter(({ type }) => type !== "gate" && type !== "pitch");
+    expect(soundEffects.length).toBeLessThan(modules.length);
+    expect(toRenderSession(project, false).modules).toEqual(soundEffects);
   });
 
   it("is as long as whatever ends last", () => {
@@ -210,6 +214,13 @@ describe("opening a stored project", () => {
 
   it("knows one from before there were changes", () => {
     expect(completeProject(stored(undefined)).edits).toEqual({});
+  });
+
+  it("opens with Original when its sound is gone, and keeps the changes to others", () => {
+    const edits = { "hard-tune": [eq], telephone: [eq] };
+    const project = completeProject({ ...stored(edits), presetId: "hard-tune" });
+    expect(soundOf(project)).toMatchObject({ name: "Original", modules: [] });
+    expect(Object.keys(project.edits)).toEqual(["telephone"]);
   });
 
   it("brings values into range", () => {

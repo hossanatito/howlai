@@ -9,7 +9,7 @@ import { HowlPicker } from "./howl-picker";
 
 export const metadata: Metadata = { title: { absolute: "HowlsAI: record vocals in your browser" } };
 
-const SHOWN = ["clean", "hard-tune", "worship-harmony", "worship-hall", "robot", "deep-voice"];
+const SHOWN = ["clean", "afro-snap", "worship-harmony", "worship-hall", "robot", "deep-voice"];
 
 /** Worked out while the page is built, so that visitors do not have to load the engine for it. */
 const sounds = SHOWN.flatMap((id) => presets.filter((preset) => preset.id === id)).map(

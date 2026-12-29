@@ -29,7 +29,7 @@
 - Every preset: within 1.5 LU of the untouched take on songs and 2 on exercises, true peak below −1 dB, 20 times real time or better on one core of the build machine, every value on a step of its control, every effect once at most.
 - An `id` never changes once its preset has shipped. The eleven sounds that stay keep every value they have, unless the founder asks for a change.
 - No preset ships before the founder has heard it.
-- Hints start with a capital and have 21 characters at most. Never write "Auto-Tune".
+- Hints start with a capital and have 19 characters at most, which fits on one line. Never write "Auto-Tune".
 - Pink (`--voice`) stands for the voice and nothing else may use it.
 - Everything works with a keyboard, a screen reader, a 360 px phone and reduced motion. Touch targets are at least 44 px.
 - No sung clips in the repository. Wherever VocalSet is heard, it is credited.

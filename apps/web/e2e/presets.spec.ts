@@ -48,7 +48,8 @@ test("a song ends soon after its last echo", async ({ studio }) => {
 });
 
 test("switching presets while playing keeps the song in place", async ({ studio }) => {
-  await studio.upload("Upload vocal", wavUpload("Long.wav", wavOf(song(30, RATE))));
+  test.setTimeout(75_000);
+  await studio.upload("Upload vocal", wavUpload("Long.wav", wavOf(song(60, RATE))));
   const position = studio.slider("Playback position");
   const seconds = async () => Number(await position.getAttribute("aria-valuenow"));
   await studio.button("Play").click();
@@ -65,10 +66,11 @@ test("switching presets while playing keeps the song in place", async ({ studio 
 });
 
 test("switching presets while playing does not interrupt the beat", async ({ studio }) => {
+  test.setTimeout(75_000);
   await tapOutput(studio.page);
   await studio.open();
   const tone = Float32Array.from(
-    { length: 30 * RATE },
+    { length: 60 * RATE },
     (_, i) => 0.25 * Math.sin((2 * Math.PI * 200 * i) / RATE),
   );
   // The singer is long done, and even the largest room is silent, when the switching begins.
@@ -241,7 +243,7 @@ test("a take that the last version studied is studied again", async ({ studio, p
   expect(await study()).toMatchObject({ version: 2 });
 
   await page.goto(`/studio?project=${id}`);
-  await studio.pickSound("Hard Tune");
+  await studio.tuneOnly();
   await studio.menu("Key").selectOption("C");
   const { wav } = await studio.exportWav();
   [60, 64, 67, 64].forEach((note, index) => {
