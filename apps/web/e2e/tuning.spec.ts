@@ -1,4 +1,4 @@
-import { noteAt, song, sungNotes, writeWav } from "./audio";
+import { likeness, noteAt, song, sungNotes, writeWav } from "./audio";
 import { MICROPHONE_HZ } from "./create-microphone";
 import { expect, fixture, Studio, test, wavUpload } from "./studio";
 
@@ -68,12 +68,12 @@ test("a vocal without notes is not changed by Hard Tune", async ({ studio }) => 
     seed = (seed * 48_271) % 2_147_483_647;
     return seed / 2_147_483_647 - 0.5;
   });
-  const file = wavOf(noise);
-  await studio.upload("Upload vocal", wavUpload("Shh.wav", file));
+  await studio.upload("Upload vocal", wavUpload("Shh.wav", wavOf(noise)));
   await studio.sound("Hard Tune").click();
   const { wav } = await studio.export();
   const [samples] = wav.channels;
-  expect(wavOf(samples.slice(0, noise.length)).equals(file)).toBe(true);
+  // Only its loudness is different.
+  expect(likeness(noise, samples.slice(0, noise.length))).toBeGreaterThan(0.999999);
   expect(samples.slice(noise.length).every((sample) => sample === 0)).toBe(true);
 });
 
@@ -134,27 +134,11 @@ test("a project from before there were sounds can be tuned", async ({ studio, pa
   await expect.poll(() => studio.files("voices")).toHaveLength(1);
   const { id } = await studio.stored();
   await page.goto("/projects");
-  await page.evaluate(async (projectId) => {
+  await page.evaluate(async () => {
     const storage = await navigator.storage.getDirectory();
     await storage.removeEntry("voices", { recursive: true });
-    const database = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("howlsai");
-      request.onsuccess = () => {
-        resolve(request.result);
-      };
-    });
-    const projects = database.transaction("projects", "readwrite").objectStore("projects");
-    await new Promise<void>((resolve) => {
-      projects.get(projectId).onsuccess = ({ target }) => {
-        const project = (target as IDBRequest<Record<string, unknown>>).result;
-        delete project.key;
-        projects.put(project).onsuccess = () => {
-          resolve();
-        };
-      };
-    });
-    database.close();
-  }, id);
+  });
+  await studio.forget(id, ["key"]);
 
   await page.goto(`/studio?project=${id}`);
   await expect(studio.sound("Original")).toBeChecked();

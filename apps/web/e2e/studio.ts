@@ -94,6 +94,38 @@ export class Studio {
       });
     });
   }
+
+  /** Makes a project look like one from an older version, which did not have fields like "vocal.loudness". */
+  forget(projectId: string, fields: readonly string[]): Promise<void> {
+    return this.page.evaluate(
+      async ([id, paths]) => {
+        type Fields = Record<string, unknown>;
+        const database = await new Promise<IDBDatabase>((resolve) => {
+          const request = indexedDB.open("howlsai");
+          request.onsuccess = () => {
+            resolve(request.result);
+          };
+        });
+        const projects = database.transaction("projects", "readwrite").objectStore("projects");
+        await new Promise<void>((resolve) => {
+          projects.get(id).onsuccess = ({ target }) => {
+            const project = (target as IDBRequest<Fields>).result;
+            for (const path of paths) {
+              const names = path.split(".");
+              const last = names.pop() ?? "";
+              const owner = names.reduce((object, name) => object[name] as Fields, project);
+              Reflect.deleteProperty(owner, last);
+            }
+            projects.put(project).onsuccess = () => {
+              resolve();
+            };
+          };
+        });
+        database.close();
+      },
+      [projectId, fields] as const,
+    );
+  }
 }
 
 /** Every test fails if the app crashes or talks to anyone but its own server. */

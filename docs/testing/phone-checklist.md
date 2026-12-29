@@ -20,6 +20,7 @@ You need headphones, a beat (MP3 or M4A), and a second phone to call with.
 | 10  | Upload a 10-minute song as the beat, then export.                                                      | It loads and exports without the page reloading. On iOS below 26 a message warns that it can take a while.                                   |
 | 11  | Add a beat and sing over it for 3 minutes. Press **Stop**, then pick **Hard Tune** and press **Play**. | The take has no gaps or clicks, and the voice snaps to the notes. Write down how many seconds "Getting to know your voice" shows, if at all. |
 | 12  | While it plays, switch between **Original**, **Soft Tune** and **Hard Tune**.                          | You hear each change within a moment, and the song stays in place.                                                                           |
+| 13  | Add a loud beat. Record one take in a whisper and, over the same beat, one take shouting. Play each.   | Both sit on top of the beat without touching **Beat level**, and nothing crackles.                                                           |
 
 Also open the link from inside Instagram or TikTok and press **Record**. If the app blocks the
 microphone, the message should say to open HowlsAI in Safari or Chrome.

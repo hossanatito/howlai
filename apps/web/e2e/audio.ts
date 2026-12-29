@@ -156,16 +156,20 @@ function correlate(a: Float32Array, b: Float32Array, lag: number): number {
   return ab / Math.sqrt(aa * bb);
 }
 
-/** The strength of one frequency compared with everything in the sound, from 0 to 1. */
-export function purity(sound: Float32Array, frequency: number, sampleRate: number): number {
+/** The amplitude of one frequency in a sound. */
+export function strength(sound: Float32Array, frequency: number, sampleRate: number): number {
   let real = 0;
   let imaginary = 0;
-  let energy = 0;
   sound.forEach((sample, frame) => {
     const angle = (2 * Math.PI * frequency * frame) / sampleRate;
     real += sample * Math.cos(angle);
     imaginary += sample * Math.sin(angle);
-    energy += sample ** 2;
   });
-  return Math.sqrt((2 * (real ** 2 + imaginary ** 2)) / (sound.length * energy));
+  return (2 * Math.hypot(real, imaginary)) / sound.length;
+}
+
+/** The strength of one frequency compared with everything in the sound, from 0 to 1. */
+export function purity(sound: Float32Array, frequency: number, sampleRate: number): number {
+  const power = sound.reduce((sum, sample) => sum + sample ** 2, 0) / sound.length;
+  return strength(sound, frequency, sampleRate) / Math.sqrt(2 * power);
 }

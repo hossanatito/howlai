@@ -11,16 +11,10 @@ const CEILING = toGain(-1.4);
 const LOOK_AHEAD_FRAMES = 240;
 const RELEASE_FRAMES = SAMPLE_RATE / 10;
 
-/** Sound is checked at this many points per sample, each made from the samples on both sides. */
-const POINTS_PER_SAMPLE = 4;
+/** Sound is checked at four points per sample. Those in between are made from the samples around. */
 const REACH_FRAMES = 24;
-const POINT_FILTERS = Array.from({ length: POINTS_PER_SAMPLE - 1 }, (_, i) =>
-  createSincFilter({
-    fraction: (i + 1) / POINTS_PER_SAMPLE,
-    reach: REACH_FRAMES,
-    cutoff: 1,
-    beta: 4,
-  }),
+const [QUARTER, HALF, THREE_QUARTERS] = [0.25, 0.5, 0.75].map((fraction) =>
+  createSincFilter({ fraction, reach: REACH_FRAMES, cutoff: 1, beta: 4 }),
 );
 
 /** How much later audio comes out than it went in. */
@@ -28,27 +22,35 @@ export const LIMITER_LATENCY_FRAMES = LOOK_AHEAD_FRAMES + REACH_FRAMES;
 
 const HISTORY_FRAMES = 512;
 const HISTORY_MASK = HISTORY_FRAMES - 1;
+/** Room for the gains of the whole look-ahead. */
+const GAINS_MASK = 255;
 
 /**
  * Turns audio down just before it gets too loud, and lets go again slowly. All channels get the same
  * gain, so nothing moves from side to side. Audio that is quiet enough comes out untouched.
  */
 export class Limiter {
+  /** Holds everything twice in a row, so that any stretch of it can be read without wrapping. */
   private readonly history: AudioBlock;
   private readonly lowest = new SlidingMinimum(LOOK_AHEAD_FRAMES + 1);
   private readonly average = new MovingAverage(LOOK_AHEAD_FRAMES);
+  private lastLoud = -Infinity;
   private released = 1;
   private frame = 0;
 
   constructor(channels: number) {
-    this.history = createBlock(channels, HISTORY_FRAMES);
+    this.history = createBlock(channels, 2 * HISTORY_FRAMES);
   }
 
   /** Works in place. What comes out went in `LIMITER_LATENCY_FRAMES` earlier. */
   process(block: AudioBlock, frames: number): void {
     const { history } = this;
     for (let i = 0; i < frames; i++, this.frame++) {
-      for (let c = 0; c < block.length; c++) history[c][this.frame & HISTORY_MASK] = block[c][i];
+      const now = this.frame & HISTORY_MASK;
+      for (let c = 0; c < block.length; c++) {
+        history[c][now] = block[c][i];
+        history[c][now + HISTORY_FRAMES] = block[c][i];
+      }
       const gain = this.nextGain();
       const heard = (this.frame - LIMITER_LATENCY_FRAMES) & HISTORY_MASK;
       for (let c = 0; c < block.length; c++) block[c][i] = history[c][heard] * gain;
@@ -59,6 +61,7 @@ export class Limiter {
     for (const channel of this.history) channel.fill(0);
     this.lowest.reset();
     this.average.reset();
+    this.lastLoud = -Infinity;
     this.released = 1;
     this.frame = 0;
   }
@@ -72,27 +75,28 @@ export class Limiter {
     return this.average.next(this.released);
   }
 
-  /** The highest point from a frame up to the next one, in any channel. */
+  /** The highest point from a frame up to the next one, in any channel. 0 if it is far from loud. */
   private peakAt(frame: number): number {
+    const first = (frame - REACH_FRAMES + 1) & HISTORY_MASK;
+    const at = first + REACH_FRAMES - 1;
+    // The curve between samples can only be too high if one of those next to it is high as well.
+    for (const channel of this.history) {
+      if (Math.abs(channel[at + 2]) >= CEILING / 2) this.lastLoud = frame + 2;
+    }
+    if (this.lastLoud < frame - 1) return 0;
     let peak = 0;
     for (const channel of this.history) {
-      const sample = Math.abs(channel[frame & HISTORY_MASK]);
-      peak = Math.max(peak, sample);
-      // The curve between samples can only be too high if one of those next to it is high as well.
-      const nearby = Math.max(
-        sample,
-        Math.abs(channel[(frame - 1) & HISTORY_MASK]),
-        Math.abs(channel[(frame + 1) & HISTORY_MASK]),
-        Math.abs(channel[(frame + 2) & HISTORY_MASK]),
-      );
-      if (nearby < CEILING / 2) continue;
-      for (const filter of POINT_FILTERS) {
-        let value = 0;
-        for (let tap = 0; tap < filter.length; tap++) {
-          value += filter[tap] * channel[(frame - REACH_FRAMES + 1 + tap) & HISTORY_MASK];
-        }
-        peak = Math.max(peak, Math.abs(value));
+      peak = Math.max(peak, Math.abs(channel[at]));
+      let quarter = 0;
+      let half = 0;
+      let threeQuarters = 0;
+      for (let tap = 0; tap < 2 * REACH_FRAMES; tap++) {
+        const around = channel[first + tap];
+        quarter += QUARTER[tap] * around;
+        half += HALF[tap] * around;
+        threeQuarters += THREE_QUARTERS[tap] * around;
       }
+      peak = Math.max(peak, Math.abs(quarter), Math.abs(half), Math.abs(threeQuarters));
     }
     return peak;
   }
@@ -101,26 +105,23 @@ export class Limiter {
 /** The lowest of the last few gains. */
 class SlidingMinimum {
   /** Gains that can still become the lowest, each higher than the one before it. */
-  private readonly gains: Float64Array;
-  private readonly times: Float64Array;
+  private readonly gains = new Float64Array(GAINS_MASK + 1);
+  private readonly times = new Float64Array(GAINS_MASK + 1);
   private first = 0;
   private end = 0;
   private time = 0;
 
-  constructor(private readonly length: number) {
-    this.gains = new Float64Array(length);
-    this.times = new Float64Array(length);
-  }
+  constructor(private readonly length: number) {}
 
   next(gain: number): number {
     const { gains, times, length } = this;
-    if (this.first < this.end && times[this.first % length] <= this.time - length) this.first++;
-    while (this.first < this.end && gains[(this.end - 1) % length] >= gain) this.end--;
-    gains[this.end % length] = gain;
-    times[this.end % length] = this.time;
+    if (this.first < this.end && times[this.first & GAINS_MASK] <= this.time - length) this.first++;
+    while (this.first < this.end && gains[(this.end - 1) & GAINS_MASK] >= gain) this.end--;
+    gains[this.end & GAINS_MASK] = gain;
+    times[this.end & GAINS_MASK] = this.time;
     this.end++;
     this.time++;
-    return gains[this.first % length];
+    return gains[this.first & GAINS_MASK];
   }
 
   reset(): void {
@@ -143,7 +144,7 @@ class MovingAverage {
   next(value: number): number {
     this.sum += value - this.values[this.at];
     this.values[this.at] = value;
-    this.at = (this.at + 1) % this.length;
+    this.at = this.at + 1 === this.length ? 0 : this.at + 1;
     return this.sum / this.length;
   }
 

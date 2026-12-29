@@ -1,17 +1,21 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { FrameSource } from "../core/audio";
+import { createBlock } from "../core/audio";
 import { SAMPLE_RATE } from "../core/constants";
 import { effects } from "../core/effects";
+import { chooseLevels } from "../core/level/levels";
 import { chooseNotes, toNote } from "../core/pitch/melody";
-import { createRenderer } from "../core/renderer";
+import { createRenderer, type RendererOptions } from "../core/renderer";
 import { createResampler } from "../core/resampler";
-import type { VoiceAnalysis } from "../core/voice/analysis";
+import { NO_VOICE } from "../core/voice/analysis";
 import { studyVoice } from "../core/voice/study";
 import { drain } from "./drain";
+import { loudnessOf } from "./loudness-of";
+import { noise } from "./signals";
 import { arraySource } from "./sources";
 import { use } from "./test-modules";
+import { truePeakDb } from "./true-peak";
 
 /**
  * Recordings of real singers are large and not ours to keep here, so this only runs when
@@ -24,17 +28,46 @@ const clips = folder ? readdirSync(folder).filter((name) => name.endsWith(".wav"
 /** A note counts as held when it lasts this long to either side. */
 const HELD_HOPS = 4;
 
-describe.skipIf(clips.length === 0)("on real singing", () => {
+const hardTune = [use("pitch", { speedMs: 0 })];
+
+describe.skipIf(clips.length === 0)("tuning real singing", () => {
   it.each(clips)("%s", { timeout: 60_000 }, async (name) => {
     const vocal = arraySource(readVocal(path.join(folder, name)));
     const voice = drain(studyVoice(vocal));
     expect(countJumps(voice.pitch), "octave errors").toBe(0);
 
-    const tuned = drain(studyVoice(arraySource(await hardTune(vocal, voice)))).pitch;
+    const audio = await render({ vocal, voice, modules: hardTune });
+    const tuned = drain(studyVoice(arraySource(...audio))).pitch;
     const errors = heldErrors(tuned, chooseNotes(voice.pitch, null));
     expect(errors.length).toBeGreaterThan(100);
     const inTune = errors.filter((cents) => cents < 10).length / errors.length;
     expect(inTune, "share of held notes in tune").toBeGreaterThan(0.95);
+  });
+});
+
+describe.skipIf(clips.length === 0)("levelling real singing", () => {
+  it.each(clips)("%s", { timeout: 60_000 }, async (name) => {
+    const take = readVocal(path.join(folder, name));
+    const vocal = arraySource(take);
+    const voice = drain(studyVoice(vocal));
+    const beat = [noise(take.length, 0.5, 1), noise(take.length, 0.5, 2)];
+    const levels = chooseLevels({ loudness: loudnessOf([take]) }, { loudness: loudnessOf(beat) });
+
+    const original = await render({ vocal, levels });
+    const tuned = await render({ vocal, levels, voice, modules: hardTune });
+    const mix = await render({ vocal, levels, beat: arraySource(...beat) });
+    expect(Math.abs(loudnessOf(tuned) - loudnessOf(original))).toBeLessThan(1);
+    for (const channel of [...original, ...tuned, mix[0]]) {
+      expect(truePeakDb(channel)).toBeLessThan(-1);
+    }
+    // Some clips are so quiet that even the most boost there is does not get them there.
+    if (levels.vocalDb === 24) return;
+    // High notes that stick out get limited, which leaves such a take a little quieter.
+    expect(loudnessOf(original)).toBeGreaterThan(-17);
+    expect(loudnessOf(original)).toBeLessThan(-15.9);
+    // In long pauses there is only the beat, at -18.
+    expect(loudnessOf(mix)).toBeGreaterThan(-17);
+    expect(loudnessOf(mix)).toBeLessThan(-12);
   });
 });
 
@@ -46,19 +79,20 @@ function countJumps(pitch: Float32Array): number {
   }, 0);
 }
 
-async function hardTune(vocal: FrameSource, voice: VoiceAnalysis): Promise<Float32Array> {
+async function render(options: Partial<RendererOptions>): Promise<Float32Array[]> {
   const renderer = await createRenderer({
-    vocal,
-    voice,
+    vocal: null,
+    voice: NO_VOICE,
     beat: null,
     mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false },
-    modules: [use("pitch", { speedMs: 0 })],
+    modules: [],
     registry: effects,
     mode: "mix",
     levels: null,
+    ...options,
   });
-  const output = new Float32Array(renderer.totalFrames);
-  renderer.render([output], output.length);
+  const output = createBlock(renderer.channels, renderer.totalFrames);
+  renderer.render(output, renderer.totalFrames);
   return output;
 }
 
