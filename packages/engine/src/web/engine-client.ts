@@ -1,4 +1,5 @@
 import type { BeatStudy } from "../core/beat/study-beat";
+import type { PitchReference, Singing } from "../core/pitch/singing";
 import type { SungKey } from "../core/pitch/sung-key";
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
@@ -41,6 +42,12 @@ export interface EngineClient {
    * like `prepareVoice`.
    */
   hearKey(vocal: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<SungKey | null>;
+  /** Finds the notes of a vocal, and where they were missed. Needs what `hearKey` needs. */
+  studySinging(
+    vocal: AssetRef,
+    reference: PitchReference,
+    options?: Pick<TaskOptions, "signal">,
+  ): Promise<Singing>;
   /** Listens to a beat. Takes seconds, and can be called off. */
   studyBeat(beat: AssetRef, options?: TaskOptions): Promise<BeatStudy>;
   createPlayer(): Player;
@@ -73,6 +80,8 @@ export function createEngineClient(): EngineClient {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
     prepareVoice: (vocal, options) => rpc.call("prepareVoice", vocal, options),
     hearKey: (vocal, options) => rpc.call("hearKey", vocal, options),
+    studySinging: (vocal, reference, options) =>
+      rpc.call("studySinging", { vocal, reference }, options),
     studyBeat: (beat, options) => rpc.call("studyBeat", beat, options),
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),

@@ -17,6 +17,7 @@ let updates: PreviewSettings[];
 let started: {
   readonly session: RenderSession;
   readonly fromFrame: number;
+  readonly toFrame: number | null;
   readonly hearsOriginal: boolean;
 }[];
 /** Makes the engine fail to start. */
@@ -198,6 +199,18 @@ it.each([48_000, 44_100])("changes over a moment later, in time, at %i Hz", asyn
   port.onmessage?.({ data: { type: "started", id: 2, contextFrame: atFrame } });
   context.currentTime += 0.25;
   expect(player.position).toBe(46_000);
+});
+
+it("still ends where it was asked to after a change that starts it anew", async () => {
+  await player.play(session("soft"), 10_000, 90_000);
+  port.onmessage?.({ data: { type: "started", id: 1, contextFrame: 0 } });
+  context.currentTime = 0.5;
+  const change = player.update(session("hard"));
+  answers[0](false);
+  await change;
+  expect(started.map(({ toFrame }) => toFrame)).toEqual([90_000, 90_000]);
+  await player.play(session("hard"), 0);
+  expect(started.at(-1)?.toFrame).toBeNull();
 });
 
 it("stops the old sound as well when the new one cannot start", async () => {

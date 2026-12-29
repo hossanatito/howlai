@@ -8,6 +8,9 @@ import { openSession, type OpenSession, type SessionDeps } from "./open-session"
 
 const FRAMES_PER_CHUNK = 2_048;
 
+/** A stretch of a song ends this gently, so that nothing clicks. */
+const FADE_FRAMES = 0.02 * SAMPLE_RATE;
+
 /**
  * How far ahead a preview is rendered that is about to be replaced. Getting the next one ready can keep
  * a slow device busy for longer than the usual lead lasts.
@@ -117,7 +120,9 @@ class PreviewStream {
 
   private sendChunk(): void {
     const { renderer } = this.session;
-    const frames = Math.min(FRAMES_PER_CHUNK, renderer.totalFrames - this.renderPosition);
+    const toFrame = this.params.toFrame ?? Infinity;
+    const end = Math.min(toFrame, renderer.totalFrames);
+    const frames = Math.min(FRAMES_PER_CHUNK, end - this.renderPosition);
     if (frames <= 0) {
       this.send(this.resampler.flush(), true);
       // The player still needs the port, but nothing more will be read from disk.
@@ -128,6 +133,7 @@ class PreviewStream {
     const block = createBlock(renderer.channels, frames);
     renderer.render(block, frames);
     this.renderPosition += frames;
+    if (toFrame < renderer.totalFrames) fadeOut(block, frames, toFrame - this.renderPosition);
     this.send(this.resampler.process(block, frames), false);
   }
 
@@ -138,5 +144,13 @@ class PreviewStream {
       chunk,
       channels.map((channel) => channel.buffer),
     );
+  }
+}
+
+/** Fades out what is within reach of the end, which comes `framesAfter` this block. */
+function fadeOut(block: readonly Float32Array[], frames: number, framesAfter: number): void {
+  for (let i = Math.max(0, frames + framesAfter - FADE_FRAMES); i < frames; i++) {
+    const gain = (frames + framesAfter - 1 - i) / FADE_FRAMES;
+    for (const channel of block) channel[i] *= gain;
   }
 }

@@ -1,4 +1,4 @@
-import type { BeatStudy } from "@howlsai/engine";
+import type { BeatStudy, Singing } from "@howlsai/engine";
 import type { AudioAsset, EngineClient, Player, Recorder, Take } from "@howlsai/engine/web";
 import { vi } from "vitest";
 import type { Project } from "../projects/project";
@@ -21,6 +21,9 @@ export const UNSURE: BeatStudy = {
   firstBeatFrame: 0,
   sureness: { key: 0, tempo: 0, tuning: 0, firstBeat: 0 },
 };
+
+/** What the engine says about a vocal without a note. */
+export const NOTHING_SUNG: Singing = { line: new Float32Array(), notes: [], hasHeldNotes: false };
 
 /** The same audio as it was stored before loudness was kept with it. */
 export function unmeasured<T extends AudioAsset>(audio: T): T {
@@ -86,6 +89,7 @@ export function createFakes() {
       Promise.resolve(["mp3", "m4a", "wav"]),
     ),
     hearKey: vi.fn<EngineClient["hearKey"]>(() => Promise.resolve(null)),
+    studySinging: vi.fn<EngineClient["studySinging"]>(() => Promise.resolve(NOTHING_SUNG)),
     studyBeat: vi.fn<EngineClient["studyBeat"]>(() => Promise.resolve(UNSURE)),
     measureLoudness: vi.fn<EngineClient["measureLoudness"]>(() => Promise.resolve(-20)),
     prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),

@@ -41,6 +41,7 @@ const start = (options: Partial<StartPreviewParams> = {}) =>
     session,
     mode: "mix",
     fromFrame: 0,
+    toFrame: null,
     hearsOriginal: false,
     sampleRate: 48_000,
     leadSeconds: 0.1,
@@ -95,6 +96,28 @@ describe("PreviewHost", () => {
     await start({ fromFrame: 40_000 });
     playThrough();
     expect(received()).toEqual(vocal.slice(40_000));
+  });
+
+  it.each([10_000, 11_000, 47_999])(
+    "ends at frame %d when asked to, without a click",
+    async (to) => {
+      await start({ fromFrame: 1_000, toFrame: to });
+      playThrough();
+      expect(received()).toHaveLength(to - 1_000);
+      const fadeStart = to - 960;
+      expect(received().slice(0, -960)).toEqual(vocal.slice(1_000, fadeStart));
+      const fade = received().slice(-960);
+      fade.forEach((value, i) => {
+        expect(value).toBeCloseTo((vocal[fadeStart + i] * (959 - i)) / 960, 6);
+      });
+      expect(chunks().filter(({ last }) => last)).toHaveLength(1);
+    },
+  );
+
+  it.each([48_000, 90_000])("plays to the end of the song if that comes before %d", async (to) => {
+    await start({ fromFrame: 1_000, toFrame: to });
+    playThrough();
+    expect(received()).toEqual(vocal.slice(1_000));
   });
 
   it("ends straight away when started past the end", async () => {

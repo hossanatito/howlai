@@ -12,8 +12,11 @@ const CHANGE_OVER_SECONDS = 0.1;
 const IDLE_MS = 500;
 
 export interface Player {
-  /** Plays from `fromFrame`, replacing whatever was playing. Must first be called from a click. */
-  play(session: RenderSession, fromFrame: number): Promise<void>;
+  /**
+   * Plays from `fromFrame` to `toFrame` or the end, replacing whatever was playing. Must first be
+   * called from a click.
+   */
+  play(session: RenderSession, fromFrame: number, toFrame?: number): Promise<void>;
   /** Stops and returns the frame that was being heard. */
   pause(): number;
   /**
@@ -55,6 +58,7 @@ export class EnginePlayer implements Player {
   /** Brings the engine up to date after that, however many changes come until then. */
   private nextWork: Promise<void> | null = null;
   private startFrame = 0;
+  private endFrame: number | null = null;
   /** The context time playback began at, or null before it has. */
   private startedAt: number | null = null;
   /** Tells the latest `play` or `pause` from earlier ones that are still waiting. */
@@ -72,9 +76,10 @@ export class EnginePlayer implements Player {
     return this.startFrame + Math.max(0, Math.round(seconds * SAMPLE_RATE));
   }
 
-  async play(session: RenderSession, fromFrame: number): Promise<void> {
+  async play(session: RenderSession, fromFrame: number, toFrame?: number): Promise<void> {
     this.session = session;
     this.startFrame = fromFrame;
+    this.endFrame = toFrame ?? null;
     this.startedAt = null;
     this.isPlaying = true;
     await this.track(this.begin(fromFrame, null));
@@ -174,12 +179,18 @@ export class EnginePlayer implements Player {
       const context = (this.context ??= this.openContext());
       void context.resume();
       const node = await (this.node ??= this.createNode(context));
-      const { session, hearsOriginal } = this;
+      const { session, hearsOriginal, endFrame: toFrame } = this;
       if (attempt !== this.latest || !session) return;
       this.isUpToDate = true;
-      const leadSeconds = LEAD_SECONDS;
-      const request = { session, mode: "mix", fromFrame, hearsOriginal, leadSeconds } as const;
-      if (await node.prepare(request)) node.start(atFrame);
+      const isReady = await node.prepare({
+        session,
+        mode: "mix",
+        fromFrame,
+        toFrame,
+        hearsOriginal,
+        leadSeconds: LEAD_SECONDS,
+      });
+      if (isReady) node.start(atFrame);
     } catch (reason) {
       if (attempt !== this.latest) return;
       // What was playing before goes on until it is told to stop.

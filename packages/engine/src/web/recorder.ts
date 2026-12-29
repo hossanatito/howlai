@@ -159,6 +159,7 @@ export class EngineRecorder implements Recorder {
         session: { vocal: null, beat: beat.asset, mix, modules: [] },
         mode: "beat",
         fromFrame: 0,
+        toFrame: null,
         hearsOriginal: false,
         leadSeconds: BEAT_LEAD_SECONDS,
       });

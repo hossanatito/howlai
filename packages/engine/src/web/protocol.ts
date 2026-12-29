@@ -1,4 +1,5 @@
 import type { BeatStudy } from "../core/beat/study-beat";
+import type { PitchReference, Singing } from "../core/pitch/singing";
 import type { SungKey } from "../core/pitch/sung-key";
 import type { PresetModule } from "../core/preset";
 import type { MixSettings, RenderMode } from "../core/renderer";
@@ -61,6 +62,8 @@ export interface StartPreviewParams {
   readonly session: RenderSession;
   readonly mode: RenderMode;
   readonly fromFrame: number;
+  /** Where to stop, or null to play to the end. */
+  readonly toFrame: number | null;
   /** Whether to begin with the vocal as it was sung, without its effects. */
   readonly hearsOriginal: boolean;
   /** The rate the audio is played at. */
@@ -96,6 +99,8 @@ export interface EngineApi {
    * like `prepareVoice`.
    */
   hearKey(vocal: AssetRef): SungKey | null;
+  /** Finds the notes of a vocal, and where they were missed. Needs what `hearKey` needs. */
+  studySinging(params: { vocal: AssetRef; reference: PitchReference }): Singing;
   /** Listens to a beat. Takes seconds, and lets other work come in between. */
   studyBeat(beat: AssetRef): BeatStudy;
   /** Resolves once enough is rendered to start playing. */

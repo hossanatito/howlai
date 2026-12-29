@@ -1,3 +1,4 @@
+import { studySinging } from "../../core/pitch/singing";
 import { findSungKey } from "../../core/pitch/sung-key";
 import type { EngineApi, TrackKind } from "../protocol";
 import { serveRpc } from "../rpc";
@@ -38,6 +39,10 @@ serveRpc<EngineApi>(self, {
   hearKey: async (vocal, context) => {
     const { pitch } = await voices.prepare(vocal);
     return runSteps(findSungKey(pitch), context);
+  },
+  studySinging: async ({ vocal, reference }, context) => {
+    const { pitch } = await voices.prepare(vocal);
+    return runSteps(studySinging(pitch, reference), context);
   },
   studyBeat: (beat, context) => studyBeatAsset(pool, beat, context),
   startPreview: (params) => preview.start(params),
