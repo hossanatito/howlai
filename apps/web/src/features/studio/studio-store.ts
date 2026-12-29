@@ -20,6 +20,7 @@ import {
   toRenderSession,
   usesVoiceEffects,
   withBeat,
+  withLoudness,
   withTake,
   withUploadedVocal,
   type PendingTake,
@@ -359,6 +360,12 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       return true;
     }
 
+    async function measureOlderAudio(): Promise<void> {
+      const { project } = get();
+      const measured = await withLoudness(project, (asset) => engine.measureLoudness(asset));
+      if (measured !== project) await commit(() => measured);
+    }
+
     async function openProject(id: string): Promise<void> {
       set({ phase: "loading" });
       try {
@@ -370,6 +377,8 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         }
         set({ project, isStored: true });
         if (project.pendingTake) await recoverPendingTake(project.pendingTake).catch(report);
+        // Audio that cannot be measured plays at its own level. The next visit tries again.
+        await measureOlderAudio().catch(() => undefined);
         set({ phase: "idle" });
         resumeStudy();
       } catch (reason) {

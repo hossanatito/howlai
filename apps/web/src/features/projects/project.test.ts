@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import type { AudioAsset } from "@howlsai/engine/web";
+import { describe, expect, it, vi } from "vitest";
 import {
   assetIdsOf,
   createProject,
   lengthInFrames,
   toRenderSession,
   withBeat,
+  withLoudness,
   withTake,
   withUploadedVocal,
   type Project,
@@ -51,6 +53,17 @@ describe("project", () => {
     expect(withTake(blank, vocal, -1_440, -20)).toMatchObject({ vocalOffsetFrames: 0, nudgeMs: 0 });
   });
 
+  it("measures only what was not measured before, and leaves other sliders alone", async () => {
+    const measure = vi.fn(() => Promise.resolve(-35));
+    const old = { id: "vocal", channels: 1, frames: 48_000, peaks: new Float32Array() } as const;
+    const silent = { ...beat, loudness: null };
+    const project = { ...withBeat(blank, silent), vocal: old as AudioAsset, beatGainDb: -12 };
+    const measured = await withLoudness(project, measure);
+    expect(measured).toEqual({ ...project, vocal: { ...old, loudness: -35 } });
+    expect(measure).toHaveBeenCalledExactlyOnceWith(old);
+    expect(await withLoudness(measured, measure)).toBe(measured);
+  });
+
   it("starts an uploaded vocal together with the beat", () => {
     const recorded = withTake(withBeat(blank, beat), vocal, -1_440, -20);
     const uploaded = withUploadedVocal(recorded, asset("new", 10), "new.wav");
@@ -63,6 +76,11 @@ describe("project", () => {
     const params = (from: Project) => toRenderSession(from, true).modules[0].params;
     expect(params(inKey)).toMatchObject({ speedMs: 0, root: "A", scale: "minor" });
     expect(params(project)).toMatchObject({ speedMs: 0, root: "nearest" });
+  });
+
+  it("tells the engine how loud both tracks are", () => {
+    const session = toRenderSession({ ...withBeat(blank, beat), vocal }, true);
+    expect(session).toMatchObject({ vocal: { loudness: -20 }, beat: { loudness: -20 } });
   });
 
   it("leaves out voice effects while the voice is not known", () => {

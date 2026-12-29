@@ -2,7 +2,7 @@ import { EngineError, type EngineErrorCode } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
-import { asset, createFakes, deferred } from "./fakes";
+import { asset, createFakes, deferred, unmeasured } from "./fakes";
 import { createStudioStore } from "./studio-store";
 
 const file = (name = "song.wav") => new File(["audio"], name);
@@ -458,6 +458,34 @@ describe("reopening", () => {
     await open({ vocal: oldVocal, pendingTake });
     await state().record();
     expect(fakes.recorder.open).not.toHaveBeenCalled();
+  });
+
+  it("measures the audio of an older project once", async () => {
+    const old = { vocal: unmeasured(oldVocal), beat: unmeasured(beat), beatGainDb: -12 };
+    fakes.engine.measureLoudness.mockImplementation(({ id }) =>
+      Promise.resolve(id === "beat" ? -8 : -31),
+    );
+    const { id } = await open(old);
+    // The slider now counts from a beat that sits just under the voice.
+    const measured = { vocal: { loudness: -31 }, beat: { loudness: -8 }, beatGainDb: 0 };
+    expect(state()).toMatchObject({ phase: "idle", project: measured });
+    expect(fakes.saved.get(id)).toMatchObject(measured);
+
+    state().setBeatGain(-3);
+    await state().close();
+    await state().open(id);
+    expect(state().project.beatGainDb).toBe(-3);
+    expect(fakes.engine.measureLoudness).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens an older project whose audio cannot be measured", async () => {
+    fakes.engine.measureLoudness.mockRejectedValue(new EngineError("asset-missing"));
+    const old = { vocal: unmeasured(oldVocal), beat: unmeasured(beat), beatGainDb: -12 };
+    const project = await open(old);
+    expect(state()).toMatchObject({ phase: "idle", project, message: null });
+    expect(fakes.saved.get(project.id)).toEqual(project);
+    await state().play();
+    expect(state().playing).toBe(true);
   });
 
   it("does not keep the project locked when it is closed while still opening", async () => {

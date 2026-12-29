@@ -1,9 +1,24 @@
-import { KEY_NAMES } from "@howlsai/engine";
 import { Select } from "@/components/ui/select";
 import { usesKey } from "../projects/project";
 import { useStudio } from "./studio-context";
 
 const NEAREST_NOTE = "nearest";
+
+/** From C up, like the roots of a key. A black key has two names, and a singer may know either. */
+const KEYS = [
+  "C",
+  "C♯ / D♭",
+  "D",
+  "D♯ / E♭",
+  "E",
+  "F",
+  "F♯ / G♭",
+  "G",
+  "G♯ / A♭",
+  "A",
+  "A♯ / B♭",
+  "B",
+];
 
 /** The key to tune to. Only shown when the sound tunes. */
 export function KeyMenu() {
@@ -26,7 +41,7 @@ export function KeyMenu() {
           }}
         >
           <option value={NEAREST_NOTE}>Nearest note</option>
-          {KEY_NAMES.map((name, root) => (
+          {KEYS.map((name, root) => (
             <option key={name} value={root}>
               {name}
             </option>

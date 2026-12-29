@@ -120,12 +120,12 @@ test("changing the sound while playing keeps the place", async ({ studio }) => {
 test("sound and key are still there after a reload", async ({ studio, page }) => {
   await studio.upload("Upload vocal", offKey);
   await studio.sound("Soft Tune").click();
-  await studio.menu("Key").selectOption("E♭");
+  await studio.menu("Key").selectOption("D♯ / E♭");
   await studio.menu("Scale").selectOption("Minor");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(studio.sound("Soft Tune")).toBeChecked();
-  await expect(studio.menu("Key").locator("option:checked")).toHaveText("E♭");
+  await expect(studio.menu("Key").locator("option:checked")).toHaveText("D♯ / E♭");
   await expect(studio.menu("Scale")).toHaveValue("minor");
 });
 

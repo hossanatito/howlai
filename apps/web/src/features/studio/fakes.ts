@@ -11,6 +11,11 @@ export const asset = (id: string, frames = 480_000, channels: 1 | 2 = 1): AudioA
   loudness: -20,
 });
 
+/** The same audio as it was stored before loudness was kept with it. */
+export function unmeasured<T extends AudioAsset>(audio: T): T {
+  return Object.fromEntries(Object.entries(audio).filter(([name]) => name !== "loudness")) as T;
+}
+
 /** A promise that the test settles by hand. */
 export function deferred<T>() {
   let resolve!: (value: T) => void;

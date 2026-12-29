@@ -7,7 +7,7 @@ import {
   type PresetModule,
   type SongKey,
 } from "@howlsai/engine";
-import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
+import type { AssetRef, AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
 
 export const MIN_BEAT_GAIN_DB = -30;
@@ -103,6 +103,28 @@ export function withUploadedVocal(project: Project, vocal: AudioAsset, fileName:
 
 export function withBeat(project: Project, beat: Beat): Project {
   return { ...project, name: nameAfter(project, beat.name), beat };
+}
+
+/** Measures audio from before loudness was kept with it. Returns the same project if there is none. */
+export async function withLoudness(
+  project: Project,
+  measure: (asset: AssetRef) => Promise<number | null>,
+): Promise<Project> {
+  const { vocal, beat, beatGainDb } = project;
+  if (isMeasured(vocal) && isMeasured(beat)) return project;
+  const measured = async <T extends AudioAsset>(asset: T | null) =>
+    asset && !isMeasured(asset) ? { ...asset, loudness: await measure(asset) } : asset;
+  return {
+    ...project,
+    vocal: await measured(vocal),
+    beat: await measured(beat),
+    // Until now, this counted from the beat's own level.
+    beatGainDb: isMeasured(beat) ? beatGainDb : 0,
+  };
+}
+
+function isMeasured(asset: AudioAsset | null): boolean {
+  return !asset || "loudness" in asset;
 }
 
 /** A file's name without its extension. */
