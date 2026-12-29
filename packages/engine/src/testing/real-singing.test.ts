@@ -40,7 +40,7 @@ describe.skipIf(realVocals.length === 0)("harmonies to real songs", () => {
   it.each(realVocals.filter(isSong))("%s", { timeout: 60_000 }, async (name) => {
     const vocal = arraySource(readRealVocal(name));
     const voice = drain(studyVoice(vocal));
-    const key = likelyKey(voice.pitch);
+    const key = likelyKey(chooseNotes(voice.pitch, null));
     // Any slower, and the harmony keeps the slides and the vibrato of the singer, as it should.
     const atOnce = { root: KEY_NAMES[key.root], scale: key.scale, speedMs: 0 };
     for (const interval of ["third above", "sixth below"] as const) {
@@ -163,9 +163,9 @@ function energyAt(sound: Float32Array, hop: number, hops = 1): number {
 }
 
 /** The key that has room for most of what is sung, and that the singer comes home to most. */
-function likelyKey(pitch: Float32Array): SongKey {
+function likelyKey(notes: Uint8Array): SongKey {
   const sung = new Float64Array(12);
-  for (const hz of pitch) if (hz > 0) sung[Math.round(toNote(hz)) % 12]++;
+  for (const note of notes) if (note > 0) sung[note % 12]++;
   const keys = (["major", "minor"] as const).flatMap((scale) =>
     KEY_NAMES.map((_, root) => ({ root, scale })),
   );
