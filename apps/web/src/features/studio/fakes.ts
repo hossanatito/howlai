@@ -1,3 +1,4 @@
+import type { BeatStudy } from "@howlsai/engine";
 import type { AudioAsset, EngineClient, Player, Recorder, Take } from "@howlsai/engine/web";
 import { vi } from "vitest";
 import type { Project } from "../projects/project";
@@ -10,6 +11,15 @@ export const asset = (id: string, frames = 480_000, channels: 1 | 2 = 1): AudioA
   peaks: new Float32Array(),
   loudness: -20,
 });
+
+/** What the engine says about a beat that tells it nothing. */
+export const UNSURE: BeatStudy = {
+  key: null,
+  tempo: null,
+  tuningCents: 0,
+  firstBeatFrame: 0,
+  sureness: { key: 0, tempo: 0, tuning: 0, firstBeat: 0 },
+};
 
 /** The same audio as it was stored before loudness was kept with it. */
 export function unmeasured<T extends AudioAsset>(audio: T): T {
@@ -74,6 +84,8 @@ export function createFakes() {
     exportFormats: vi.fn<EngineClient["exportFormats"]>(() =>
       Promise.resolve(["mp3", "m4a", "wav"]),
     ),
+    hearKey: vi.fn<EngineClient["hearKey"]>(() => Promise.resolve(null)),
+    studyBeat: vi.fn<EngineClient["studyBeat"]>(() => Promise.resolve(UNSURE)),
     measureLoudness: vi.fn<EngineClient["measureLoudness"]>(() => Promise.resolve(-20)),
     prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),
     recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),

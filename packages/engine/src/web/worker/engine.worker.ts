@@ -1,3 +1,4 @@
+import { findSungKey } from "../../core/pitch/sung-key";
 import type { EngineApi, TrackKind } from "../protocol";
 import { serveRpc } from "../rpc";
 import { AssetPool } from "./asset-pool";
@@ -8,7 +9,9 @@ import { measureLoudness } from "./measure-loudness";
 import { OpfsAudioStore } from "./opfs-audio-store";
 import { PreviewHost } from "./preview-stream";
 import { recoverTake } from "./recover-take";
+import { runSteps } from "./run-steps";
 import { exportFormats } from "./song-writers";
+import { studyBeatAsset } from "./study-beat-asset";
 import { sweep } from "./sweep";
 import { VoiceLibrary } from "./voice-library";
 
@@ -32,6 +35,11 @@ serveRpc<EngineApi>(self, {
   prepareVoice: async (vocal, { onProgress }) => {
     await voices.prepare(vocal, onProgress);
   },
+  hearKey: async (vocal, context) => {
+    const { pitch } = await voices.prepare(vocal);
+    return runSteps(findSungKey(pitch), context);
+  },
+  studyBeat: (beat, context) => studyBeatAsset(pool, beat, context),
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),
   exportSong: async (params, context) =>

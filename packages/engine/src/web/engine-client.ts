@@ -1,3 +1,5 @@
+import type { BeatStudy } from "../core/beat/study-beat";
+import type { SongKey } from "../core/pitch/melody";
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
 import { EnginePlayer, type Player } from "./player";
@@ -34,6 +36,13 @@ export interface EngineClient {
    * another vocal comes first.
    */
   prepareVoice(vocal: AssetRef, options?: Pick<TaskOptions, "onProgress">): Promise<void>;
+  /**
+   * The key a vocal is sung in, or null if that is not clear. Gets to know the vocal first, and fails
+   * like `prepareVoice`.
+   */
+  hearKey(vocal: AssetRef, options?: Pick<TaskOptions, "signal">): Promise<SongKey | null>;
+  /** Listens to a beat. Takes seconds, and can be called off. */
+  studyBeat(beat: AssetRef, options?: TaskOptions): Promise<BeatStudy>;
   createPlayer(): Player;
   createRecorder(): Recorder;
   /** Renders the project to a file in the given format. A WAV has 24 bits and 48 kHz. */
@@ -63,6 +72,8 @@ export function createEngineClient(): EngineClient {
   return {
     importFile: (file, kind, options) => importFile(rpc, file, kind, options),
     prepareVoice: (vocal, options) => rpc.call("prepareVoice", vocal, options),
+    hearKey: (vocal, options) => rpc.call("hearKey", vocal, options),
+    studyBeat: (beat, options) => rpc.call("studyBeat", beat, options),
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),
     exportSong: (session, mode, format, options) =>

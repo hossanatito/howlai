@@ -1,3 +1,5 @@
+import type { BeatStudy } from "../core/beat/study-beat";
+import type { SongKey } from "../core/pitch/melody";
 import type { PresetModule } from "../core/preset";
 import type { MixSettings, RenderMode } from "../core/renderer";
 import type { PcmEndReason } from "./pcm-stream";
@@ -89,6 +91,13 @@ export interface EngineApi {
    * itself, but then has to wait. Fails with "cancelled" when another vocal comes first.
    */
   prepareVoice(vocal: AssetRef): void;
+  /**
+   * The key a vocal is sung in, or null if that is not clear. Gets to know the vocal first, and fails
+   * like `prepareVoice`.
+   */
+  hearKey(vocal: AssetRef): SongKey | null;
+  /** Listens to a beat. Takes seconds, and lets other work come in between. */
+  studyBeat(beat: AssetRef): BeatStudy;
   /** Resolves once enough is rendered to start playing. */
   startPreview(params: StartPreviewParams): void;
   /** Returns false if playback has to be restarted for the change to take effect. */
