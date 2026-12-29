@@ -32,15 +32,18 @@ test("every preset can be exported and sounds different", async ({ studio }) => 
   }
 });
 
-test("a preset with reverb rings out in the file", async ({ studio }) => {
+test("a song ends soon after its last echo", async ({ studio }) => {
   await studio.upload("Upload vocal", wavUpload("Line.wav", wavOf(offKey)));
   await studio.pickSound("Worship Hall");
+  const shown = Number(await studio.slider("Playback position").getAttribute("aria-valuemax"));
   const { wav } = await studio.exportWav();
   expect(wav.channels).toHaveLength(2);
   for (const channel of wav.channels) {
     const seconds = channel.length / RATE;
-    // The echoes take 3.8 seconds to fade, and then the last one still rings in the hall.
-    expect(seconds).toBeGreaterThan(2 + 7);
+    expect(Math.abs(seconds - shown)).toBeLessThanOrEqual(1);
+    // The hall takes 4.5 seconds to fade, and the first echo comes a little late.
+    expect(seconds).toBeGreaterThan(2 + 4.5);
+    expect(seconds).toBeLessThan(2 + 5.5);
     expect(levelDb(channel, 2.2, 2.7)).toBeGreaterThan(-45);
     expect(levelDb(channel, seconds - 0.2, seconds)).toBeLessThan(-70);
   }

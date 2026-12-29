@@ -80,7 +80,9 @@ class SlotChain implements Chain {
   }
 
   get tailFrames(): number {
-    return this.slots.reduce((total, slot) => total + slot.tailFrames, 0);
+    const lateFrames = this.slots.map(({ tailFrames, fadeFrames }) => tailFrames - fadeFrames);
+    const longestFade = Math.max(0, ...this.slots.map(({ fadeFrames }) => fadeFrames));
+    return lateFrames.reduce((total, frames) => total + frames, longestFade);
   }
 
   process(input: AudioBlock, output: AudioBlock, frames: number): void {
@@ -159,6 +161,11 @@ class ChainSlot {
 
   get tailFrames(): number {
     return this.bypass ? 0 : this.definition.tailFrames(this.values, this.context.sampleRate);
+  }
+
+  get fadeFrames(): number {
+    if (this.bypass) return 0;
+    return this.definition.fadeFrames?.(this.values, this.context.sampleRate) ?? 0;
   }
 
   accepts(settings: PresetModule): boolean {

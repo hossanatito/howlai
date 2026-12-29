@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { expectGolden } from "../testing/golden";
+import { expectGolden, goldenFrames } from "../testing/golden";
 import { drain } from "../testing/drain";
-import { noise, sine } from "../testing/signals";
+import { INAUDIBLE, loudest, noise, sine } from "../testing/signals";
 import { sing } from "../testing/singer";
 import { arraySource } from "../testing/sources";
 import { testDelay, testEcho, testGain, use } from "../testing/test-modules";
@@ -137,8 +137,15 @@ it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
     registry: createRegistry([...effects.values(), testGain, testDelay, testEcho]),
     mode: "mix",
   });
-  const output = createBlock(renderer.channels, renderer.totalFrames);
-  renderer.render(output, renderer.totalFrames);
+  // A file may go on after the end of the song, if there is nothing left to hear by then.
+  const { totalFrames } = renderer;
+  const frames = goldenFrames(golden(name), renderer.channels) || totalFrames;
+  expect(totalFrames).toBeLessThanOrEqual(frames);
+  const output = createBlock(renderer.channels, frames);
+  renderer.render(output, frames);
   expectGolden(golden(name), output);
-  expect(output[0].length).toBeGreaterThan(0);
+  expect(totalFrames).toBeGreaterThan(0);
+  for (const channel of output) {
+    expect(loudest(channel.subarray(totalFrames))).toBeLessThan(INAUDIBLE);
+  }
 });

@@ -24,6 +24,9 @@ export function impulse(frames: number): Float32Array {
   return signal;
 }
 
+/** 80 dB below full scale. */
+export const INAUDIBLE = 1e-4;
+
 export function loudest(signal: Float32Array): number {
   return signal.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0);
 }

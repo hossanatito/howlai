@@ -49,11 +49,8 @@ export const delayEffect: ModuleDefinition = {
   },
   output: () => "stereo",
   latencyFrames: () => 0,
-  tailFrames: (values) => {
-    const feedback = Number(values.feedback) / 100;
-    const repeats = feedback > 0 ? Math.ceil(FADED_DB / (-20 * Math.log10(feedback))) : 0;
-    return framesOf(values) * (1 + repeats) + RINGING_FRAMES;
-  },
+  tailFrames: (values) => framesOf(values) + repeatFrames(values) + RINGING_FRAMES,
+  fadeFrames: repeatFrames,
   create: () => new Delay(),
 };
 
@@ -159,6 +156,13 @@ class EchoLine {
     const at = this.position - frames;
     return this.buffer[at < 0 ? at + this.buffer.length : at];
   }
+}
+
+/** How long it takes the first echo to come back until it cannot be heard. */
+function repeatFrames(values: ParamValues): number {
+  const feedback = Number(values.feedback) / 100;
+  const repeats = feedback > 0 ? Math.ceil(FADED_DB / (-20 * Math.log10(feedback))) : 0;
+  return framesOf(values) * repeats;
 }
 
 function framesOf(values: ParamValues): number {

@@ -5,6 +5,7 @@ import { arraySource } from "../testing/sources";
 import { truePeakDb } from "../testing/true-peak";
 import { testDelay, testEcho, testGain, testPosition, use } from "../testing/test-modules";
 import { createBlock } from "./audio";
+import { effects } from "./effects";
 import { chooseLevels } from "./level/levels";
 import { createRegistry, type ModuleDefinition } from "./module";
 import { createRenderer, type MixSettings, type Renderer, type RendererOptions } from "./renderer";
@@ -53,6 +54,35 @@ function renderAll(renderer: Renderer, blockFrames = 4_096, from = 0): Float32Ar
   return output;
 }
 
+const LONG_ROOM = { mix: 100, brightness: 100 };
+const endings: Record<string, RendererOptions["modules"]> = {
+  "an echo a second late into a hall": [
+    use("delay", { timeMs: 1_000, feedback: 0, mix: 100 }),
+    use("reverb", { ...LONG_ROOM, seconds: 3 }),
+  ],
+  "echoes and a hall that fade alike": [
+    use("delay", { timeMs: 300, feedback: 55, mix: 100, brightness: 100 }),
+    use("reverb", { ...LONG_ROOM, seconds: 3 }),
+  ],
+  "the longest echoes into the longest hall": [
+    use("delay", { timeMs: 1_000, feedback: 70, mix: 100, brightness: 100 }),
+    use("reverb", { ...LONG_ROOM, seconds: 8, size: 100 }),
+  ],
+};
+
+describe("the end of a song", () => {
+  it.each(Object.entries(endings))("does not cut off %s", async (_, modules) => {
+    // It stops in the middle of a loud note.
+    const vocal = arraySource(sine(220, 96_000, 0.5));
+    const renderer = await build({ vocal, modules, registry: effects });
+    const output = renderAll(renderer);
+    const last = output.map((channel) => channel.subarray(-2_400));
+    const leftDb = 20 * Math.log10(loudestOf(last) / loudestOf(output));
+    expect(leftDb).toBeLessThan(-75);
+  });
+});
+
+const loudestOf = (block: readonly Float32Array[]) => Math.max(...block.map(loudest));
 const silence = (frames: number) => new Float32Array(frames);
 const join = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((part) => [...part]));
 

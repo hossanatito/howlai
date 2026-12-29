@@ -4,11 +4,10 @@ import { countOutputChannels, type ModuleDefinition, type ModuleProcessor } from
 import { isIdle, nearestStep, resolveParams, type ParamSpec } from "../core/params";
 import { NO_VOICE, VOICE_HOP_FRAMES, type VoiceAnalysis } from "../core/voice/analysis";
 import { BANDS } from "../core/voice/real-spectrum";
-import { impulse, loudest, noise, sine } from "./signals";
+import { INAUDIBLE, impulse, loudest, noise, sine } from "./signals";
 
 const SAMPLE_RATE = 48_000;
 const MAX_FRAMES = 512;
-const INAUDIBLE = 1e-4;
 /** How much rougher than a steady tone a change of values may sound. */
 const ROUGHEST_CHANGE = 2;
 /** How much longer silence may take than sound. */
@@ -64,6 +63,15 @@ export function describeModuleContract(
       if (spec.kind !== "number") return;
       const landmarks = [spec.min, spec.default, spec.max];
       expect(landmarks.map((value) => nearestStep(spec, value))).toEqual(landmarks);
+    });
+
+    it.each(controls)("never fade for longer than the tail (%s)", (name, spec) => {
+      for (const value of endsOf(spec)) {
+        const values = resolveParams(definition.params, { [name]: value });
+        const fade = definition.fadeFrames?.(values, SAMPLE_RATE) ?? 0;
+        expect(fade).toBeGreaterThanOrEqual(0);
+        expect(fade).toBeLessThanOrEqual(definition.tailFrames(values, SAMPLE_RATE));
+      }
     });
   });
 

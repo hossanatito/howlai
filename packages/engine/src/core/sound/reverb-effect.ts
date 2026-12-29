@@ -39,8 +39,8 @@ export const reverbEffect: ModuleDefinition = {
   },
   output: () => "stereo",
   latencyFrames: () => 0,
-  tailFrames: (values) =>
-    Math.ceil(1.5 * Number(values.seconds) * SAMPLE_RATE) + shapeOf(values).preDelayFrames,
+  tailFrames: (values) => shapeOf(values).preDelayFrames + roomFadeFrames(values),
+  fadeFrames: roomFadeFrames,
   create: () => new Reverb(),
 };
 
@@ -102,6 +102,11 @@ class Reverb implements ModuleProcessor {
 
 function isSame(a: RoomShape, b: RoomShape): boolean {
   return a.size === b.size && a.preDelayFrames === b.preDelayFrames;
+}
+
+/** How long it takes the sound of the room to go down by 90 dB. */
+function roomFadeFrames({ seconds }: ParamValues): number {
+  return Math.ceil(1.5 * Number(seconds) * SAMPLE_RATE);
 }
 
 function shapeOf(values: ParamValues): RoomShape {

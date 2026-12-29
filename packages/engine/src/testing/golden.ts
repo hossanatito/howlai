@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect } from "vitest";
 import type { AudioBlock } from "../core/audio";
@@ -7,6 +7,12 @@ import { createWavHeader, encodePcm24, PCM24_BYTES, WAV_HEADER_BYTES } from "../
 import { decodePcm24 } from "./pcm24";
 
 const TOLERANCE = 1e-6;
+
+/** How many frames a stored file has, or 0 if there is none yet or a new one is about to be stored. */
+export function goldenFrames(file: string, channels: number): number {
+  if (process.env.UPDATE_GOLDEN === "1" || !existsSync(file)) return 0;
+  return decodeWav(readFileSync(file), channels)[0].length;
+}
 
 /**
  * Compares audio with a stored WAV file. After a planned change, listen to the result, then run the

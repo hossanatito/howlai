@@ -5,6 +5,8 @@ import type { AudioBlock } from "./audio";
 import { createChain, type Chain } from "./chain";
 import { createRegistry, type ModuleDefinition } from "./module";
 import type { PresetModule } from "./preset";
+import { delayEffect } from "./sound/delay-effect";
+import { reverbEffect } from "./sound/reverb-effect";
 import { NO_VOICE } from "./voice/analysis";
 
 const clip: ModuleDefinition = {
@@ -43,7 +45,10 @@ const spread: ModuleDefinition = {
   }),
 };
 
-const registry = createRegistry([testGain, testDelay, testEcho, testPosition, clip, spread]);
+const registry = createRegistry([
+  ...[testGain, testDelay, testEcho, testPosition, clip, spread],
+  ...[delayEffect, reverbEffect],
+]);
 const MAX_FRAMES = 512;
 
 const build = (...modules: PresetModule[]) =>
@@ -106,6 +111,19 @@ describe("createChain", () => {
     const off = await build(use("test-echo", { feedback: 0.5 }, true));
     expect(on.tailFrames).toBeGreaterThan(0);
     expect(off.tailFrames).toBe(0);
+  });
+
+  it("adds up what comes late, and counts the longest fade once", async () => {
+    const delay = use("delay", { timeMs: 300, feedback: 50 });
+    const reverb = use("reverb", { seconds: 2, preDelayMs: 20 });
+    const lateFrames = 14_400 + 480 + 960;
+    const [echoesFade, roomFades] = [14 * 14_400, 1.5 * 2 * 48_000];
+    expect((await build(delay)).tailFrames).toBe(14_400 + 480 + echoesFade);
+    expect((await build(reverb)).tailFrames).toBe(960 + roomFades);
+    expect((await build(delay, reverb)).tailFrames).toBe(lateFrames + echoesFade);
+    expect((await build(reverb, delay)).tailFrames).toBe(lateFrames + echoesFade);
+    const withoutEchoes = await build({ ...delay, bypass: true }, reverb);
+    expect(withoutEchoes.tailFrames).toBe(960 + roomFades);
   });
 
   it("widens to two channels from the first stereo effect on, even when that effect is bypassed", async () => {

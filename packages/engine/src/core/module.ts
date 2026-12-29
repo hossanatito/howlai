@@ -45,6 +45,11 @@ export interface ModuleDefinition {
   latencyFrames(values: ParamValues, sampleRate: number): number;
   /** How long the effect rings on after its input stops, as reverb and delay do. */
   tailFrames(values: ParamValues, sampleRate: number): number;
+  /**
+   * The last part of the tail, in which the sound only fades. Effects in a row fade at the same
+   * time, so only the longest of these counts.
+   */
+  fadeFrames?(values: ParamValues, sampleRate: number): number;
   create(context: ProcessContext): ModuleProcessor | Promise<ModuleProcessor>;
 }
 
