@@ -1,4 +1,5 @@
 import { createBlock, type AudioBlock } from "./audio";
+import { createSincFilter } from "./sinc-filter";
 
 /** How many zero crossings the filter reaches to each side. More means a sharper cut-off. */
 const ZERO_CROSSINGS = 48;
@@ -66,7 +67,12 @@ class SincResampler implements Resampler {
     const cutoff = Math.min(1, toRate / fromRate) * ROLLOFF;
     this.reach = Math.ceil(ZERO_CROSSINGS / cutoff);
     this.filters = Array.from({ length: this.up }, (_, phase) =>
-      createFilter(phase / this.up, this.reach, cutoff),
+      createSincFilter({
+        fraction: phase / this.up,
+        reach: this.reach,
+        cutoff,
+        beta: KAISER_BETA,
+      }),
     );
     this.pending = createBlock(channels, this.reach);
     this.pendingStart = -this.reach;
@@ -117,35 +123,6 @@ class SincResampler implements Resampler {
     }
     return output;
   }
-}
-
-/** A windowed sinc centred `fraction` of a frame after its middle, scaled so silence stays level. */
-function createFilter(fraction: number, reach: number, cutoff: number): Float32Array {
-  const taps = Array.from({ length: reach * 2 }, (_, tap) => {
-    const distance = tap - reach + 1 - fraction;
-    return sinc(distance * cutoff) * kaiser(distance / reach);
-  });
-  const sum = taps.reduce((total, value) => total + value, 0);
-  return Float32Array.from(taps, (value) => value / sum);
-}
-
-function sinc(x: number): number {
-  return x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
-}
-
-function kaiser(x: number): number {
-  return Math.abs(x) >= 1 ? 0 : bessel(KAISER_BETA * Math.sqrt(1 - x * x)) / bessel(KAISER_BETA);
-}
-
-/** Modified Bessel function of the first kind, order zero, by its power series. */
-function bessel(x: number): number {
-  let term = 1;
-  let sum = 1;
-  for (let k = 1; term > sum * 1e-12; k++) {
-    term *= (x / (2 * k)) ** 2;
-    sum += term;
-  }
-  return sum;
 }
 
 function greatestCommonDivisor(a: number, b: number): number {
