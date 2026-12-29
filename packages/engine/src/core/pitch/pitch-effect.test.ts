@@ -68,6 +68,10 @@ describeModuleContract(pitchEffect, [
   { speedMs: 0 },
   { speedMs: 400, amount: 50, root: "A", scale: "minor" },
 ]);
+describeModuleContract(pitchEffect, [
+  { harmony1: "third above", harmony2: "sixth below" },
+  { shift: 12, harmony1: "octave above", harmony1Side: 100, harmony1Db: 0 },
+]);
 // To move the tone of what is not sung, its copies are scattered, and a single sample with them.
 describeModuleContract(
   pitchEffect,
@@ -248,6 +252,153 @@ describe("moving a voice", () => {
     const [whole] = await renderSong(song);
     const [part] = await renderSong({ ...song, from: 40_001 });
     expect(part).toEqual(whole.subarray(40_001));
+  });
+});
+
+describe("harmonies", () => {
+  const steady = new Float32Array(400).fill(hz(60));
+  const singer = sing(steady, { breath: 0.002 });
+  const off = { harmony1: "off", harmony2: "off" };
+
+  async function harmonise(audio: Float32Array, params: ParamValues) {
+    const renderer = await open(audio, { speedMs: 0, ...inC, ...params });
+    const output = createBlock(renderer.channels, audio.length);
+    renderer.render(output, audio.length);
+    return output;
+  }
+
+  it("needs both sides only for harmonies", async () => {
+    expect(await harmonise(singer, off)).toHaveLength(1);
+    expect(await harmonise(singer, { harmony1: "third above" })).toHaveLength(2);
+    expect(await harmonise(singer, { harmony2: "octave below" })).toHaveLength(2);
+  });
+
+  it("counts from the tuned note", async () => {
+    // 40 cents flat, and only half corrected.
+    const flat = new Float32Array(400).fill(hz(59.6));
+    const [left, right] = await harmonise(sing(flat, { breath: 0.002 }), {
+      amount: 50,
+      harmony1: "third above",
+      harmony1Side: -100,
+      harmony1Db: 0,
+    });
+    expect(centsOff(right, steady, -0.2)).toBeLessThan(5);
+    const harmony = left.map((value, i) => value - right[i]);
+    expect(centsOff(harmony, steady, 4)).toBeLessThan(5);
+  });
+
+  it("places each voice on its side", async () => {
+    const [lead] = await harmonise(singer, off);
+    const onOneSide = { harmony1: "third above", harmony1Side: -100 };
+    const [left, right] = await harmonise(singer, onOneSide);
+    expect(right).toEqual(lead);
+    expect(left).not.toEqual(lead);
+    const onBoth = { ...onOneSide, harmony2: "fifth above", harmony2Side: 100 };
+    const both = await harmonise(singer, onBoth);
+    expect(both[0]).toEqual(left);
+    expect(
+      centsOff(
+        both[1].map((value, i) => value - lead[i]),
+        steady,
+        7,
+      ),
+    ).toBeLessThan(5);
+  });
+
+  it("sings as loud in the centre as on both sides together", async () => {
+    const [lead] = await harmonise(singer, off);
+    const power = async (harmony1Side: number) => {
+      const sides = await harmonise(singer, { harmony1: "third above", harmony1Side });
+      return sides.reduce(
+        (sum, side) => sum + side.reduce((part, value, i) => part + (value - lead[i]) ** 2, 0),
+        0,
+      );
+    };
+    const centre = await power(0);
+    for (const side of [-100, -40, 70]) {
+      expect(Math.abs(10 * Math.log10((await power(side)) / centre))).toBeLessThan(0.01);
+    }
+  });
+
+  it("leaves the lead as it is", async () => {
+    const [lead] = await harmonise(singer, off);
+    const quiet = { harmony1: "third above", harmony2: "fifth above", harmony1Db: -24 };
+    const sides = await harmonise(singer, { ...quiet, harmony2Db: -24 });
+    const added = lead.map((value, i) => (sides[0][i] + sides[1][i]) / 2 - value);
+    expect(loudnessOf([added]) - loudnessOf([lead])).toBeLessThan(-18);
+  });
+
+  const loudest = { harmony1Db: 0, harmony2Db: 0 };
+
+  it("does not pile up consonants", async () => {
+    const click = new Float32Array(48_000);
+    click.set(noise(240, 0.5), 24_000);
+    const energy = (sides: readonly Float32Array[]) =>
+      sides.flatMap((side) => [...side]).reduce((sum, value) => sum + value ** 2, 0) / sides.length;
+    const alone = energy(await harmonise(click, off));
+    const params = { ...loudest, harmony1: "third above", harmony2: "sixth below" };
+    const louder = energy(await harmonise(click, { ...params, harmony1Side: 0, harmony2Side: 0 }));
+    expect(10 * Math.log10(louder / alone)).toBeLessThan(2);
+  });
+
+  it("stays in the background when no note is known", async () => {
+    const whisper = noise(96_000, 0.1);
+    const params = { harmony1: "third above", harmony2: "sixth below" };
+    const [left, right] = await harmonise(whisper, params);
+    expect(loudnessOf([left, right]) - loudnessOf([whisper, whisper])).toBeLessThan(1);
+  });
+
+  it("stays clean two octaves up", async () => {
+    const high = sing(new Float32Array(200).fill(hz(84)));
+    const params = { shift: 12, harmony1: "octave above", harmony1Db: 0 };
+    const [left] = await harmonise(high, params);
+    expect(outsideHarmonicsDb(left.subarray(16_000, 28_000), hz(96))).toBeLessThan(-50);
+  });
+
+  it("changes the key and the voices without a click", async () => {
+    const renderer = await open(singer, { ...inC, harmony1: "third above" });
+    const play = (frames: number) => {
+      const output = createBlock(2, frames);
+      renderer.render(output, frames);
+      return output;
+    };
+    const roughest = (sides: readonly Float32Array[]) =>
+      Math.max(
+        ...sides.map((side) =>
+          side.reduce((most, v, i) => (i ? Math.max(most, Math.abs(v - side[i - 1])) : 0), 0),
+        ),
+      );
+    play(9_600);
+    const settings: ParamValues[] = [
+      { root: "A", scale: "minor", harmony1: "third above" },
+      { ...inC, harmony1: "sixth above", harmony2: "third below", harmony1Side: 80 },
+      { ...inC, harmony1: "sixth above" },
+      { root: "E♭", scale: "major", harmony1: "off", harmony2: "octave above" },
+    ];
+    for (const params of settings) {
+      expect(renderer.updateModules([use("pitch", params)])).toBe(true);
+      const change = roughest(play(9_600));
+      expect(change).toBeLessThan(1.5 * roughest(play(9_600)));
+    }
+  });
+
+  it("lets a voice join in at once", async () => {
+    const params = { ...inC, harmony1: "third above", harmony1Side: -100 };
+    const joined = { ...params, harmony2: "fifth above", harmony2Side: 100 };
+    const [lead] = await harmonise(singer, off);
+    const renderer = await open(singer, { speedMs: 0, ...params });
+    renderer.render(createBlock(2, 24_000), 24_000);
+    renderer.updateModules([use("pitch", { speedMs: 0, ...joined })]);
+    const sides = createBlock(2, 2_400);
+    renderer.render(sides, 2_400);
+
+    const [, whole] = await harmonise(singer, joined);
+    const power = (side: Float32Array, from: number) =>
+      side
+        .subarray(from, from + 1_920)
+        .reduce((sum, value, i) => sum + (value - lead[24_480 + i]) ** 2, 0);
+    const change = 10 * Math.log10(power(sides[1], 480) / power(whole, 24_480));
+    expect(Math.abs(change)).toBeLessThan(1);
   });
 });
 

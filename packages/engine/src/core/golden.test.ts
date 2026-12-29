@@ -94,6 +94,15 @@ const cases: Record<
     ...hoarseTake,
     modules: [use("pitch", { speedMs: 20, shift: 5, formant: 3 })],
   },
+  harmony: {
+    ...hoarseTake,
+    modules: [
+      use("pitch", {
+        ...{ speedMs: 20, root: "C", scale: "major" },
+        ...{ harmony1: "third above", harmony2: "sixth below", harmony2Side: 30 },
+      }),
+    ],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),

@@ -1,14 +1,40 @@
-import type { ModuleDefinition } from "../module";
-import type { ParamValues } from "../params";
+import type { AudioBlock } from "../audio";
+import { createBlock } from "../audio";
+import { toGain } from "../decibels";
+import type { ModuleDefinition, ModuleProcessor, ProcessContext } from "../module";
+import type { ParamSpec, ParamValues } from "../params";
 import type { PresetModule } from "../preset";
+import { SmoothedValue } from "../smoothing";
+import type { VoiceAnalysis } from "../voice/analysis";
+import { harmonyNotes, INTERVALS, type Interval } from "./harmony";
 import { chooseNotes, KEY_NAMES, type SongKey } from "./melody";
-import { SHIFTER_LATENCY_FRAMES, SHIFTER_TAIL_FRAMES, Singer, TakeWindow } from "./pulse-shifter";
+import {
+  SHIFTER_LATENCY_FRAMES,
+  SHIFTER_TAIL_FRAMES,
+  Singer,
+  TakeWindow,
+  type SingerSettings,
+} from "./pulse-shifter";
 import { tuneCurve } from "./tune-curve";
 
 /** Stands for "no key": every note goes to the nearest semitone. */
 const NEAREST = "nearest";
 
-/** Brings a voice in tune, moves it up or down, and changes how large the singer sounds. */
+/**
+ * Nobody sings exactly together. If the harmonies did, every consonant would come three times as
+ * loud, so they are later than the lead and hold their consonants back.
+ */
+const HARMONIES = [
+  { name: "harmony1", lateFrames: 720 },
+  { name: "harmony2", lateFrames: 1_200 },
+] as const;
+const HARMONY_CONSONANTS = 0.35;
+const FADE_FRAMES = 960;
+
+/**
+ * Brings a voice in tune, moves it up or down, changes how large the singer sounds, and lets the
+ * singer be joined by two others.
+ */
 export const pitchEffect: ModuleDefinition = {
   type: "pitch",
   stage: "voice",
@@ -19,40 +45,156 @@ export const pitchEffect: ModuleDefinition = {
     scale: { kind: "choice", label: "Scale", options: ["major", "minor"], default: "major" },
     shift: { kind: "number", label: "Pitch", min: -12, max: 12, default: 0, unit: "semitones" },
     formant: { kind: "number", label: "Tone", min: -12, max: 12, default: 0, unit: "semitones" },
+    harmony1: intervalParam("Harmony 1"),
+    harmony1Db: levelParam("Harmony 1 level"),
+    harmony1Side: sideParam("Harmony 1 side", -60),
+    harmony2: intervalParam("Harmony 2"),
+    harmony2Db: levelParam("Harmony 2 level"),
+    harmony2Side: sideParam("Harmony 2 side", 60),
   },
-  output: () => "same",
+  output: (values) => (lateness(values) > 0 ? "stereo" : "same"),
   latencyFrames: () => SHIFTER_LATENCY_FRAMES,
-  tailFrames: () => SHIFTER_TAIL_FRAMES,
-  create: ({ inputChannels, maxFrames, voice }) => {
-    const { pitch } = voice;
-    const take = new TakeWindow(inputChannels, maxFrames);
-    const lead = new Singer(take, voice);
-    let current: ParamValues = {};
-    let notes: Uint8Array = new Uint8Array(0);
-    return {
-      setParams: (values) => {
-        const hasChanged = (...names: string[]) =>
-          names.some((name) => values[name] !== current[name]);
-        if (hasChanged("root", "scale")) notes = chooseNotes(pitch, keyOf(values));
-        if (hasChanged("root", "scale", "speedMs", "amount", "shift", "formant")) {
-          const speedMs = Number(values.speedMs);
-          const tuned = tuneCurve(pitch, notes, { speedMs, amount: Number(values.amount) / 100 });
-          const curve = tuned.map((semitones) => semitones + Number(values.shift));
-          lead.set({ curve, formant: Number(values.formant), lateFrames: 0, unsungGain: 1 });
-        }
-        current = values;
-      },
-      process: (input, output, frames) => {
-        take.add(input, frames);
-        lead.sing(output, frames);
-      },
-      reset: (frame) => {
-        take.reset(frame);
-        lead.reset(frame);
-      },
-    };
-  },
+  tailFrames: (values) => SHIFTER_TAIL_FRAMES + lateness(values),
+  create: (context) => new PitchEffect(context),
 };
+
+function intervalParam(label: string): ParamSpec {
+  return { kind: "choice", label, options: INTERVALS, default: "off" };
+}
+
+function levelParam(label: string): ParamSpec {
+  return { kind: "number", label, min: -24, max: 0, default: -6, unit: "dB" };
+}
+
+/** From -100, all the way to the left, to 100. */
+function sideParam(label: string, side: number): ParamSpec {
+  return { kind: "number", label, min: -100, max: 100, default: side };
+}
+
+/** How late the last voice is. 0 without harmonies. */
+function lateness(values: ParamValues): number {
+  return Math.max(
+    0,
+    ...HARMONIES.map(({ name, lateFrames }) => (values[name] === "off" ? 0 : lateFrames)),
+  );
+}
+
+class PitchEffect implements ModuleProcessor {
+  private readonly voice: VoiceAnalysis;
+  private readonly take: TakeWindow;
+  private readonly lead: Singer;
+  private readonly harmonies: readonly HarmonyVoice[];
+  private values: ParamValues = {};
+  /** The melody that the singer most likely meant. */
+  private notes: Uint8Array = new Uint8Array(0);
+
+  constructor({ inputChannels, maxFrames, voice }: ProcessContext) {
+    this.voice = voice;
+    this.take = new TakeWindow(inputChannels, maxFrames);
+    this.lead = new Singer(this.take, voice);
+    this.harmonies = HARMONIES.map(() => new HarmonyVoice(this.take, voice));
+  }
+
+  setParams(values: ParamValues): void {
+    const hasChanged = (...names: string[]) =>
+      names.some((name) => values[name] !== this.values[name]);
+    const isNewKey = hasChanged("root", "scale");
+    const isNewMelody = isNewKey || hasChanged("speedMs", "shift", "formant");
+    const key = keyOf(values);
+    if (isNewKey) this.notes = chooseNotes(this.voice.pitch, key);
+    if (isNewMelody || hasChanged("amount")) {
+      const amount = Number(values.amount) / 100;
+      const curve = this.curveTo(this.notes, amount, values);
+      this.lead.set({ curve, formant: Number(values.formant), lateFrames: 0, unsungGain: 1 });
+    }
+    HARMONIES.forEach(({ name, lateFrames }, index) => {
+      const harmony = this.harmonies[index];
+      const interval = values[name] as Interval;
+      if (interval !== "off" && (isNewMelody || hasChanged(name))) {
+        harmony.set({
+          curve: this.curveTo(harmonyNotes(this.notes, interval, key), 1, values),
+          formant: Number(values.formant),
+          lateFrames,
+          unsungGain: HARMONY_CONSONANTS,
+        });
+      }
+      const gain = interval === "off" ? 0 : toGain(Number(values[`${name}Db`]));
+      harmony.setLevel(gain, Number(values[`${name}Side`]) / 100);
+    });
+    this.values = values;
+  }
+
+  process(input: AudioBlock, output: AudioBlock, frames: number): void {
+    this.take.add(input, frames);
+    this.lead.sing(output, frames);
+    if (output.length > input.length) copyChannel(output[0], output[1], frames);
+    for (const harmony of this.harmonies) harmony.addTo(output, frames);
+  }
+
+  reset(frame: number): void {
+    this.take.reset(frame);
+    this.lead.reset(frame);
+    for (const harmony of this.harmonies) harmony.reset(frame);
+  }
+
+  private curveTo(notes: Uint8Array, amount: number, values: ParamValues): Float32Array {
+    const speedMs = Number(values.speedMs);
+    const shift = Number(values.shift);
+    return tuneCurve(this.voice.pitch, notes, { speedMs, amount }).map((move) => move + shift);
+  }
+}
+
+/** A singer beside the lead, with a level and a place between left and right. */
+class HarmonyVoice {
+  private readonly singer: Singer;
+  private readonly sound: AudioBlock;
+  private readonly left = new SmoothedValue(0, FADE_FRAMES);
+  private readonly right = new SmoothedValue(0, FADE_FRAMES);
+
+  constructor(take: TakeWindow, voice: VoiceAnalysis) {
+    this.singer = new Singer(take, voice);
+    this.sound = createBlock(take.channels.length, take.maxFrames);
+  }
+
+  set(settings: SingerSettings): void {
+    this.singer.set(settings);
+  }
+
+  /** `side` goes from -1 to 1. Wherever it is, the voice stays as loud. */
+  setLevel(gain: number, side: number): void {
+    if (this.isSilent && gain > 0) this.singer.joinIn();
+    const angle = ((side + 1) * Math.PI) / 4;
+    this.left.setTarget(gain * Math.SQRT2 * Math.cos(angle));
+    this.right.setTarget(gain * Math.SQRT2 * Math.sin(angle));
+  }
+
+  /** Adds this voice to both sides. */
+  addTo(output: AudioBlock, frames: number): void {
+    if (this.isSilent) return;
+    const { sound, left, right } = this;
+    this.singer.sing(sound, frames);
+    const other = sound[sound.length - 1];
+    for (let i = 0; i < frames; i++) {
+      output[0][i] += left.next() * sound[0][i];
+      output[1][i] += right.next() * other[i];
+    }
+  }
+
+  reset(frame: number): void {
+    this.left.snap();
+    this.right.snap();
+    this.singer.reset(frame);
+  }
+
+  private get isSilent(): boolean {
+    const { left, right } = this;
+    return left.settled && right.settled && left.value === 0 && right.value === 0;
+  }
+}
+
+function copyChannel(from: Float32Array, to: Float32Array, frames: number): void {
+  for (let i = 0; i < frames; i++) to[i] = from[i];
+}
 
 function keyOf({ root, scale }: ParamValues): SongKey | null {
   if (root === NEAREST) return null;

@@ -11,7 +11,7 @@ export const KEY_NAMES: readonly string[] =
   ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 
 /** Semitones above the root. */
-const SCALES = {
+export const SCALES = {
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
 };

@@ -11,6 +11,7 @@ export * from "./level/loudness";
 export * from "./module";
 export * from "./params";
 export * from "./peaks";
+export { INTERVALS, type Interval } from "./pitch/harmony";
 export type { SongKey } from "./pitch/melody";
 export { pitchEffect, withSongKey } from "./pitch/pitch-effect";
 export * from "./preset";

@@ -126,6 +126,12 @@ export class Singer {
     this.target = this.pulses.at(this.pulse);
   }
 
+  /** Starts singing now, as if this voice had been singing along for a while. */
+  joinIn(): void {
+    const heardFrames = SHIFTER_LATENCY_FRAMES + this.settings.lateFrames;
+    this.reset(this.take.position - heardFrames);
+  }
+
   /** Has to be called every time after the same number of frames went into the window. */
   sing(output: AudioBlock, frames: number): void {
     const { mask } = this;
