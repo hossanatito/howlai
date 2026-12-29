@@ -18,7 +18,7 @@ const golden = (name: string) =>
 
 const vocal = arraySource(sine(220, 9_600, 0.4));
 const beat = arraySource(noise(12_000, 0.2, 1), noise(12_000, 0.2, 2));
-const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
+const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
 
 /** C, E, G and C again, each 200 ms long and 30 cents flat. */
 const phrase = Float32Array.from({ length: 160 }, (_, hop) => {
@@ -41,7 +41,7 @@ const cases: Record<
   "vocal-only": { beat: null, mix: inTime, modules: [] },
   "mix-with-offset": {
     beat,
-    mix: { vocalOffsetFrames: 1_200, beatGainDb: -6, beatMuted: false, duckDb: 0 },
+    mix: { vocalOffsetFrames: 1_200, beatGainDb: -6, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
     modules: [use("test-gain", { gainDb: -3 }), use("test-delay", { frames: 256 })],
   },
   "echo-with-tail": {
@@ -74,6 +74,22 @@ const cases: Record<
     modules: [use("delay", { timeMs: 180, feedback: 40, mix: 50, pingPong: true })],
   },
   reverb: { ...hoarseTake, modules: [use("reverb", { seconds: 0.4, preDelayMs: 10, mix: 50 })] },
+  limiter: { ...hoarseTake, modules: [use("limiter", { ceilingDb: -12 })] },
+  "every-effect": {
+    ...hoarseTake,
+    mix: { ...inTime, vocalTrimDb: 2 },
+    modules: [
+      use("gate", { depthDb: 12 }),
+      use("pitch", { speedMs: 20, root: "C", scale: "major" }),
+      use("eq", { lowCutHz: 110, bell1Db: -3, highShelfDb: 4 }),
+      use("compressor", { ratio: 5 }),
+      use("de-esser", { amount: 70 }),
+      use("saturation", { drive: 9 }),
+      use("delay", { timeMs: 120, mix: 14, pingPong: true }),
+      use("reverb", { seconds: 0.5, mix: 17 }),
+      use("limiter", { ceilingDb: -4 }),
+    ],
+  },
   "hard-tune": {
     vocal: singer,
     voice: drain(studyVoice(singer)),
@@ -82,6 +98,11 @@ const cases: Record<
     modules: [use("pitch", { speedMs: 0, root: "C", scale: "major" })],
   },
 };
+
+it("covers every effect", () => {
+  const used = cases["every-effect"].modules.map(({ type }) => type);
+  expect(used).toEqual([...effects.keys()]);
+});
 
 it.each(Object.keys(cases))("%s still sounds the same", async (name) => {
   const renderer = await createRenderer({

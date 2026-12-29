@@ -21,6 +21,8 @@ export interface MixSettings {
   readonly beatMuted: boolean;
   /** How far the beat goes down while there is a voice, from 0. */
   readonly duckDb: number;
+  /** The trim of the preset. It comes after all effects. */
+  readonly vocalTrimDb: number;
 }
 
 /** "vocal" is the processed vocal alone, still in time with the beat. "beat" is for recording to. */
@@ -105,6 +107,7 @@ class TrackRenderer implements Renderer {
   private readonly vocalIn: AudioBlock;
   private readonly vocalOut: AudioBlock;
   private readonly beatOut: AudioBlock;
+  private readonly vocalLevel: SmoothedValue;
   private readonly beatLevel: SmoothedValue;
   /** Only in a mix: a singer who is recording hears the beat as it is. */
   private readonly duckCurve: DuckCurve | null;
@@ -131,6 +134,7 @@ class TrackRenderer implements Renderer {
     this.vocalIn = createBlock(voiceEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.vocalOut = createBlock(soundEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.beatOut = createBlock(this.beat?.channels ?? 1, MAX_BLOCK_FRAMES);
+    this.vocalLevel = new SmoothedValue(toGain(options.mix.vocalTrimDb), LEVEL_RAMP_FRAMES);
     this.beatLevel = new SmoothedValue(beatGain(options.mix), LEVEL_RAMP_FRAMES);
     this.duckCurve =
       vocal && this.beat && options.vocalPeaks
@@ -150,7 +154,8 @@ class TrackRenderer implements Renderer {
 
   seek(frame: number): void {
     this.position = frame;
-    for (const value of [this.beatLevel, this.duckDepth, this.duckStart]) value.snap();
+    const { vocalLevel, beatLevel, duckDepth, duckStart } = this;
+    for (const value of [vocalLevel, beatLevel, duckDepth, duckStart]) value.snap();
     if (this.vocal) this.cueVocal(this.vocal);
     if (this.limiter) this.cueLimiter(this.limiter);
   }
@@ -168,6 +173,7 @@ class TrackRenderer implements Renderer {
   }
 
   updateMix(mix: MixSettings): void {
+    this.vocalLevel.setTarget(toGain(mix.vocalTrimDb));
     this.beatLevel.setTarget(beatGain(mix));
     this.duckDepth.setTarget(duckDepth(mix));
     if (!this.hasBeat) return;
@@ -203,10 +209,12 @@ class TrackRenderer implements Renderer {
 
   private addVocal(vocal: VocalTrack, output: AudioBlock, frames: number): void {
     this.playVocal(vocal, frames);
-    output.forEach((channel, index) => {
-      const source = this.vocalOut[Math.min(index, this.vocalOut.length - 1)];
-      for (let i = 0; i < frames; i++) channel[i] += source[i];
-    });
+    for (let i = 0; i < frames; i++) {
+      const level = this.vocalLevel.next();
+      for (let c = 0; c < output.length; c++) {
+        output[c][i] += this.vocalOut[Math.min(c, this.vocalOut.length - 1)][i] * level;
+      }
+    }
   }
 
   private addBeat(beat: FrameSource, output: AudioBlock, frames: number): void {

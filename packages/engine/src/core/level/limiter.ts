@@ -2,12 +2,12 @@ import { createBlock, type AudioBlock } from "../audio";
 import { SAMPLE_RATE } from "../constants";
 import { toGain } from "../decibels";
 import { createSincFilter } from "../sinc-filter";
+import { SmoothedValue } from "../smoothing";
 
-/**
- * -1.4 dB. The limiter can miss up to 0.3 dB of what happens between samples, so this keeps the true
- * peak below -1 dB.
- */
-const CEILING = toGain(-1.4);
+const DEFAULT_CEILING_DB = -1;
+/** The limiter can miss up to 0.3 dB of what happens between samples, so it aims this much lower. */
+const MARGIN_DB = 0.4;
+const GLIDE_FRAMES = 480;
 const LOOK_AHEAD_FRAMES = 240;
 const RELEASE_FRAMES = SAMPLE_RATE / 10;
 
@@ -34,12 +34,19 @@ export class Limiter {
   private readonly history: AudioBlock;
   private readonly lowest = new SlidingMinimum(LOOK_AHEAD_FRAMES + 1);
   private readonly average = new MovingAverage(LOOK_AHEAD_FRAMES);
+  private readonly ceiling: SmoothedValue;
   private lastLoud = -Infinity;
   private released = 1;
   private frame = 0;
 
-  constructor(channels: number) {
+  /** The true peak of what comes out stays below the ceiling. */
+  constructor(channels: number, ceilingDb = DEFAULT_CEILING_DB) {
     this.history = createBlock(channels, 2 * HISTORY_FRAMES);
+    this.ceiling = new SmoothedValue(toGain(ceilingDb - MARGIN_DB), GLIDE_FRAMES);
+  }
+
+  setCeiling(decibels: number): void {
+    this.ceiling.setTarget(toGain(decibels - MARGIN_DB));
   }
 
   /** Works in place. What comes out went in `LIMITER_LATENCY_FRAMES` earlier. */
@@ -61,27 +68,32 @@ export class Limiter {
     for (const channel of this.history) channel.fill(0);
     this.lowest.reset();
     this.average.reset();
+    this.ceiling.snap();
     this.lastLoud = -Infinity;
     this.released = 1;
     this.frame = 0;
   }
 
   private nextGain(): number {
-    const peak = this.peakAt(this.frame - REACH_FRAMES);
-    const lowest = this.lowest.next(peak > CEILING ? CEILING / peak : 1);
+    const ceiling = this.ceiling.next();
+    const peak = this.peakAt(this.frame - REACH_FRAMES, ceiling);
+    const lowest = this.lowest.next(peak > ceiling ? ceiling / peak : 1);
     this.released += (1 - this.released) / RELEASE_FRAMES;
     this.released = Math.min(this.released, lowest);
     // The average gets there in a straight line, which is gentle enough not to be heard.
     return this.average.next(this.released);
   }
 
-  /** The highest point from a frame up to the next one, in any channel. 0 if it is far from loud. */
-  private peakAt(frame: number): number {
+  /**
+   * The highest point from a frame up to the next one, in any channel. 0 if it is far below the
+   * ceiling.
+   */
+  private peakAt(frame: number, ceiling: number): number {
     const first = (frame - REACH_FRAMES + 1) & HISTORY_MASK;
     const at = first + REACH_FRAMES - 1;
     // The curve between samples can only be too high if one of those next to it is high as well.
     for (const channel of this.history) {
-      if (Math.abs(channel[at + 2]) >= CEILING / 2) this.lastLoud = frame + 2;
+      if (Math.abs(channel[at + 2]) >= ceiling / 2) this.lastLoud = frame + 2;
     }
     if (this.lastLoud < frame - 1) return 0;
     let peak = 0;

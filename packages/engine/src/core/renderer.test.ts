@@ -13,7 +13,13 @@ import { NO_VOICE } from "./voice/analysis";
 /** Passes the voice on, a little later. */
 const voiceDelay: ModuleDefinition = { ...testDelay, type: "voice-delay", stage: "voice" };
 const registry = createRegistry([testGain, testDelay, testEcho, testPosition, voiceDelay]);
-const unity: MixSettings = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
+const unity: MixSettings = {
+  vocalOffsetFrames: 0,
+  beatGainDb: 0,
+  beatMuted: false,
+  duckDb: 0,
+  vocalTrimDb: 0,
+};
 
 const build = (options: Partial<RendererOptions>) =>
   createRenderer({
@@ -177,7 +183,7 @@ describe("rendering in pieces", () => {
   const options = {
     vocal: arraySource(noise(20_000, 0.4, 1)),
     beat: arraySource(noise(24_000, 0.4, 2), noise(24_000, 0.4, 3)),
-    mix: { vocalOffsetFrames: -777, beatGainDb: -3, beatMuted: false, duckDb: 0 },
+    mix: { vocalOffsetFrames: -777, beatGainDb: -3, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
     modules: [use("test-gain", { gainDb: 3 }), use("test-delay", { frames: 480 })],
   };
 
@@ -268,6 +274,40 @@ describe("voice effects", () => {
       registry: createRegistry([spy("voice"), spy("sound")]),
     });
     expect(seen).toEqual(["voice", voice, "sound", NO_VOICE]);
+  });
+});
+
+describe("the trim of a preset", () => {
+  const vocal = arraySource(sine(220, 9_600, 0.1));
+  const modules = [use("test-echo", { feedback: 0.3 })];
+  const twice = { ...unity, vocalTrimDb: 20 * Math.log10(2) };
+
+  it("is applied after its effects, and leaves the beat alone", async () => {
+    const beat = arraySource(noise(24_000, 0.1));
+    const [plain] = renderAll(await build({ vocal, modules }));
+    const [trimmed] = renderAll(await build({ vocal, modules, mix: twice }));
+    plain.forEach((value, i) => {
+      expect(trimmed[i]).toBeCloseTo(2 * value, 6);
+    });
+    const both = { vocal, beat, modules };
+    const [mixed] = renderAll(await build({ ...both, mix: twice }));
+    const [beatAlone] = renderAll(await build({ ...both, mix: twice, mode: "beat" }));
+    beatAlone.forEach((value, i) => {
+      expect(mixed[i] - value).toBeCloseTo(trimmed[i], 6);
+    });
+  });
+
+  it("changes smoothly", async () => {
+    const steady = arraySource(new Float32Array(9_600).fill(0.1));
+    const renderer = await build({ vocal: steady });
+    const output = createBlock(1, 9_600);
+    renderer.render([output[0].subarray(0, 4_800)], 4_800);
+    renderer.updateMix(twice);
+    renderer.render([output[0].subarray(4_800)], 4_800);
+    const steps = output[0].map((value, i) => (i > 0 ? Math.abs(value - output[0][i - 1]) : 0));
+    expect(output[0][4_799]).toBeCloseTo(0.1, 6);
+    expect(output[0][9_599]).toBeCloseTo(0.2, 6);
+    expect(loudest(steps)).toBeLessThan(0.001);
   });
 });
 

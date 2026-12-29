@@ -12,9 +12,13 @@ export interface Preset {
   readonly version: 1;
   readonly id: string;
   readonly name: string;
+  /** Makes up for how much louder or quieter the effects make a voice. */
+  readonly trimDb: number;
   /** In processing order. */
   readonly modules: readonly PresetModule[];
 }
+
+const MAX_TRIM_DB = 12;
 
 export class PresetError extends Error {
   override readonly name = "PresetError";
@@ -34,6 +38,7 @@ export function parsePreset(raw: unknown, registry: ModuleRegistry): Preset {
     version: 1,
     id: requireText(raw, "id"),
     name: requireText(raw, "name"),
+    trimDb: parseTrim(raw.trimDb),
     modules,
   };
 }
@@ -65,6 +70,11 @@ function parseModule(raw: unknown, index: number, registry: ModuleRegistry): Pre
     bypass: raw.bypass === true,
     params: resolveParams(definition.params, isRecord(raw.params) ? raw.params : {}),
   };
+}
+
+function parseTrim(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.min(MAX_TRIM_DB, Math.max(-MAX_TRIM_DB, raw));
 }
 
 function requireText(raw: Record<string, unknown>, key: "id" | "name"): string {

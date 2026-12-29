@@ -84,7 +84,7 @@ async function render(options: Partial<RendererOptions>): Promise<Float32Array[]
     vocal: null,
     voice: NO_VOICE,
     beat: null,
-    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 },
+    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
     modules: [],
     registry: effects,
     mode: "mix",

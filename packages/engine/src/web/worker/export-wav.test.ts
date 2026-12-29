@@ -25,7 +25,7 @@ const pcm24Noise = (frames: number, scale: number, seed: number) =>
   noise(frames, scale, seed).map((value) => Math.round(value * 2 ** 23) / 2 ** 23);
 
 const tone = pcm24(50_001);
-const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 };
+const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
 
 interface SetUp {
   vocal?: Float32Array;

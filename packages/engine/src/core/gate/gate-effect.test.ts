@@ -24,7 +24,7 @@ const open = (audio: Float32Array, { params = {}, voice }: GateOptions = {}) =>
     vocal: arraySource(audio),
     voice: voice ?? drain(studyVoice(arraySource(audio))),
     beat: null,
-    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0 },
+    mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
     modules: [use("gate", params)],
     registry: effects,
     mode: "mix",

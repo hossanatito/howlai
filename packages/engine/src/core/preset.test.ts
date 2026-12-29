@@ -9,6 +9,7 @@ const preset = (overrides: object = {}) => ({
   version: 1,
   id: "loud",
   name: "Loud",
+  trimDb: -2,
   modules: [{ type: "test-gain", bypass: false, params: { gainDb: 6 } }],
   ...overrides,
 });
@@ -22,6 +23,15 @@ describe("createRegistry", () => {
 describe("parsePreset", () => {
   it("returns a valid preset unchanged", () => {
     expect(parsePreset(preset(), registry)).toEqual(preset());
+  });
+
+  it("reads a preset without a trim as 0, and keeps a trim within range", () => {
+    const trimOf = (trimDb: unknown) => parsePreset(preset({ trimDb }), registry).trimDb;
+    expect(trimOf(undefined)).toBe(0);
+    expect(trimOf("loud")).toBe(0);
+    expect(trimOf(3.5)).toBe(3.5);
+    expect(trimOf(-40)).toBe(-12);
+    expect(trimOf(40)).toBe(12);
   });
 
   it("fills in what an effect leaves out", () => {

@@ -48,6 +48,24 @@ describe("Limiter", () => {
     expect(peak).toBeLessThan(-1.3);
   });
 
+  it("glides to a new ceiling", () => {
+    const limiter = new Limiter(1);
+    const block = [tone(997, 1, second)];
+    const part = (from: number, to: number) => [block[0].subarray(from, to)];
+    limiter.process(part(0, 24_000), 24_000);
+    limiter.setCeiling(-13);
+    limiter.process(part(24_000, second), 24_000);
+    const peakDb = (from: number, to: number) => 20 * Math.log10(loudest(part(from, to)[0]));
+    expect(peakDb(20_000, 24_000)).toBeCloseTo(-1.4, 0);
+    // The new ceiling is under way within the 5 ms that the limiter looks ahead, and not before.
+    expect(peakDb(24_000, 24_048)).toBeCloseTo(-1.4, 0);
+    expect(peakDb(24_720 + 264, second)).toBeCloseTo(-13.4, 0);
+    const bends = block[0].map((value, i) =>
+      i < 24_000 ? 0 : Math.abs(value - 2 * block[0][i - 1] + block[0][i - 2]),
+    );
+    expect(loudest(bends)).toBeLessThan(0.02);
+  });
+
   it("lets go within half a second", () => {
     const input = tone(997, 0.1, 2 * second);
     input.set(tone(997, 2 * TARGET, second));

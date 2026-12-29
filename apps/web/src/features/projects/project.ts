@@ -4,6 +4,7 @@ import {
   pitchEffect,
   SAMPLE_RATE,
   withSongKey,
+  type Preset,
   type PresetModule,
   type SongKey,
 } from "@howlsai/engine";
@@ -142,26 +143,34 @@ function nameAfter({ name }: Project, title: string): string {
 /** Voice effects are left out while the voice is not known, as they would have to wait for it. */
 export function toRenderSession(project: Project, isVoiceKnown: boolean): RenderSession {
   const { vocal, beat, beatGainDb, beatMuted, duckDb, key } = project;
-  const modules = withSongKey(presetModules(project), key);
+  const preset = presetOf(project);
+  const modules = withSongKey(preset.modules, key);
   return {
     vocal,
     beat,
-    mix: { vocalOffsetFrames: vocalStart(project), beatGainDb, beatMuted, duckDb },
+    mix: {
+      vocalOffsetFrames: vocalStart(project),
+      beatGainDb,
+      beatMuted,
+      duckDb,
+      vocalTrimDb: preset.trimDb,
+    },
     modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };
 }
 
 export function usesVoiceEffects(project: Project): boolean {
-  return presetModules(project).some(isVoiceEffect);
+  return presetOf(project).modules.some(isVoiceEffect);
 }
 
 /** Whether the key of the song makes a difference to how it sounds. */
 export function usesKey(project: Project): boolean {
-  return presetModules(project).some(({ type }) => type === pitchEffect.type);
+  return presetOf(project).modules.some(({ type }) => type === pitchEffect.type);
 }
 
-function presetModules({ presetId }: Project): readonly PresetModule[] {
-  return presets.find(({ id }) => id === presetId)?.modules ?? [];
+/** The untouched vocal if the chosen preset is no longer there. */
+function presetOf({ presetId }: Project): Preset {
+  return presets.find(({ id }) => id === presetId) ?? presets[0];
 }
 
 function isVoiceEffect({ type }: PresetModule): boolean {

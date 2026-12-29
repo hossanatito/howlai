@@ -1,3 +1,4 @@
+import { presets } from "@howlsai/presets";
 import { describe, expect, it } from "vitest";
 import { unmeasured } from "../studio/fakes";
 import {
@@ -102,6 +103,15 @@ describe("project", () => {
     const duckDb = (project: Project) => toRenderSession(project, true).mix.duckDb;
     expect(duckDb(blank)).toBe(3);
     expect(duckDb({ ...blank, duckDb: 0 })).toBe(0);
+  });
+
+  it.each([true, false])("sends the trim of the chosen preset (voice known: %s)", (isKnown) => {
+    const trimOf = (presetId: string) =>
+      toRenderSession({ ...blank, vocal, presetId }, isKnown).mix.vocalTrimDb;
+    const preset = presets.find(({ trimDb }) => trimDb !== 0);
+    expect(trimOf(preset?.id ?? "")).toBe(preset?.trimDb);
+    expect(trimOf("clean")).toBe(0);
+    expect(trimOf("no longer there")).toBe(0);
   });
 
   it("leaves out voice effects while the voice is not known", () => {

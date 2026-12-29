@@ -785,6 +785,7 @@ describe("mixing", () => {
       beatGainDb: -12,
       beatMuted: true,
       duckDb: 6,
+      vocalTrimDb: 0,
     });
     expect(fakes.log).toEqual([]);
     await vi.advanceTimersByTimeAsync(1_000);
