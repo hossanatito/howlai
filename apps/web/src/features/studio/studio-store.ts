@@ -115,8 +115,8 @@ interface Listening {
 interface Spot {
   readonly note: SungNote;
   readonly from: number;
-  /** Whether the original was on before. */
-  readonly keepsOriginal: boolean;
+  /** Whether the original stays on afterwards. */
+  keepsOriginal: boolean;
 }
 
 export interface StudioState {
@@ -813,7 +813,11 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       setTempo: (tempo) => {
         editVoice(withPickedTempo(get().project, tempo));
       },
-      hearOriginal,
+      hearOriginal: (isOn) => {
+        // A spot is always played as it was sung. What was asked for counts after it.
+        if (spot) spot.keepsOriginal = isOn;
+        else hearOriginal(isOn);
+      },
       openPitch: () => {
         if (get().project.vocal) set({ isPitchOpen: true });
       },

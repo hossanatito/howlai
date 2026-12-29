@@ -252,8 +252,6 @@ describe("the notes that were off", () => {
   const first = { count: 20, key: A_MINOR, beatId: "beat" };
   const sung = withOffNotes(withTake(withBeat(blank, beat), vocal, 0, 0), "vocal", first);
   const again = withTake(sung, asset("again", 48_000), 0, 0);
-  const counted = (changes: object) =>
-    withOffNotes(again, "again", { ...first, count: 14, ...changes });
 
   it("are counted for one vocal only", () => {
     expect(sung.vocal?.offNotes).toEqual(first);
@@ -262,8 +260,7 @@ describe("the notes that were off", () => {
 
   it("are those of the take before after another take", () => {
     expect(again.vocal?.offNotes).toBeUndefined();
-    expect(lastCount(again)).toBeNull();
-    expect(lastCount(counted({}))).toBe(20);
+    expect(lastCount(again, A_MINOR)).toBe(20);
     // Nobody looked at the one in between.
     expect(withTake(again, vocal, 0, 0).lastOffNotes).toBeNull();
   });
@@ -273,10 +270,10 @@ describe("the notes that were off", () => {
   });
 
   it("do not compare with those of another key or beat", () => {
-    expect(lastCount(counted({ key: { root: 9, scale: "major" } }))).toBeNull();
-    expect(lastCount(counted({ key: { root: 4, scale: "minor" } }))).toBeNull();
-    expect(lastCount(counted({ key: null }))).toBeNull();
-    expect(lastCount(counted({ beatId: null }))).toBeNull();
+    expect(lastCount(again, { root: 9, scale: "major" })).toBeNull();
+    expect(lastCount(again, { root: 4, scale: "minor" })).toBeNull();
+    expect(lastCount(again, null)).toBeNull();
+    expect(lastCount(withoutBeat(again), A_MINOR)).toBeNull();
   });
 
   it("are not known in a project from before", () => {

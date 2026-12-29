@@ -235,11 +235,11 @@ export function withOffNotes(project: Project, vocalId: string, offNotes: OffNot
   return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, offNotes } } : project;
 }
 
-/** How many notes were off in the take before, if both were compared with the same. */
-export function lastCount({ vocal, lastOffNotes }: Project): number | null {
-  const now = vocal?.offNotes;
-  if (!now || !lastOffNotes) return null;
-  const isComparable = isSameKey(now.key, lastOffNotes.key) && now.beatId === lastOffNotes.beatId;
+/** How many notes were off in the take before, if that was compared with the same key and beat. */
+export function lastCount({ beat, lastOffNotes }: Project, key: SongKey | null): number | null {
+  if (!lastOffNotes) return null;
+  const isComparable =
+    isSameKey(key, lastOffNotes.key) && (beat?.id ?? null) === lastOffNotes.beatId;
   return isComparable ? lastOffNotes.count : null;
 }
 

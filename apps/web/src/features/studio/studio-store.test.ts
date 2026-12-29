@@ -1626,6 +1626,26 @@ describe("the notes that were sung", () => {
       expect(state()).toMatchObject({ playingSpot: null, hearsOriginal: true });
     });
 
+    it("stay as they were sung when the button for the original is let go", async () => {
+      await openSung();
+      state().playSpot(note);
+      state().hearOriginal(false);
+      expect(state()).toMatchObject({ playingSpot: note, hearsOriginal: true });
+      expect(playsOriginal()).toBe(true);
+      fakes.stopPlayback(300_000);
+      expect(state().hearsOriginal).toBe(false);
+    });
+
+    it("leave the original off if it was switched off meanwhile", async () => {
+      await openSung();
+      state().hearOriginal(true);
+      state().playSpot(note);
+      state().hearOriginal(false);
+      expect(state().hearsOriginal).toBe(true);
+      fakes.stopPlayback(300_000);
+      expect(state()).toMatchObject({ playingSpot: null, hearsOriginal: false });
+    });
+
     it("are over when they cannot be played", async () => {
       await openSung();
       fakes.player.play.mockRejectedValueOnce(new EngineError("asset-missing"));

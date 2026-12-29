@@ -62,7 +62,7 @@ function comparisonText(key: SongKey | null): string {
 
 function Verdict({ onRetry }: { onRetry: () => void }) {
   const singing = useStudio((state) => state.singing);
-  const last = useStudio((state) => lastCount(state.project));
+  const last = useStudio((state) => lastCount(state.project, pitchReference(state.project).key));
   const voice = useStudio((state) => state.voice);
   const hasNoSinging = useStudio((state) => state.hasNoSinging);
   const studyVoice = useStudio((state) => state.studyVoice);

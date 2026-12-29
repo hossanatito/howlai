@@ -197,9 +197,11 @@ test("controls that do nothing right now cannot be set", async ({ studio }) => {
   await expect(slider("Harmony 1 level")).toBeEnabled();
   await expect(slider("Harmony 2 level")).toBeDisabled();
   await expect(slider("Speed")).toBeEnabled();
+  await expect(slider("Keep vibrato")).toBeEnabled();
   await expect(slider("Buzz")).toBeDisabled();
   await pitch.getByRole("switch", { name: "Robot voice" }).click();
   await expect(slider("Speed")).toBeDisabled();
+  await expect(slider("Keep vibrato")).toBeDisabled();
   await expect(slider("Buzz")).toBeEnabled();
   // The key belongs to the song, and has its own menu.
   await expect(pitch.getByRole("combobox")).toHaveCount(3);
