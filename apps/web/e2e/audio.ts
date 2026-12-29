@@ -173,3 +173,58 @@ export function purity(sound: Float32Array, frequency: number, sampleRate: numbe
   const power = sound.reduce((sum, sample) => sum + sample ** 2, 0) / sound.length;
   return strength(sound, frequency, sampleRate) / Math.sqrt(2 * power);
 }
+
+interface BeatOptions {
+  /** The root of the key as a MIDI note between 33 and 44, where a bass is. */
+  readonly root: number;
+  readonly scale: "major" | "minor";
+  readonly tempo: number;
+  /** How far from concert pitch it is. */
+  readonly cents?: number;
+}
+
+/** The chords of a verse, a bar each, as steps above the root. */
+const CHORDS = {
+  minor: [
+    [0, 3, 7],
+    [5, 8, 12],
+    [7, 10, 14],
+    [0, 3, 7],
+  ],
+  major: [
+    [0, 4, 7],
+    [5, 9, 12],
+    [7, 11, 14],
+    [0, 4, 7],
+  ],
+};
+
+/** A plain beat: a drum on every beat, a click in between, a bass, and one chord per bar. */
+export function beat(
+  seconds: number,
+  { root, scale, tempo, cents = 0 }: BeatOptions,
+  sampleRate: number,
+): Float32Array {
+  const beatFrames = (60 / tempo) * sampleRate;
+  const tones = (frame: number, notes: readonly number[]) =>
+    notes.reduce((sum, note) => {
+      const turn = (2 * Math.PI * toHz(note + cents / 100) * frame) / sampleRate;
+      return sum + Math.sin(turn) + 0.4 * Math.sin(2 * turn);
+    }, 0);
+  return Float32Array.from({ length: Math.round(seconds * sampleRate) }, (_, frame) => {
+    const beats = frame / beatFrames;
+    const chord = CHORDS[scale][Math.floor(beats / 4) % 4];
+    const sinceBeat = ((beats % 1) * beatFrames) / sampleRate;
+    const sinceHalf = (((beats + 0.5) % 1) * beatFrames) / sampleRate;
+    const drum = Math.exp(-14 * sinceBeat) * Math.sin(2 * Math.PI * 55 * sinceBeat);
+    const click = Math.exp(-120 * sinceHalf) * Math.sin(2 * Math.PI * 6_000 * sinceHalf);
+    // Fades in and out, so that a change of chords does not click.
+    const swell = Math.min(1, 20 * (beats % 4), 20 * (4 - (beats % 4)));
+    const bass = tones(frame, [root + chord[0]]);
+    const pad = tones(
+      frame,
+      chord.map((step) => root + 24 + step),
+    );
+    return 0.4 * drum + 0.1 * click + swell * (0.12 * bass + 0.04 * pad);
+  });
+}

@@ -7,5 +7,5 @@
     // Typed-array loops index within known bounds everywhere in this package.
     "noUncheckedIndexedAccess": false
   },
-  "include": ["src/web/*.ts", "src/testing/**/*.ts", "src/**/*.test.ts"]
+  "include": ["vitest.config.ts", "src/web/*.ts", "src/testing/**/*.ts", "src/**/*.test.ts"]
 }

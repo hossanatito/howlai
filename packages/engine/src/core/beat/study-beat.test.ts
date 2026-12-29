@@ -50,7 +50,7 @@ describe("a study of a beat", () => {
     expect(study(noise(15 * SAMPLE_RATE))).toMatchObject(UNKNOWN);
   });
 
-  it("copes with a voice alone", { timeout: 30_000 }, () => {
+  it("copes with a voice alone", () => {
     const voice = sing(new Float32Array(2_200).fill(220));
     expect(study(voice, voice).tempo).toBeNull();
   });
@@ -59,15 +59,21 @@ describe("a study of a beat", () => {
     const minute = madeBeat("pop", 60, { key: A_MINOR, tempo: 104 })[0];
     const song = new Float32Array(8 * minute.length);
     for (let i = 0; i < 8; i++) song.set(minute, i * minute.length);
-    const steps = studyBeat(arraySource(song));
-    const times: number[] = [];
-    for (let isDone = false; !isDone;) {
-      const start = performance.now();
-      isDone = steps.next().done === true;
-      times.push(performance.now() - start);
-    }
-    // Playback is 160 ms ahead. One step may be slow for other reasons.
-    expect(times.sort((a, b) => b - a)[1]).toBeLessThan(60);
+    const timed = () => {
+      const steps = studyBeat(arraySource(song));
+      const times: number[] = [];
+      for (let isDone = false; !isDone;) {
+        const start = performance.now();
+        isDone = steps.next().done === true;
+        times.push(performance.now() - start);
+      }
+      return times;
+    };
+    // A step is only slow by itself if it is slow both times.
+    const [first, second] = [timed(), timed()];
+    const slowest = Math.max(...first.map((time, i) => Math.min(time, second[i])));
+    // Playback is 160 ms ahead.
+    expect(slowest).toBeLessThan(60);
   });
 
   it("tells how far it is, and never goes back", () => {

@@ -1,4 +1,4 @@
-import type { Response } from "@playwright/test";
+import type { Request } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { likeness, song, writeWav } from "./audio";
 import { decode } from "./output";
@@ -108,14 +108,15 @@ test("an MP3 sounds like the WAV of the same song", async ({ studio, page }) => 
 });
 
 test("the MP3 maker is loaded with the first MP3, not before", async ({ page, studio }) => {
-  const scripts: Response[] = [];
-  page.context().on("response", (response) => {
-    if (response.url().endsWith(".js")) scripts.push(response);
+  const scripts: Request[] = [];
+  // Only once it is all there. One that a new page cuts off never gets a size.
+  page.context().on("requestfinished", (request) => {
+    if (request.url().endsWith(".js")) scripts.push(request);
   });
   const timesLoaded = async () => {
     const texts = await Promise.all(
       scripts.map(async (script) => {
-        const { responseBodySize } = await script.request().sizes();
+        const { responseBodySize } = await script.sizes();
         // What the browser still has from last time comes without a body.
         return responseBodySize > 0 ? (await page.request.get(script.url())).text() : "";
       }),
@@ -228,6 +229,8 @@ for (const [what, file, text] of [
   test(`${what} is refused and changes nothing`, async ({ studio, page }) => {
     const vocal = writeWav({ sampleRate: RATE, bitDepth: 24, channels: [original] });
     await studio.upload("Upload vocal", wavUpload("Hook.wav", vocal));
+    // Its key is saved a moment later.
+    await expect.poll(async () => (await studio.stored()).vocal?.sungKey).toBeNull();
     const before = await studio.stored();
     await studio.pick("Upload vocal", file);
     await studio.button("Replace vocal").click();

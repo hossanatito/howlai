@@ -3,6 +3,10 @@
 A vocal studio in the browser. Record or upload a vocal, process it, export it. Audio never leaves
 the device.
 
+The studio listens to every beat by itself. It hears the key, the tempo and how far the beat is from
+concert pitch, so that tuning, harmonies and echoes follow. Without a beat it hears the key of the
+singing. When it is not sure it says so, and whatever you pick yourself always wins.
+
 ## Run it
 
 Needs Node 22 and pnpm 10 (`corepack enable`).

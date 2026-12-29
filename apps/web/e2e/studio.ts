@@ -26,6 +26,7 @@ export class Studio {
   readonly sound = (name: string) => this.page.getByRole("radio", { name, exact: true });
   readonly pack = (name: Pack) => this.page.getByRole("tab", { name });
   readonly menu = (name: string) => this.page.getByRole("combobox", { name, exact: true });
+  readonly tempo = () => this.page.getByRole("textbox", { name: "Tempo" });
   readonly voiceStatus = () => this.page.getByText("Getting to know your voice");
 
   async open(): Promise<void> {
@@ -42,6 +43,27 @@ export class Studio {
   async upload(button: "Upload vocal" | "Add beat", file: Upload): Promise<void> {
     await this.pick(button, file);
     await expect(this.button("Record")).toBeEnabled();
+  }
+
+  /** Adds a beat, or changes it, and waits until the studio has listened to it. */
+  async addBeat(file: Upload): Promise<void> {
+    const isFirst = await this.button("Add beat").isVisible();
+    const before = isFirst ? undefined : (await this.stored()).beat?.id;
+    await this.pick(isFirst ? "Add beat" : "Change beat", file);
+    // Until there is audio, nothing is stored.
+    await this.page.waitForURL(/project=/);
+    const isHeard = async () => {
+      const { beat } = await this.stored();
+      return beat?.id !== before && beat?.study !== undefined;
+    };
+    await expect.poll(isHeard).toBe(true);
+  }
+
+  /** The key in the menus, as in "A minor". */
+  async key(): Promise<string> {
+    const root = await this.menu("Key").locator("option:checked").textContent();
+    const scale = this.menu("Scale");
+    return (await scale.isVisible()) ? `${root} ${await scale.inputValue()}` : `${root}`;
   }
 
   /** Opens the pack that a sound is in, and taps its card. */

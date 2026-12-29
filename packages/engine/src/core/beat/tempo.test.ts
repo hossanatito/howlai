@@ -46,7 +46,7 @@ describe("the tempo of a beat", () => {
     expect(errorOf(heard?.tempo ?? 0, tempo)).toBeLessThan(5e-4);
   });
 
-  it("fits the last beat as well as the first", { timeout: 30_000 }, () => {
+  it("fits the last beat as well as the first", () => {
     const seconds = 300;
     const heard = tempoOf(beat("pop", seconds, 103.7));
     expect(errorOf(heard?.tempo ?? 0, 103.7) * seconds).toBeLessThan(0.02);
