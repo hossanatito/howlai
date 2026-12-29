@@ -14,9 +14,11 @@ import { presets } from "./index";
 
 /** How loud a take is before its preset, unless it is so quiet that the most boost there is falls short. */
 const UNTOUCHED_LUFS = -16;
+/** The time to render and measure one sound on one song, with other tests running beside it. */
+const SOUND_MS = 8_000;
 
 describe.skipIf(realVocals.length === 0)("presets on real singing", () => {
-  it.each(realVocals)("%s", { timeout: 60_000 }, async (name) => {
+  it.each(realVocals)("%s", { timeout: presets.length * SOUND_MS }, async (name) => {
     const take = readRealVocal(name);
     const vocal = arraySource(take);
     const voice = drain(studyVoice(vocal));
