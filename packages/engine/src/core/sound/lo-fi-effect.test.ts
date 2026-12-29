@@ -96,8 +96,8 @@ it("bends the pitch only a little when its settings change", async () => {
   processor.reset(0);
   const output = new Float32Array(tone.length);
   for (let from = 0; from < tone.length; from += 480) {
-    // By now, the wobble is as far as it gets.
-    if (from === 16_800) processor.setParams({ rateHz: 48_000, wobble: 100, noise: 0 });
+    // The wobble is about to be as early as it gets, so the sound has to catch up.
+    if (from === 51_360) processor.setParams({ rateHz: 48_000, wobble: 100, noise: 0 });
     processor.process([tone.subarray(from)], [output.subarray(from)], 480);
   }
   // The faster it is read, the steeper the tone gets.
