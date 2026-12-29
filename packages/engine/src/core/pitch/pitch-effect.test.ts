@@ -20,7 +20,7 @@ import type { ParamValues } from "../params";
 import { createRenderer, type Renderer } from "../renderer";
 import { studyVoice } from "../voice/study";
 import { KEY_NAMES } from "./melody";
-import { pitchEffect, withSongKey } from "./pitch-effect";
+import { pitchEffect, songKeyUse, withSongKey } from "./pitch-effect";
 import { robotNote } from "./robot";
 
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
@@ -580,5 +580,28 @@ describe("withSongKey", () => {
   it("asks for the nearest note when the song has no key", () => {
     const keyed = withSongKey(modules, { root: 9, scale: "minor" });
     expect(withSongKey(keyed, null)[0].params).toMatchObject({ root: "nearest" });
+  });
+});
+
+describe("songKeyUse", () => {
+  it.each([
+    ["nothing at all", undefined, "none"],
+    ["tuning", {}, "notes"],
+    ["tuning by nothing", { amount: 0, shift: -12 }, "none"],
+    ["a robot on the key", { robot: true }, "notes"],
+    ["a robot on its own note", { robot: true, robotNote: "A" }, "none"],
+    ["a third", { harmony1: "third above" }, "harmony"],
+    ["a sixth without tuning", { amount: 0, harmony2: "sixth below" }, "harmony"],
+    ["an octave", { harmony1: "octave below" }, "notes"],
+    // It sings the notes that the singer most likely meant, which depends on the key.
+    ["an octave without tuning", { amount: 0, harmony1: "octave below" }, "notes"],
+  ])("with %s", (_, params, expected) => {
+    expect(songKeyUse([use(testGain.type), ...(params ? [use("pitch", params)] : [])])).toBe(
+      expected,
+    );
+  });
+
+  it("does not count an effect that is switched off", () => {
+    expect(songKeyUse([{ ...use("pitch"), bypass: true }])).toBe("none");
   });
 });

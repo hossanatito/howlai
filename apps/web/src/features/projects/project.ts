@@ -1,9 +1,10 @@
 import {
   effects,
   MAX_NUDGE_MS,
-  pitchEffect,
   SAMPLE_RATE,
+  songKeyUse,
   withSongKey,
+  type KeyUse,
   type Preset,
   type PresetModule,
   type SongKey,
@@ -163,9 +164,9 @@ export function usesVoiceEffects(project: Project): boolean {
   return presetOf(project).modules.some(isVoiceEffect);
 }
 
-/** Whether the key of the song makes a difference to how it sounds. */
-export function usesKey(project: Project): boolean {
-  return presetOf(project).modules.some(({ type }) => type === pitchEffect.type);
+/** What the chosen preset uses the key of the song for. */
+export function keyUse(project: Project): KeyUse {
+  return songKeyUse(presetOf(project).modules);
 }
 
 /** The untouched vocal if the chosen preset is no longer there. */

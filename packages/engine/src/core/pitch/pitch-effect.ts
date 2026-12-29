@@ -2,11 +2,11 @@ import type { AudioBlock } from "../audio";
 import { createBlock } from "../audio";
 import { toGain } from "../decibels";
 import type { ModuleDefinition, ModuleProcessor, ProcessContext } from "../module";
-import type { ParamSpec, ParamValues } from "../params";
+import { resolveParams, type ParamSpec, type ParamValues } from "../params";
 import type { PresetModule } from "../preset";
 import { SmoothedValue } from "../smoothing";
 import type { VoiceAnalysis } from "../voice/analysis";
-import { harmonyNotes, INTERVALS, type Interval } from "./harmony";
+import { followsKey, harmonyNotes, INTERVALS, type Interval } from "./harmony";
 import { chooseNotes, KEY_NAMES, toHz, type SongKey } from "./melody";
 import {
   SHIFTER_LATENCY_FRAMES,
@@ -248,4 +248,24 @@ export function withSongKey(
       ? { ...module, params: { ...module.params, ...params } }
       : module,
   );
+}
+
+/** What the key of a song is good for: nothing, the notes that are sung, or also harmonies. */
+export type KeyUse = "none" | "notes" | "harmony";
+
+/** What these effects use the key of the song for. */
+export function songKeyUse(modules: readonly PresetModule[]): KeyUse {
+  const uses = modules
+    .filter(({ type, bypass }) => type === pitchEffect.type && !bypass)
+    .map(({ params }) => keyUseOf(resolveParams(pitchEffect.params, params)));
+  return uses.find((use) => use === "harmony") ?? uses.find((use) => use === "notes") ?? "none";
+}
+
+function keyUseOf(values: ParamValues): KeyUse {
+  const intervals = HARMONIES.map(({ name }) => values[name] as Interval);
+  if (intervals.some(followsKey)) return "harmony";
+  if (values.robot === true) return values.robotNote === ROOT_OF_KEY ? "notes" : "none";
+  // Even without tuning, an octave sings the notes that were most likely meant.
+  const singsAlong = intervals.some((interval) => interval !== "off");
+  return singsAlong || Number(values.amount) > 0 ? "notes" : "none";
 }

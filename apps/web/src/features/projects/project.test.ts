@@ -4,6 +4,7 @@ import { unmeasured } from "../studio/fakes";
 import {
   assetIdsOf,
   createProject,
+  keyUse,
   lengthInFrames,
   toRenderSession,
   withBeat,
@@ -92,6 +93,16 @@ describe("project", () => {
     const params = (from: Project) => toRenderSession(from, true).modules[0].params;
     expect(params(inKey)).toMatchObject({ speedMs: 0, root: "A", scale: "minor" });
     expect(params(project)).toMatchObject({ speedMs: 0, root: "nearest" });
+  });
+
+  it("knows what the chosen preset uses the key for", () => {
+    const useOf = (presetId: string) => keyUse({ ...blank, vocal, presetId });
+    expect(["clean", "hard-tune", "worship-harmony", "no longer there"].map(useOf)).toEqual([
+      "none",
+      "notes",
+      "harmony",
+      "none",
+    ]);
   });
 
   it("tells the engine how loud both tracks are", () => {

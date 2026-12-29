@@ -1,5 +1,6 @@
+import { useId } from "react";
 import { Select } from "@/components/ui/select";
-import { usesKey } from "../projects/project";
+import { keyUse } from "../projects/project";
 import { useStudio } from "./studio-context";
 
 const NEAREST_NOTE = "nearest";
@@ -20,20 +21,23 @@ const KEYS = [
   "B",
 ];
 
-/** The key to tune to. Only shown when the sound tunes. */
+/** The key of the song. Only shown when the sound uses it. */
 export function KeyMenu() {
-  const isUsed = useStudio((state) => usesKey(state.project));
+  const use = useStudio((state) => keyUse(state.project));
   const key = useStudio((state) => state.project.key);
   const isIdle = useStudio((state) => state.phase === "idle");
   const setKey = useStudio((state) => state.setKey);
+  const hintId = useId();
+  const needsKey = use === "harmony" && key === null;
 
-  if (!isUsed) return null;
+  if (use === "none") return null;
   return (
     <div className="flex flex-wrap gap-x-6 gap-y-3">
       <label className="flex items-center gap-3">
         Key
         <Select
           value={key?.root ?? NEAREST_NOTE}
+          aria-describedby={needsKey ? hintId : undefined}
           disabled={!isIdle}
           onChange={({ target: { value } }) => {
             const scale = key?.scale ?? "major";
@@ -62,6 +66,12 @@ export function KeyMenu() {
             <option value="minor">Minor</option>
           </Select>
         </label>
+      )}
+      {needsKey && (
+        <p id={hintId} className="max-w-md basis-full text-muted-foreground">
+          Pick a key and the harmonies sing thirds and sixths. Until then they sing a fifth above
+          and an octave below.
+        </p>
       )}
     </div>
   );

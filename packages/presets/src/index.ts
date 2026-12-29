@@ -19,20 +19,41 @@ const trapSound: readonly PresetModule[] = [
   effect("reverb", { size: 15, seconds: 0.7, preDelayMs: 10, brightness: 60, mix: 17 }),
 ];
 
+/** Keeps loud and soft words together. */
+const evenOut = effect("compressor", { thresholdDb: -22, ratio: 3, attackMs: 10, releaseMs: 120 });
+
+/** What the two worship sounds have in common. The first one also gets echoes. */
+const worship = {
+  tone: effect("eq", {
+    lowCutHz: 90,
+    lowShelfHz: 200,
+    lowShelfDb: -1.5,
+    bell2Hz: 3_000,
+    bell2Db: 1.5,
+    bell2Q: 0.8,
+    highShelfHz: 10_000,
+    highShelfDb: 3,
+  }),
+  density: effect("compressor", { thresholdDb: -22, ratio: 3, attackMs: 10, releaseMs: 160 }),
+  consonants: effect("de-esser", { amount: 50 }),
+  hall: effect("reverb", { size: 85, seconds: 3, preDelayMs: 35, brightness: 45, mix: 50 }),
+};
+
 /**
  * In the order the studio shows them. Projects refer to them by `id`, so an id never changes. The
  * trims are the median of what 35 sung songs needed to stay as loud as they were.
  */
 export const presets: readonly Preset[] = [
   { version: 1, id: "clean", name: "Original", trimDb: 0, modules: [] },
-  { version: 1, id: "soft-tune", name: "Soft Tune", trimDb: 0, modules: [tune({ speedMs: 80 })] },
-  { version: 1, id: "hard-tune", name: "Hard Tune", trimDb: 0, modules: [tune({ speedMs: 0 })] },
+  { version: 1, id: "soft-tune", name: "Soft Tune", trimDb: 0.1, modules: [tune({ speedMs: 80 })] },
+  { version: 1, id: "hard-tune", name: "Hard Tune", trimDb: 0.2, modules: [tune({ speedMs: 0 })] },
   {
     version: 1,
     id: "natural",
     name: "Natural",
     trimDb: 0.3,
     modules: [
+      effect("cleanup", { amount: 9 }),
       effect("gate", { sensitivityDb: 12, depthDb: 12 }),
       effect("eq", {
         lowCutHz: 80,
@@ -51,7 +72,11 @@ export const presets: readonly Preset[] = [
     id: "trap-upfront",
     name: "Trap Upfront",
     trimDb: -0.5,
-    modules: [effect("gate", { sensitivityDb: 12, depthDb: 18 }), ...trapSound],
+    modules: [
+      effect("cleanup", { amount: 9 }),
+      effect("gate", { sensitivityDb: 12, depthDb: 18 }),
+      ...trapSound,
+    ],
   },
   {
     version: 1,
@@ -59,21 +84,13 @@ export const presets: readonly Preset[] = [
     name: "Worship Hall",
     trimDb: -2.1,
     modules: [
+      effect("cleanup", { amount: 9 }),
       effect("gate", { sensitivityDb: 12, depthDb: 12 }),
-      effect("eq", {
-        lowCutHz: 90,
-        lowShelfHz: 200,
-        lowShelfDb: -1.5,
-        bell2Hz: 3_000,
-        bell2Db: 1.5,
-        bell2Q: 0.8,
-        highShelfHz: 10_000,
-        highShelfDb: 3,
-      }),
-      effect("compressor", { thresholdDb: -22, ratio: 3, attackMs: 10, releaseMs: 160 }),
-      effect("de-esser", { amount: 50 }),
+      worship.tone,
+      worship.density,
+      worship.consonants,
       effect("delay", { timeMs: 380, feedback: 35, brightness: 40, mix: 16 }),
-      effect("reverb", { size: 85, seconds: 3, preDelayMs: 35, brightness: 45, mix: 50 }),
+      worship.hall,
     ],
   },
   {
@@ -88,11 +105,108 @@ export const presets: readonly Preset[] = [
       effect("limiter", { ceilingDb: -4 }),
     ],
   },
+  {
+    version: 1,
+    id: "worship-harmony",
+    name: "Worship Harmony",
+    trimDb: -1.9,
+    modules: [
+      effect("cleanup", { amount: 9 }),
+      effect("gate", { sensitivityDb: 12, depthDb: 12 }),
+      tune({
+        speedMs: 80,
+        harmony1: "third above",
+        harmony1Db: -6,
+        harmony1Side: -60,
+        harmony2: "sixth below",
+        harmony2Db: -6,
+        harmony2Side: 60,
+      }),
+      worship.tone,
+      worship.density,
+      worship.consonants,
+      worship.hall,
+    ],
+  },
+  {
+    version: 1,
+    id: "robot",
+    name: "Robot",
+    trimDb: 0.9,
+    modules: [
+      effect("gate", { sensitivityDb: 12, depthDb: 18 }),
+      effect("pitch", { robot: true, robotNote: "key", buzz: 60 }),
+      effect("eq", { lowCutHz: 120, bell2Hz: 3_000, bell2Db: 3 }),
+      effect("compressor", { thresholdDb: -24, ratio: 4, attackMs: 5, releaseMs: 100 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "telephone",
+    name: "Telephone",
+    trimDb: -0.1,
+    modules: [
+      effect("eq", {
+        lowCutHz: 400,
+        bell2Hz: 1_500,
+        bell2Db: 6,
+        bell2Q: 0.7,
+        highShelfHz: 3_500,
+        highShelfDb: -12,
+      }),
+      effect("saturation", { drive: 12, toneHz: 3_000, mix: 100 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "lo-fi-tape",
+    name: "Lo-fi Tape",
+    trimDb: 0.5,
+    modules: [
+      effect("eq", { lowCutHz: 100, highShelfHz: 6_000, highShelfDb: -4 }),
+      effect("saturation", { drive: 8, toneHz: 8_000, mix: 60 }),
+      effect("lo-fi", { rateHz: 16_000, wobble: 40, noise: 30 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "deep-voice",
+    name: "Deep Voice",
+    trimDb: 2.4,
+    modules: [
+      effect("pitch", { amount: 0, shift: -12, formant: -3 }),
+      effect("eq", { lowCutHz: 40 }),
+      evenOut,
+    ],
+  },
+  {
+    version: 1,
+    id: "helium",
+    name: "Helium",
+    trimDb: -0.2,
+    modules: [
+      effect("pitch", { amount: 0, shift: 12, formant: 6 }),
+      evenOut,
+      effect("de-esser", { amount: 50 }),
+    ],
+  },
+  {
+    version: 1,
+    id: "octave-twins",
+    name: "Octave Twins",
+    trimDb: 0.2,
+    modules: [
+      effect("gate", { sensitivityDb: 12, depthDb: 12 }),
+      tune({ speedMs: 80, harmony1: "octave below", harmony1Db: -3, harmony1Side: 0 }),
+      effect("doubler", { width: 100, drift: 50, level: 45 }),
+      evenOut,
+    ],
+  },
 ];
 
 /** The key is left open here: it belongs to the song. */
-function tune({ speedMs }: { speedMs: number }): PresetModule {
-  return effect("pitch", { speedMs, amount: 100, root: "nearest", scale: "major" });
+function tune(params: ParamValues): PresetModule {
+  return effect("pitch", { amount: 100, root: "nearest", scale: "major", ...params });
 }
 
 /** What is not given stays at the effect's default. */

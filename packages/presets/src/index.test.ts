@@ -1,4 +1,4 @@
-import { effects, parsePreset, studyVoice, type AudioBlock } from "@howlsai/engine";
+import { effects, parsePreset, songKeyUse, studyVoice, type AudioBlock } from "@howlsai/engine";
 import { arraySource, drain, renderSong, sing } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
 import { presets } from "./index";
@@ -20,6 +20,28 @@ describe("presets", () => {
 
   it("start with the untouched vocal", () => {
     expect(presets[0]).toMatchObject({ id: "clean", modules: [], trimDb: 0 });
+  });
+
+  it("use the key of the song where they should", () => {
+    const uses = Object.fromEntries(
+      presets.map(({ name, modules }) => [name, songKeyUse(modules)]),
+    );
+    expect(uses).toEqual({
+      Original: "none",
+      "Soft Tune": "notes",
+      "Hard Tune": "notes",
+      Natural: "none",
+      "Trap Upfront": "none",
+      "Worship Hall": "none",
+      "Trap Snap": "notes",
+      "Worship Harmony": "harmony",
+      Robot: "notes",
+      Telephone: "none",
+      "Lo-fi Tape": "none",
+      "Deep Voice": "none",
+      Helium: "none",
+      "Octave Twins": "notes",
+    });
   });
 
   it("make use of every effect", () => {

@@ -13,7 +13,7 @@ export * from "./params";
 export * from "./peaks";
 export { INTERVALS, type Interval } from "./pitch/harmony";
 export type { SongKey } from "./pitch/melody";
-export { pitchEffect, withSongKey } from "./pitch/pitch-effect";
+export { songKeyUse, withSongKey, type KeyUse } from "./pitch/pitch-effect";
 export * from "./preset";
 export * from "./renderer";
 export * from "./resampler";

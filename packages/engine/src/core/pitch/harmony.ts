@@ -19,6 +19,11 @@ const STEPS = {
 export type Interval = keyof typeof STEPS;
 export const INTERVALS = Object.keys(STEPS) as Interval[];
 
+/** Whether this interval is larger for some notes of a key than for others. */
+export function followsKey(interval: Interval): boolean {
+  return interval !== "off" && !isOctave(STEPS[interval]);
+}
+
 /**
  * The notes of a second voice that sings along with a melody; 0 where nothing is sung. In a key its
  * distance changes from note to note, so that it never leaves the key. Without one, only a fifth above
@@ -32,9 +37,13 @@ export function harmonyNotes(
   return notes.map((note) => (note === 0 ? 0 : note + distanceFrom(note, STEPS[interval], key)));
 }
 
+function isOctave(steps: number): boolean {
+  return Math.abs(steps) === SCALES.major.length;
+}
+
 function distanceFrom(note: number, steps: number, key: SongKey | null): number {
-  const isOctave = Math.abs(steps) === SCALES.major.length;
-  if (isOctave || !key) return steps > 0 && !isOctave ? FIFTH : Math.sign(steps) * OCTAVE;
+  if (isOctave(steps) || !key)
+    return steps > 0 && !isOctave(steps) ? FIFTH : Math.sign(steps) * OCTAVE;
   const scale = SCALES[key.scale];
   const aboveRoot = (note - key.root + OCTAVE) % OCTAVE;
   // For a note that is not in the key, the one below it.
