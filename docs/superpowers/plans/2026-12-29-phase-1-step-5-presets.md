@@ -66,7 +66,7 @@
 
 ## Review Focus
 
-1. A take that stops in the middle of a loud note, with a far echo into a large hall: the end fades out and is not cut off, and the file is as long as the studio says. (Task 1)
+1. A take that stops in the middle of a loud note, with a far echo into a large hall: the end fades out and is not cut off. (Task 1)
 2. Rap, whispers or a noisy take where no note is found, on a tuned sound: the tuning leaves the words alone, and every tuned sound still works. (Task 2)
 3. A project that used Soft Tune or Hard Tune, with changes to it: it opens with Original, and its changes to other cards are still there. (Task 2)
 4. Eight cards in one pack on a 360 px phone: the last one can be reached by finger and keyboard, and is in sight after a reload. (Task 2)
@@ -128,7 +128,7 @@ it.each(["an echo a second late into a hall", "echoes and a hall that fade alike
 ```
 
 - [ ] Run: `cd packages/engine && npx vitest run src/core`. Expected: PASS, and `git status` shows no golden file.
-- [ ] Browser test in `e2e/presets.spec.ts`: `test("a song ends soon after its last echo")`. Worship Hall on a 3 s take: the WAV is as long as the studio says to the second, and less than 5.5 s longer than the take.
+- [ ] Browser test in `e2e/presets.spec.ts`: `test("a song ends soon after its last echo")`. Worship Hall on a 3 s take: the WAV is 4.5 to 5.5 s longer than the take. (The studio's timeline shows the takes, without what rings on.)
 - [ ] Commit: `fix(engine): songs end when their longest echo has faded`
 
 ---
