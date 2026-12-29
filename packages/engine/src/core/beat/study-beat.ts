@@ -12,6 +12,8 @@ const STEP_FRAMES = SAMPLE_RATE / 4;
 const LISTENING_SHARE = 0.95;
 
 const SURE_OF_TUNING = 0.05;
+/** The ring of drums reaches 0.295, so without a key it takes more. */
+const SURE_WITHOUT_KEY = 0.3;
 /** Nobody hears less than this, and measuring is not much more exact. */
 const MIN_CENTS = 10;
 
@@ -34,6 +36,15 @@ export interface BeatStudy {
     readonly tuning: number;
     readonly firstBeat: number;
   };
+}
+
+type BeatPitch = Pick<BeatStudy, "key"> & {
+  readonly sureness: Pick<BeatStudy["sureness"], "tuning">;
+};
+
+/** Whether the pitch of a beat is clear enough to tune a voice to. */
+export function isSureOfTuning({ key, sureness }: BeatPitch): boolean {
+  return sureness.tuning > (key ? SURE_OF_TUNING : SURE_WITHOUT_KEY);
 }
 
 /** Listens to a whole beat. Yields progress from 0 to 1. */
@@ -61,13 +72,12 @@ export function* studyBeat(source: FrameSource): Generator<number, BeatStudy, vo
 }
 
 function studyNotes(notes: HeldNotes) {
-  const { key, sureness, isSure } = findKey(notes);
+  const found = findKey(notes);
+  const key = found.isSure ? found.key : null;
+  const sureness = { key: found.sureness, tuning: notes.tuningSureness };
   const cents = Math.round(notes.tuningCents);
-  const isOff = notes.tuningSureness > SURE_OF_TUNING && Math.abs(cents) >= MIN_CENTS;
-  return {
-    facts: { key: isSure ? key : null, likelyKey: key, tuningCents: isOff ? cents : 0 },
-    sureness: { key: sureness, tuning: notes.tuningSureness },
-  };
+  const isOff = isSureOfTuning({ key, sureness }) && Math.abs(cents) >= MIN_CENTS;
+  return { facts: { key, likelyKey: found.key, tuningCents: isOff ? cents : 0 }, sureness };
 }
 
 function* studyOnsets(onsets: Float32Array) {

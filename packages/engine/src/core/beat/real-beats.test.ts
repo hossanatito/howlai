@@ -67,6 +67,11 @@ describe.skipIf(realBeats.length === 0)("real beats", { timeout: 1_200_000 }, ()
     expect(sure.length).toBeLessThanOrEqual(2);
   });
 
+  it("never tunes a voice to drums", () => {
+    const tuned = listenTo("drums").filter(({ study }) => study.tuningCents !== 0);
+    expect(tuned.map(({ name }) => name)).toEqual([]);
+  });
+
   it("studies ten minutes in 20 seconds", () => {
     const sound = new Float32Array(600 * SAMPLE_RATE);
     let filled = 0;

@@ -1,5 +1,6 @@
 import {
   followsTempo,
+  isSureOfTuning,
   tuningFor,
   tuningNear,
   type BeatStudy,
@@ -45,7 +46,8 @@ export function songTuning(project: Project): SongTuning {
 
 function tuningCents(project: Project, key: SongKey | null, from: KnownKey["from"]): number {
   const study = studyOf(project);
-  if (!study) return 0;
+  // Studies from before could take the ring of drums for a pitch.
+  if (!study || !isSureOfTuning(study)) return 0;
   const sung = project.vocal?.sungKey;
   return from === "singing" && sung
     ? tuningNear(study.tuningCents, sung.cents)

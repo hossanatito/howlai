@@ -9,7 +9,7 @@ import {
 } from "../../testing";
 import { SAMPLE_RATE } from "../constants";
 import { hasSameNotes } from "../pitch/melody";
-import { studyBeat, type BeatStudy } from "./study-beat";
+import { isSureOfTuning, studyBeat, type BeatStudy } from "./study-beat";
 
 const A_MINOR = { root: 9, scale: "minor" } as const;
 const UNKNOWN = { key: null, tempo: null, tuningCents: 0, firstBeatFrame: 0 };
@@ -39,6 +39,15 @@ describe("a study of a beat", () => {
 
   it("keeps concert pitch for a beat that is hardly off", () => {
     expect(studyMade("pop", 16, { cents: 6 }).tuningCents).toBe(0);
+  });
+
+  it("does not take the ring of drums for a pitch", () => {
+    const isSure = (key: BeatStudy["key"], tuning: number) =>
+      isSureOfTuning({ key, sureness: { tuning } });
+    expect(isSure(null, 0.295)).toBe(false);
+    expect(isSure(null, 0.31)).toBe(true);
+    expect(isSure(A_MINOR, 0.05)).toBe(false);
+    expect(isSure(A_MINOR, 0.06)).toBe(true);
   });
 
   it("does not know the tempo of a short loop, but its key", () => {

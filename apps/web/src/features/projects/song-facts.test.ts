@@ -25,6 +25,7 @@ const F_MINOR: SongKey = { root: 5, scale: "minor" };
 const SUNG_F_MINOR = { key: F_MINOR, cents: 0 };
 
 const study = (changes: Partial<BeatStudy>): BeatStudy => ({ ...UNSURE, ...changes });
+const SURE_OF_PITCH = { ...UNSURE.sureness, tuning: 0.8 };
 const beat = (id: string) => ({ ...asset(id, 96_000, 2), name: id });
 const blank = createProject(1_000);
 /** A sound with tuning and an echo, a vocal, and a beat that nobody has listened to. */
@@ -114,7 +115,7 @@ describe("the key of a song", () => {
     const off = withBeatStudy(
       song,
       "beat",
-      study({ key: A_MINOR, likelyKey: A_MINOR, tuningCents: 48 }),
+      study({ key: A_MINOR, likelyKey: A_MINOR, tuningCents: 48, sureness: SURE_OF_PITCH }),
     );
     expect(songTuning(off)).toEqual({ key: A_MINOR, isPicked: false, tuningCents: 48 });
     expect(paramsOf(off, "pitch")).toMatchObject({ root: "A", tuningCents: 48 });
@@ -124,12 +125,23 @@ describe("the key of a song", () => {
   });
 
   it("follows such a beat also when its key is not sure", () => {
-    const unsure = withBeatStudy(song, "beat", study({ likelyKey: A_MINOR, tuningCents: 48 }));
+    const unsure = withBeatStudy(
+      song,
+      "beat",
+      study({ likelyKey: A_MINOR, tuningCents: 48, sureness: SURE_OF_PITCH }),
+    );
     // The singer is right on the beat, and that is just as well 50 cents below B♭ minor.
     const sung = withSungKey(unsure, "vocal", { key: B_FLAT_MINOR, cents: -50 });
     expect(songTuning(sung)).toEqual({ key: B_FLAT_MINOR, isPicked: false, tuningCents: -52 });
     expect(songTuning(withPickedKey(sung, A_MINOR)).tuningCents).toBe(48);
     expect(songTuning(withPickedKey(unsure, B_FLAT_MINOR)).tuningCents).toBe(-52);
+  });
+
+  it("stays at concert pitch with a study of drums from before", () => {
+    const sureness = { ...UNSURE.sureness, tuning: 0.295 };
+    const drums = withBeatStudy(song, "beat", study({ tuningCents: 41, sureness }));
+    expect(songTuning(drums).tuningCents).toBe(0);
+    expect(songTuning(withPickedKey(drums, A_MINOR)).tuningCents).toBe(0);
   });
 
   it("knows what was heard also where a robot does not use it", () => {

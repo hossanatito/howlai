@@ -1,6 +1,6 @@
 export * from "./alignment";
 export * from "./audio";
-export type { BeatStudy } from "./beat/study-beat";
+export { isSureOfTuning, type BeatStudy } from "./beat/study-beat";
 export * from "./chain";
 export * from "./constants";
 export * from "./decibels";
