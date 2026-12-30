@@ -86,10 +86,13 @@ export function toHz(note: number): number {
   return 440 * 2 ** ((note - 69) / 12);
 }
 
-interface Vibrato {
-  /** How far it swings to each side. */
-  readonly cents: number;
-  readonly hertz: number;
+interface Voice {
+  /** How far its vibrato swings to each side. */
+  readonly cents?: number;
+  readonly hertz?: number;
+  readonly overtones?: number;
+  /** How fast the overtones get softer. The more, the duller. */
+  readonly dullness?: number;
 }
 
 /** Notes of equal length, sung one after another on one breath each. */
@@ -97,7 +100,7 @@ export function sungNotes(
   notes: readonly number[],
   secondsPerNote: number,
   sampleRate: number,
-  { cents, hertz }: Vibrato = { cents: 0, hertz: 1 },
+  { cents = 0, hertz = 1, overtones = 12, dullness = 1.5 }: Voice = {},
 ): Float32Array {
   const noteFrames = Math.round(secondsPerNote * sampleRate);
   const fadeFrames = 0.02 * sampleRate;
@@ -109,11 +112,45 @@ export function sungNotes(
     const turn =
       2 * Math.PI * toHz(notes[Math.floor(at / noteFrames)]) * (frame / sampleRate + ahead);
     let sample = 0;
-    for (let overtone = 1; overtone <= 12; overtone++) {
-      sample += Math.sin(overtone * turn + overtone) / overtone ** 1.5;
+    for (let overtone = 1; overtone <= overtones; overtone++) {
+      sample += Math.sin(overtone * turn + overtone) / overtone ** dullness;
     }
     return 0.25 * sample * Math.min(1, frame / fadeFrames, (noteFrames - frame) / fadeFrames);
   });
+}
+
+/** Air, with hardly anything below 600 Hz and above 3,500 Hz, as when somebody breathes in. */
+export function breath(seconds: number, sampleRate: number): Float32Array {
+  const frames = Math.round(seconds * sampleRate);
+  const fadeFrames = 0.05 * sampleRate;
+  const partials = Array.from({ length: 300 }, (_, i) => ({
+    turn: (2 * Math.PI * (600 + 9.7 * i + 3 * Math.sin(i * 77))) / sampleRate,
+    start: i * i,
+  }));
+  return Float32Array.from({ length: frames }, (_, frame) => {
+    const sample = partials.reduce(
+      (sum, { turn, start }) => sum + Math.sin(turn * frame + start),
+      0,
+    );
+    return 0.0004 * sample * Math.min(1, frame / fadeFrames, (frames - frame) / fadeFrames);
+  });
+}
+
+/** Sounds one after another. */
+export function joined(...sounds: readonly Float32Array[]): Float32Array {
+  const whole = new Float32Array(sounds.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const sound of sounds) {
+    whole.set(sound, at);
+    at += sound.length;
+  }
+  return whole;
+}
+
+/** How loud a stretch of a sound is, in dB. */
+export function levelOf(sound: Float32Array, from = 0, to = sound.length): number {
+  const power = sound.subarray(from, to).reduce((sum, sample) => sum + sample ** 2, 0);
+  return 10 * Math.log10(power / (to - from));
 }
 
 /** The pitch around one moment, as a MIDI note with a fraction. */

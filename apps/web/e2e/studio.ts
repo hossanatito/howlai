@@ -5,6 +5,7 @@ import { presets, type Pack } from "@howlsai/presets";
 import type { Project } from "../src/features/projects/project";
 import { readWav, type Wav } from "./audio";
 
+type PickButton = "Upload vocal" | "Add beat" | "Change beat" | "Choose a recording" | "Change";
 type Upload = string | { name: string; mimeType: string; buffer: Buffer };
 
 interface ExportChoice {
@@ -34,7 +35,7 @@ export class Studio {
     await expect(this.button("Record")).toBeEnabled();
   }
 
-  async pick(button: "Upload vocal" | "Add beat" | "Change beat", file: Upload): Promise<void> {
+  async pick(button: PickButton, file: Upload): Promise<void> {
     const chooser = this.page.waitForEvent("filechooser");
     await this.button(button).click();
     await (await chooser).setFiles(file);
@@ -88,6 +89,19 @@ export class Studio {
     const name = (await this.adjust()).getByRole("button", { name: effect, exact: true });
     if ((await name.getAttribute("aria-expanded")) === "false") await name.click();
     return this.page.getByRole("group", { name: effect, exact: true });
+  }
+
+  /** Matches the tone of a recording, and waits until it can be heard. */
+  async match(file: Upload): Promise<void> {
+    const panel = await this.adjust();
+    await this.pick("Choose a recording", file);
+    await expect(panel.getByRole("switch", { name: "Tone match" })).toBeChecked();
+    await expect
+      .poll(async () => {
+        const { presetId, vocal } = await this.stored();
+        return vocal?.tones?.[presetId] != null;
+      })
+      .toBe(true);
   }
 
   /** Leaves nothing of a sound but its hard tuning, so that notes can be measured. */

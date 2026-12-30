@@ -1,7 +1,7 @@
 # Phase 2, round 1: Beat and tuning — design
 
-Date: 2026-12-29 · Status: approved by the founder on 2026-12-29. Step 1, key and tempo, and
-step 2, vibrato and your pitch, are built
+Date: 2026-12-29 · Status: approved by the founder on 2026-12-29. Step 1, key and tempo,
+step 2, vibrato and your pitch, and step 3, breaths and tone match, are built
 
 Source: the [HowlsAI product requirements](../../HowlsAI_product_requirements.md) (PRD), Phase 2 track B,
 on top of the [Phase 1 design](2026-12-28-phase-1-core-studio-design.md).
