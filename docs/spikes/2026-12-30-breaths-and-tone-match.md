@@ -74,8 +74,7 @@ The clips are not in this repository, and nothing of them is in the app.
 
 - Singing: [VocalSet](https://doi.org/10.5281/zenodo.1442513) by Julia Wilkins, Prem Seetharaman, Alison
   Wahl and Bryan Pardo, CC BY 4.0. Where its breaths are is in `packages/engine/src/testing/marked-breaths.ts`.
-- [GiantSteps+ EDM Key Dataset](https://doi.org/10.5281/zenodo.4153506) by Ángel Faraldo, CC BY-SA 4.0. The
-  50 numbers were learned from its labels.
+- [GiantSteps+ EDM Key Dataset](https://doi.org/10.5281/zenodo.4153506) by Ángel Faraldo, CC BY-SA 4.0.
 - [Freesound Loop Dataset](https://doi.org/10.5281/zenodo.3967852) by Antonio Ramires, Frederic Font, Dmitry
   Bogdanov, Jordan B. L. Smith, Yi-Hsuan Yang, Joann Ching, Bo-Yu Chen, Yueh-Kao Wu, Hsu Wei-Han and Xavier
   Serra, CC BY 4.0. Each loop also has its own Creative Commons licence.

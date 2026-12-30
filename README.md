@@ -10,6 +10,9 @@ singing. When it is not sure it says so, and whatever you pick yourself always w
 "Your pitch" shows a singer which held notes were off and plays them, so that the next take is better.
 "Keep vibrato" lets even the hardest tuning leave the vibrato of a voice alone.
 
+"Breaths" turns down the breaths between the lines and leaves the words alone. "Match a voice" gives a
+vocal the tone of another recording, and keeps nothing of that recording but its tone.
+
 ## Run it
 
 Needs Node 22 and pnpm 10 (`corepack enable`).
