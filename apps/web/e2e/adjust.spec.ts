@@ -219,6 +219,8 @@ test("the panel works with the keyboard alone, and gives the focus back", async 
   await page.keyboard.press("Tab");
   await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Choose a recording" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(switchOf(panel, "Noise cleanup")).toBeFocused();
   await page.keyboard.press("Space");
   await expect(switchOf(panel, "Noise cleanup")).not.toBeChecked();
@@ -233,11 +235,13 @@ test("the panel works with the keyboard alone, and gives the focus back", async 
   await expect(lowCut).not.toHaveAttribute("aria-valuetext", "90 Hz");
 
   const later = panel.getByRole("button", { name: "Later" });
+  // The first one is about the match.
+  const announcement = panel.getByRole("status").last();
   const count = (await chainOf(panel)).length;
   await later.focus();
   for (let place = 2; place <= count; place++) {
     await page.keyboard.press("Enter");
-    await expect(panel.getByRole("status")).toHaveText(`EQ is now ${place} of ${count}`);
+    await expect(announcement).toHaveText(`EQ is now ${place} of ${count}`);
     await expect(later).toBeFocused();
   }
   await expect(later).toHaveAttribute("aria-disabled", "true");
@@ -249,7 +253,7 @@ test("the panel works with the keyboard alone, and gives the focus back", async 
   await studio.unfold(first);
   await panel.getByRole("button", { name: "Remove" }).press("Enter");
   await expect(panel.getByRole("button", { name: second, exact: true })).toBeFocused();
-  await expect(panel.getByRole("status")).toHaveText(`${first} removed`);
+  await expect(announcement).toHaveText(`${first} removed`);
   await panel.getByRole("button", { name: "Add an effect" }).press("Enter");
   await panel.getByRole("button", { name: first, exact: true }).press("Enter");
   const added = panel.getByRole("button", { name: first, exact: true });
