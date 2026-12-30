@@ -289,6 +289,7 @@ export function toRenderSession(project: Project, isVoiceKnown: boolean): Render
       beatMuted,
       duckDb,
       vocalTrimDb: sound.trimDb,
+      vocalTone: null,
     },
     modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };

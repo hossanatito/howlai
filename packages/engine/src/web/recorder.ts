@@ -154,6 +154,7 @@ export class EngineRecorder implements Recorder {
         beatMuted: beat.muted,
         duckDb: 0,
         vocalTrimDb: 0,
+        vocalTone: null,
       };
       await session.playback.prepare({
         session: { vocal: null, beat: beat.asset, mix, modules: [] },

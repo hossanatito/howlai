@@ -1,4 +1,6 @@
+import { toGain } from "../decibels";
 import { designFilter, filterPower, type FilterCoefficients } from "../sound/filter";
+import type { ToneCurve } from "./tone-curve";
 import { TONE_HZ } from "./voice-tone";
 
 const BELLS = 14;
@@ -28,6 +30,16 @@ const REACH: Matrix = design(BELL_HZ.map(() => MODEL_DB)).map((bell) =>
 const OVERLAPS: Matrix = REACH.map((a, i) =>
   REACH.map((b, j) => dot(a, b) + (i === j ? CALMING : 0)),
 );
+
+/** Filters that put a curve on a voice, without a change if there is none. */
+export function curveFilters(curve: ToneCurve | null): readonly FilterCoefficients[] {
+  const filters = curve ? toneFilters(curve.db) : [];
+  if (!curve || filters.length === 0) return [];
+  const [first, ...others] = filters;
+  // The first one also changes the level, which costs nothing.
+  const gain = toGain(curve.gainDb);
+  return [{ ...first, b0: gain * first.b0, b1: gain * first.b1, b2: gain * first.b2 }, ...others];
+}
 
 /** Filters that make every band of `TONE_HZ` louder by this much, as closely as they can. */
 export function toneFilters(db: readonly number[]): readonly FilterCoefficients[] {

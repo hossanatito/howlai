@@ -9,6 +9,8 @@ import { effects } from "./effects";
 import { chooseLevels } from "./level/levels";
 import { createRegistry, type ModuleDefinition } from "./module";
 import { createRenderer, type MixSettings, type Renderer, type RendererOptions } from "./renderer";
+import type { ToneCurve } from "./tone/tone-curve";
+import { TONE_HZ } from "./tone/voice-tone";
 import { NO_VOICE } from "./voice/analysis";
 
 /** Passes the voice on, a little later. */
@@ -28,6 +30,7 @@ const unity: MixSettings = {
   beatMuted: false,
   duckDb: 0,
   vocalTrimDb: 0,
+  vocalTone: null,
 };
 
 const build = (options: Partial<RendererOptions>) =>
@@ -348,7 +351,14 @@ describe("rendering in pieces", () => {
   const options = {
     vocal: arraySource(noise(20_000, 0.4, 1)),
     beat: arraySource(noise(24_000, 0.4, 2), noise(24_000, 0.4, 3)),
-    mix: { vocalOffsetFrames: -777, beatGainDb: -3, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
+    mix: {
+      vocalOffsetFrames: -777,
+      beatGainDb: -3,
+      beatMuted: false,
+      duckDb: 0,
+      vocalTrimDb: 0,
+      vocalTone: null,
+    },
     modules: [use("test-gain", { gainDb: 3 }), use("test-delay", { frames: 480 })],
   };
 
@@ -475,6 +485,110 @@ describe("the trim of a preset", () => {
     expect(output[0][4_799]).toBeCloseTo(0.1, 6);
     expect(output[0][9_599]).toBeCloseTo(0.2, 6);
     expect(loudest(steps)).toBeLessThan(0.001);
+  });
+});
+
+describe("the tone of the vocal", () => {
+  /** A hill of `db` around 1 kHz, and a little quieter as a whole. */
+  const hill = (db: number): ToneCurve => ({
+    db: TONE_HZ.map((hz) => db * Math.exp(-0.5 * (2 * Math.log2(hz / 1_000)) ** 2)),
+    gainDb: -2,
+  });
+  const withTone = (vocalTone: ToneCurve | null): MixSettings => ({ ...unity, vocalTone });
+  const SECOND = 48_000;
+  const tone = sine(1_000, 2 * SECOND, 0.1);
+  const vocal = arraySource(tone);
+  const loudnessInDb = (signal: Float32Array) =>
+    10 * Math.log10(signal.reduce((sum, value) => sum + value ** 2, 0) / signal.length);
+
+  it("comes after the effects", async () => {
+    const modules = [use("test-gain", { gainDb: 6 })];
+    const [plain] = renderAll(await build({ vocal, modules }));
+    const [toned] = renderAll(await build({ vocal, modules, mix: withTone(hill(6)) }));
+    const middle = (signal: Float32Array) => signal.subarray(SECOND / 2, SECOND);
+    expect(loudnessInDb(middle(toned)) - loudnessInDb(middle(plain))).toBeCloseTo(6 - 2, 0);
+  });
+
+  it("is heard in the vocal alone, and leaves the beat alone", async () => {
+    const beat = arraySource(noise(3 * SECOND, 0.2));
+    const mix = withTone(hill(6));
+    const [song] = renderAll(await build({ vocal, beat, mix }));
+    const [voice] = renderAll(await build({ vocal, beat, mix, mode: "vocal" }));
+    const [music] = renderAll(await build({ beat }));
+    const rest = song.map((value, i) => value - (voice[i] ?? 0));
+    expect(loudest(rest.map((value, i) => value - music[i]))).toBeLessThan(1e-6);
+    expect(loudest(voice)).toBeGreaterThan(0.14);
+  });
+
+  it("glides to another one while it plays, and to none", async () => {
+    const renderer = await build({ vocal, mix: withTone(hill(6)) });
+    const output = createBlock(1, SECOND);
+    const part = (from: number, to: number) => {
+      renderer.render([output[0].subarray(from, to)], to - from);
+    };
+    part(0, 10_000);
+    renderer.updateMix(withTone(hill(-6)));
+    part(10_000, 20_000);
+    renderer.updateMix(withTone(null));
+    part(20_000, SECOND);
+    const steps = output[0].map((value, i) => (i > 0 ? value - output[0][i - 1] : 0));
+    const steepest = 0.1 * 10 ** (4 / 20) * 2 * Math.PI * (1_000 / 48_000);
+    expect(loudest(steps.subarray(2_000))).toBeLessThan(1.1 * steepest);
+    expect(output[0].subarray(30_000)).toEqual(tone.subarray(30_000, SECOND));
+  });
+
+  it("goes on undisturbed when something else in the mix changes", async () => {
+    const mix = withTone(hill(6));
+    const [once] = renderAll(await build({ vocal, mix }));
+    const renderer = await build({ vocal, mix });
+    const output = createBlock(1, once.length);
+    for (let from = 0; from < once.length; from += 500) {
+      renderer.updateMix({ ...mix, vocalTone: hill(6) });
+      renderer.render([output[0].subarray(from, from + 500)], Math.min(500, once.length - from));
+    }
+    expect(output[0]).toEqual(once);
+  });
+
+  it("is the same after a jump in the song", async () => {
+    const low = arraySource(sine(110, 2 * SECOND, 0.5));
+    const db = TONE_HZ.map((hz) => (hz < 130 ? 9 : 0));
+    const renderer = await build({ vocal: low, mix: withTone({ db, gainDb: 0 }) });
+    const [whole] = renderAll(renderer);
+    const [half] = renderAll(renderer, 4_096, SECOND);
+    expect(loudest(half.map((value, i) => value - whole[SECOND + i]))).toBeLessThan(1e-3);
+  });
+
+  it("rings on to its end", async () => {
+    const low = arraySource(sine(110, SECOND + 200, 0.5));
+    const db = TONE_HZ.map((hz) => (hz < 130 ? 9 : 0));
+    const renderer = await build({ vocal: low, mix: withTone({ db, gainDb: 0 }) });
+    const [output] = renderAll(renderer);
+    expect(output.length).toBeGreaterThan(SECOND + 200);
+    expect(loudest(output.subarray(-100))).toBeLessThan(loudest(output) * 1e-4);
+    renderer.updateMix(unity);
+    expect(renderer.totalFrames).toBe(SECOND + 200);
+  });
+
+  it("leaves the original as it is, and as loud as the effects", async () => {
+    const hiss = noise(20 * SECOND, 0.3);
+    const mix = withTone(hill(9));
+    const renderer = await build({ vocal: arraySource(hiss), mix, canCompare: true });
+    const [toned] = renderAll(renderer);
+    renderer.hearOriginal(true);
+    const [original] = renderAll(renderer);
+    const loudnessAtEnd = (signal: Float32Array) =>
+      loudnessOf([signal.subarray(16 * SECOND, 20 * SECOND)]);
+    expect(Math.abs(loudnessAtEnd(original) - loudnessAtEnd(toned))).toBeLessThan(0.5);
+    const [heard, sung] = [original, hiss].map((signal) =>
+      signal.subarray(16 * SECOND, 17 * SECOND),
+    );
+    const gain = loudest(heard) / loudest(sung);
+    expect(loudest(heard.map((value, i) => value - gain * sung[i]))).toBeLessThan(0.01);
+  });
+
+  it("changes no sample when there is none", async () => {
+    const [output] = renderAll(await build({ vocal }));
+    expect(output).toEqual(tone);
   });
 });
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TONE_HZ } from "../../core/tone/voice-tone";
 import { createWavHeader, WAV_HEADER_BYTES } from "../../core/wav";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
 import { studyVoice } from "../../core/voice/study";
@@ -27,7 +28,14 @@ const pcm24Noise = (frames: number, scale: number, seed: number) =>
   noise(frames, scale, seed).map((value) => Math.round(value * 2 ** 23) / 2 ** 23);
 
 const tone = pcm24(50_001);
-const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
+const mix = {
+  vocalOffsetFrames: 0,
+  beatGainDb: 0,
+  beatMuted: false,
+  duckDb: 0,
+  vocalTrimDb: 0,
+  vocalTone: null,
+};
 
 interface Changes extends Partial<RenderSession> {
   mode?: ExportMode;
@@ -130,6 +138,12 @@ describe("exportSong", () => {
         expect(loudest(shouted)).toBeLessThan(10 ** (-1 / 20));
       },
     );
+
+    it("is evened out once the original has another tone", async () => {
+      const vocalTone = { db: TONE_HZ.map((_, band) => (band < 10 ? 3 : -3)), gainDb: 0 };
+      const [soft] = await exportOf({ vocal: quiet }, { mix: { ...mix, vocalTone } });
+      expect(loudnessOf([soft])).toBeGreaterThan(-20);
+    });
 
     it("does not change when the last effect that was off is removed", async () => {
       const trimmed = { mix: { ...mix, vocalTrimDb: 2.4 } };

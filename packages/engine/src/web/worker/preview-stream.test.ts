@@ -14,7 +14,14 @@ import { VoiceLibrary } from "./voice-library";
 
 /** Quiet enough for the limiter to leave it alone. */
 const vocal = noise(48_000, 0.3);
-const mix = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
+const mix = {
+  vocalOffsetFrames: 0,
+  beatGainDb: 0,
+  beatMuted: false,
+  duckDb: 0,
+  vocalTrimDb: 0,
+  vocalTone: null,
+};
 
 let host: PreviewHost;
 let voices: VoiceLibrary;

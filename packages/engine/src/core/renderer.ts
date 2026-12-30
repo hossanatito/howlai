@@ -9,6 +9,10 @@ import { Limiter, LIMITER_LATENCY_FRAMES } from "./level/limiter";
 import type { ModuleRegistry } from "./module";
 import type { PresetModule } from "./preset";
 import { SmoothedValue } from "./smoothing";
+import { FadingFilters } from "./sound/fading-filters";
+import { ringingFrames } from "./sound/filter";
+import type { ToneCurve } from "./tone/tone-curve";
+import { curveFilters } from "./tone/tone-filters";
 import { VocalTrack } from "./vocal-track";
 import { atLevel, NO_VOICE, type VoiceAnalysis } from "./voice/analysis";
 
@@ -29,6 +33,8 @@ export interface MixSettings {
   readonly duckDb: number;
   /** The trim of the preset. It comes after all effects. */
   readonly vocalTrimDb: number;
+  /** Makes the vocal sound like another voice. It comes after all effects, and before the trim. */
+  readonly vocalTone: ToneCurve | null;
 }
 
 /** "vocal" is the processed vocal alone, still in time with the beat. "beat" is for recording to. */
@@ -121,6 +127,10 @@ class TrackRenderer implements Renderer {
   private readonly vocalIn: AudioBlock;
   private readonly vocalOut: AudioBlock;
   private readonly beatOut: AudioBlock;
+  private readonly toneFilters: FadingFilters;
+  private vocalTone: ToneCurve | null = null;
+  /** For how long the tone rings on. */
+  private toneTailFrames = 0;
   private readonly vocalLevel: SmoothedValue;
   private readonly beatLevel: SmoothedValue;
   /** Only in a mix: a singer who is recording hears the beat as it is. */
@@ -150,6 +160,7 @@ class TrackRenderer implements Renderer {
     this.vocalIn = createBlock(voiceEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.vocalOut = createBlock(soundEffects.outputChannels, MAX_BLOCK_FRAMES);
     this.beatOut = createBlock(this.beat?.channels ?? 1, MAX_BLOCK_FRAMES);
+    this.toneFilters = new FadingFilters(soundEffects.outputChannels);
     this.vocalLevel = new SmoothedValue(toGain(options.mix.vocalTrimDb), LEVEL_RAMP_FRAMES);
     this.beatLevel = new SmoothedValue(beatGain(options.mix), LEVEL_RAMP_FRAMES);
     this.duckCurve =
@@ -161,11 +172,13 @@ class TrackRenderer implements Renderer {
     this.limiter = options.levels && new Limiter(this.channels);
     this.comparison = vocal && options.canCompare ? new Comparison(vocal, MAX_BLOCK_FRAMES) : null;
     this.modules = options.modules;
+    this.changeTone(options.mix.vocalTone);
     this.seek(0);
   }
 
   get totalFrames(): number {
-    const tailFrames = this.voiceEffects.tailFrames + this.soundEffects.tailFrames;
+    const tailFrames =
+      this.voiceEffects.tailFrames + this.soundEffects.tailFrames + this.toneTailFrames;
     const vocalFrames = this.vocal ? Math.max(0, this.vocal.end) + tailFrames : 0;
     return Math.max(vocalFrames, this.beat?.frames ?? 0);
   }
@@ -192,6 +205,7 @@ class TrackRenderer implements Renderer {
   }
 
   updateMix(mix: MixSettings): void {
+    this.changeTone(mix.vocalTone);
     this.vocalLevel.setTarget(toGain(mix.vocalTrimDb));
     this.beatLevel.setTarget(beatGain(mix));
     this.duckDepth.setTarget(duckDepth(mix));
@@ -217,7 +231,16 @@ class TrackRenderer implements Renderer {
     this.comparison?.hearOriginal(isOn);
   }
 
-  /** Gets the sound effects under way, so that what comes out next is for `position`. */
+  private changeTone(tone: ToneCurve | null): void {
+    if (isSameData(tone, this.vocalTone)) return;
+    this.vocalTone = tone;
+    const filters = curveFilters(tone);
+    this.toneFilters.change(filters);
+    this.toneTailFrames = Math.max(0, ...filters.map(ringingFrames));
+    this.comparison?.settingsChanged();
+  }
+
+  /** Gets the sound effects and the tone under way, so that what comes out next is for `position`. */
   private cueVocal(vocal: VocalTrack): void {
     // Before the take there is nothing to hear.
     const heardFrames = Math.max(0, vocal.takeFrameAt(this.position));
@@ -225,6 +248,7 @@ class TrackRenderer implements Renderer {
     const start = this.position - runUpFrames;
     vocal.cue(start);
     this.soundEffects.reset(vocal.takeFrameAt(start));
+    this.toneFilters.reset();
     const unheardFrames = runUpFrames + this.soundEffects.latencyFrames;
     for (let done = 0; done < unheardFrames; done += MAX_BLOCK_FRAMES) {
       this.playVocal(vocal, Math.min(MAX_BLOCK_FRAMES, unheardFrames - done));
@@ -240,6 +264,7 @@ class TrackRenderer implements Renderer {
   private playVocal(vocal: VocalTrack, frames: number): void {
     vocal.read(this.vocalIn, frames);
     this.soundEffects.process(this.vocalIn, this.vocalOut, frames);
+    this.toneFilters.process(this.vocalOut, frames);
   }
 
   private addVocal(vocal: VocalTrack, output: AudioBlock, frames: number): void {

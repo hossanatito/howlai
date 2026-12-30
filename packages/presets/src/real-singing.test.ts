@@ -1,4 +1,14 @@
-import { chooseLevels, MAX_BOOST_DB, SAMPLE_RATE, studyVoice, withParam } from "@howlsai/engine";
+import {
+  chooseLevels,
+  MAX_BOOST_DB,
+  measureTone,
+  SAMPLE_RATE,
+  studyVoice,
+  toneCurve,
+  withParam,
+  type AudioBlock,
+  type Modules,
+} from "@howlsai/engine";
 import {
   arraySource,
   drain,
@@ -8,6 +18,7 @@ import {
   realVocals,
   renderSong,
   truePeakDb,
+  use,
 } from "@howlsai/engine/testing";
 import { describe, expect, it } from "vitest";
 import { presets } from "./index";
@@ -75,4 +86,49 @@ describe.skipIf(realVocals.length === 0)("comparing with the original on real so
       );
     },
   );
+});
+
+describe.skipIf(realVocals.length === 0)("the tone of a real song", () => {
+  const FRAMES = 20 * SAMPLE_RATE;
+  const FAR_OFF_DB = 2;
+  /** Bands with less singing in them follow their neighbours. */
+  const SUNG_SHARE = 0.5;
+  const recordings = {
+    dull: use("eq", { highShelfHz: 3_000, highShelfDb: -8 }),
+    thin: use("eq", { lowShelfHz: 400, lowShelfDb: -8 }),
+  };
+  const natural = presets.find(({ id }) => id === "natural")?.modules ?? [];
+
+  it.each(realVocals.filter(isSong))("comes back in %s", { timeout: 60_000 }, async (name) => {
+    const take = readRealVocal(name).slice(0, FRAMES);
+    const reference = arraySource(take);
+    const voice = drain(studyVoice(reference));
+    const toneOf = (audio: AudioBlock) => {
+      const tone = drain(measureTone(arraySource(...audio), voice));
+      if (!tone) throw new Error("Expected singing");
+      return tone;
+    };
+    const wanted = toneOf([take]);
+    /** How far the furthest band is off, once both are as loud. */
+    const furthest = (differences: readonly number[]) => {
+      const sung = differences.filter((_, band) => wanted.evidence[band] > SUNG_SHARE);
+      const mean = sung.reduce((sum, db) => sum + db, 0) / sung.length;
+      return Math.max(...sung.map((db) => Math.abs(db - mean)));
+    };
+    for (const [recording, eq] of Object.entries(recordings)) {
+      const vocal = arraySource(...(await renderSong({ vocal: reference, voice, modules: [eq] })));
+      const match = async (modules: Modules) => {
+        const own = toneOf(await renderSong({ vocal, voice, modules }));
+        const mix = { vocalTone: toneCurve(own, wanted, 1) };
+        return toneOf(await renderSong({ vocal, voice, modules, mix }));
+      };
+      const plain = await match([]);
+      const left = wanted.db.map((db, band) => db - plain.db[band]);
+      expect(furthest(left), recording).toBeLessThan(FAR_OFF_DB);
+      // The room in Natural fills the gaps between overtones. A curve leaves such narrow things alone.
+      const processed = await match(natural);
+      const leftOver = toneCurve(processed, wanted, 1).db;
+      expect(furthest(leftOver), `${recording}, in Natural`).toBeLessThan(FAR_OFF_DB);
+    }
+  });
 });

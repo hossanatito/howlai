@@ -31,6 +31,7 @@ export async function renderSong({
       beatMuted: false,
       duckDb: 0,
       vocalTrimDb: 0,
+      vocalTone: null,
       ...mix,
     },
     modules: [],

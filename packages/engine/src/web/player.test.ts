@@ -7,7 +7,14 @@ import type { RpcClient } from "./rpc";
 const session = (...types: string[]): RenderSession => ({
   vocal: null,
   beat: null,
-  mix: { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
+  mix: {
+    vocalOffsetFrames: 0,
+    beatGainDb: 0,
+    beatMuted: false,
+    duckDb: 0,
+    vocalTrimDb: 0,
+    vocalTone: null,
+  },
   modules: types.map((type) => ({ type, bypass: false, params: {} })),
 });
 

@@ -18,7 +18,14 @@ const golden = (name: string) =>
 
 const vocal = arraySource(sine(220, 9_600, 0.4));
 const beat = arraySource(noise(12_000, 0.2, 1), noise(12_000, 0.2, 2));
-const inTime = { vocalOffsetFrames: 0, beatGainDb: 0, beatMuted: false, duckDb: 0, vocalTrimDb: 0 };
+const inTime = {
+  vocalOffsetFrames: 0,
+  beatGainDb: 0,
+  beatMuted: false,
+  duckDb: 0,
+  vocalTrimDb: 0,
+  vocalTone: null,
+};
 
 /** C, E, G and C again, each 200 ms long and 30 cents flat. */
 const phrase = Float32Array.from({ length: 160 }, (_, hop) => {
@@ -41,7 +48,14 @@ const cases: Record<
   "vocal-only": { beat: null, mix: inTime, modules: [] },
   "mix-with-offset": {
     beat,
-    mix: { vocalOffsetFrames: 1_200, beatGainDb: -6, beatMuted: false, duckDb: 0, vocalTrimDb: 0 },
+    mix: {
+      vocalOffsetFrames: 1_200,
+      beatGainDb: -6,
+      beatMuted: false,
+      duckDb: 0,
+      vocalTrimDb: 0,
+      vocalTone: null,
+    },
     modules: [use("test-gain", { gainDb: -3 }), use("test-delay", { frames: 256 })],
   },
   "echo-with-tail": {

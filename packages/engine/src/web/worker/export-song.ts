@@ -80,6 +80,6 @@ export async function exportSong(
 /** Only a WAV can hold a recording sample for sample, and only the Original has nothing done to it. */
 function isExactCopy({ session: { beat, mix, modules }, mode, format }: ExportParams): boolean {
   const isAlone = mode === "vocal" || !beat;
-  const isOriginal = modules.length === 0 && mix.vocalTrimDb === 0;
+  const isOriginal = modules.length === 0 && mix.vocalTrimDb === 0 && !mix.vocalTone;
   return format === "wav" && isAlone && isOriginal;
 }
