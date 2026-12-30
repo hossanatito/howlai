@@ -1,4 +1,22 @@
 import type { AudioBlock } from "../audio";
+import { filterPower, type FilterCoefficients } from "../sound/filter";
+
+/** A head in the way makes high frequencies louder. The numbers are the standard's, for 48 kHz. */
+const HEAD: FilterCoefficients = {
+  b0: 1.53512485958697,
+  b1: -2.69169618940638,
+  b2: 1.19839281085285,
+  a1: -1.69065929318241,
+  a2: 0.73248077421585,
+};
+/** Ears are weak at low ones. */
+const EAR: FilterCoefficients = {
+  b0: 1,
+  b1: -2,
+  b2: 1,
+  a1: -1.99004745483398,
+  a2: 0.99007225036621,
+};
 
 /** Far below anything that could be heard. */
 const NOTHING = 1e-30;
@@ -35,7 +53,12 @@ export function fromLufs(lufs: number): number {
   return 10 ** ((lufs + 0.691) / 10);
 }
 
-/** Weighs frequencies by how loud they seem. The numbers are the standard's, for 48 kHz. */
+/** How much a frequency adds to the loudness, by the power it has. */
+export function earWeight(hz: number): number {
+  return filterPower(HEAD, hz) * filterPower(EAR, hz);
+}
+
+/** Weighs frequencies by how loud they seem. */
 class EarFilter {
   private x1 = 0;
   private x2 = 0;
@@ -50,15 +73,8 @@ class EarFilter {
     let { x1, x2, y1, y2, z1, z2, energy } = this;
     for (let i = from; i < to; i++) {
       const x = input[i];
-      // A head in the way makes high frequencies louder.
-      const y =
-        1.53512485958697 * x -
-        2.69169618940638 * x1 +
-        1.19839281085285 * x2 +
-        1.69065929318241 * y1 -
-        0.73248077421585 * y2;
-      // Ears are weak at low ones.
-      const z = y - 2 * y1 + y2 + 1.99004745483398 * z1 - 0.99007225036621 * z2;
+      const y = HEAD.b0 * x + HEAD.b1 * x1 + HEAD.b2 * x2 - HEAD.a1 * y1 - HEAD.a2 * y2;
+      const z = EAR.b0 * y + EAR.b1 * y1 + EAR.b2 * y2 - EAR.a1 * z1 - EAR.a2 * z2;
       x2 = x1;
       x1 = x;
       y2 = y1;

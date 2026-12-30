@@ -1,6 +1,8 @@
+import type { AudioBlock } from "../audio";
 import { FilterRun, type FilterCoefficients } from "./filter";
 
 const FADE_FRAMES = 960;
+const MAX_STEP_FRAMES = 512;
 
 /**
  * Filters one after the other, on every channel, which can be exchanged while they run. Changing the
@@ -12,6 +14,8 @@ export class FadingFilters {
   /** Set while another one is still fading in. */
   private waiting: FilterBank | null = null;
   private fadedFrames = 0;
+  private readonly samples = new Float64Array(MAX_STEP_FRAMES);
+  private readonly newSamples = new Float64Array(MAX_STEP_FRAMES);
 
   constructor(private readonly channels: number) {
     this.current = new FilterBank([], channels);
@@ -23,15 +27,22 @@ export class FadingFilters {
     else this.incoming = bank;
   }
 
-  /** Has to be called at the start of every frame. */
-  advance(): void {
-    if (!this.incoming) return;
-    if (this.fadedFrames === FADE_FRAMES) {
-      this.current = this.incoming;
-      this.incoming = this.waiting;
-      this.waiting = null;
-      this.fadedFrames = 0;
+  /** Filters a block in place. */
+  process(block: AudioBlock, frames: number): void {
+    let from = 0;
+    while (from < frames) {
+      this.finishFade();
+      const fadeFrames = this.incoming ? FADE_FRAMES - this.fadedFrames : frames;
+      const to = Math.min(frames, from + Math.min(MAX_STEP_FRAMES, fadeFrames));
+      for (let c = 0; c < block.length; c++) this.filterStep(c, block[c].subarray(from, to));
+      if (this.incoming) this.fadedFrames += to - from;
+      from = to;
     }
+  }
+
+  /** For effects that go from sample to sample. Has to be called at the start of every frame. */
+  advance(): void {
+    this.finishFade();
     if (this.incoming) this.fadedFrames++;
   }
 
@@ -40,6 +51,32 @@ export class FadingFilters {
     if (!this.incoming) return value;
     const share = this.fadedFrames / FADE_FRAMES;
     return value + (this.incoming.next(channel, sample) - value) * share;
+  }
+
+  private finishFade(): void {
+    if (!this.incoming || this.fadedFrames < FADE_FRAMES) return;
+    this.current = this.incoming;
+    this.incoming = this.waiting;
+    this.waiting = null;
+    this.fadedFrames = 0;
+  }
+
+  private filterStep(channel: number, output: Float32Array): void {
+    const { samples, newSamples } = this;
+    const frames = output.length;
+    samples.set(output);
+    if (this.incoming) {
+      newSamples.set(output);
+      this.incoming.process(channel, newSamples, frames);
+    }
+    this.current.process(channel, samples, frames);
+    if (this.incoming) {
+      for (let i = 0; i < frames; i++) {
+        const share = (this.fadedFrames + i + 1) / FADE_FRAMES;
+        samples[i] += (newSamples[i] - samples[i]) * share;
+      }
+    }
+    for (let i = 0; i < frames; i++) output[i] = samples[i];
   }
 
   /** Jumps to the latest filters and forgets earlier audio. */
@@ -65,6 +102,10 @@ class FilterBank {
     let value = sample;
     for (const run of this.runs[channel]) value = run.next(value);
     return value;
+  }
+
+  process(channel: number, samples: Float64Array, frames: number): void {
+    for (const run of this.runs[channel]) run.process(samples, frames);
   }
 
   reset(): void {

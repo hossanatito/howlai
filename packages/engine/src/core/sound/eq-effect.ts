@@ -82,10 +82,10 @@ class Eq implements ModuleProcessor {
   }
 
   process(input: AudioBlock, output: AudioBlock, frames: number): void {
-    for (let i = 0; i < frames; i++) {
-      this.filters.advance();
-      for (let c = 0; c < input.length; c++) output[c][i] = this.filters.next(c, input[c][i]);
+    for (let c = 0; c < input.length; c++) {
+      if (output[c] !== input[c]) output[c].set(input[c].subarray(0, frames));
     }
+    this.filters.process(output, frames);
   }
 
   reset(): void {

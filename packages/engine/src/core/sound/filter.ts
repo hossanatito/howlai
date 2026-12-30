@@ -105,6 +105,15 @@ function invert({ b0, b1, b2, a1, a2 }: FilterCoefficients): FilterCoefficients 
   return { b0: 1 / b0, b1: a1 / b0, b2: a2 / b0, a1: b1 / b0, a2: b2 / b0 };
 }
 
+/** The square of a filter's gain at a frequency. */
+export function filterPower({ b0, b1, b2, a1, a2 }: FilterCoefficients, hz: number): number {
+  const w = (2 * Math.PI * hz) / SAMPLE_RATE;
+  const power = (c0: number, c1: number, c2: number) =>
+    (c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w)) ** 2 +
+    (c1 * Math.sin(w) + c2 * Math.sin(2 * w)) ** 2;
+  return power(b0, b1, b2) / power(1, a1, a2);
+}
+
 /** For how many frames a filter can still be heard when its input stops. */
 export function ringingFrames({ a1, a2 }: FilterCoefficients): number {
   const spread = a1 ** 2 - 4 * a2;
@@ -125,6 +134,21 @@ export class FilterRun {
     this.first = settle(b1 * sample - a1 * output + this.second);
     this.second = settle(b2 * sample - a2 * output);
     return output;
+  }
+
+  /** Filters samples in place. In one go it is much faster than one by one. */
+  process(samples: Float64Array, frames: number): void {
+    const { b0, b1, b2, a1, a2 } = this.coefficients;
+    let { first, second } = this;
+    for (let i = 0; i < frames; i++) {
+      const sample = samples[i];
+      const output = b0 * sample + first;
+      first = settle(b1 * sample - a1 * output + second);
+      second = settle(b2 * sample - a2 * output);
+      samples[i] = output;
+    }
+    this.first = first;
+    this.second = second;
   }
 
   reset(): void {
