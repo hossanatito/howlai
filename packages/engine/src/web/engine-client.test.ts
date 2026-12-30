@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { isBorrowed } from "./borrowed";
 import { createEngineClient } from "./engine-client";
 import { EngineError } from "./errors";
 import type { EngineApi, HeardVoice } from "./protocol";
@@ -68,6 +69,15 @@ it("learns a voice and deletes the recording", async () => {
   expect(calls.map(([method]) => method)).toEqual(["importFile", "learnVoice", "deleteAssets"]);
   expect(calls[0][1]).toMatchObject({ kind: "vocal", file });
   expect(progress).toEqual([0.3, 0.8]);
+});
+
+it("borrows a recording to match, and keeps one for a project", async () => {
+  await learn({});
+  await createEngineClient().importFile(file, "vocal");
+  const ids = calls
+    .filter(([method]) => method === "importFile")
+    .map(([, params]) => (params as { id: string }).id);
+  expect(ids.map(isBorrowed)).toEqual([true, false]);
 });
 
 it("deletes the recording when it cannot be read or heard", async () => {

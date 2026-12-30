@@ -207,3 +207,34 @@ test("a project from before opens and sounds the same", async ({ studio, page })
   expect(after).toEqual(before);
   await expect(studio.sound("Natural")).not.toHaveAccessibleDescription("Changed");
 });
+
+test("a recording that a closed tab left behind is gone at the next start", async ({
+  studio,
+  page,
+}) => {
+  await studio.upload("Upload vocal", vocal);
+  const files = (folderName: string) =>
+    page.evaluate(async (name) => {
+      const storage = await navigator.storage.getDirectory();
+      const folder = await storage.getDirectoryHandle(name);
+      const ids: string[] = [];
+      for await (const id of folder.keys()) ids.push(id);
+      return ids;
+    }, folderName);
+  const own = [await files("audio"), await files("voices")];
+  await page.evaluate(async () => {
+    const storage = await navigator.storage.getDirectory();
+    for (const name of ["audio", "voices"]) {
+      const folder = await storage.getDirectoryHandle(name);
+      const file = await folder.getFileHandle("borrowed-1", { create: true });
+      const writer = await file.createWritable();
+      await writer.write("Somebody else's voice");
+      await writer.close();
+    }
+  });
+  // Until then it could belong to a tab that is just opening it.
+  await page.waitForTimeout(10_500);
+  await page.reload();
+  await expect.poll(() => files("audio")).toEqual(own[0]);
+  await expect.poll(() => files("voices")).toEqual(own[1]);
+});

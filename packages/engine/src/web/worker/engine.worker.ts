@@ -14,7 +14,7 @@ import { recoverTake } from "./recover-take";
 import { runSteps } from "./run-steps";
 import { exportFormats } from "./song-writers";
 import { studyBeatAsset } from "./study-beat-asset";
-import { sweep } from "./sweep";
+import { sweep, sweepLeftovers } from "./sweep";
 import { VoiceLibrary } from "./voice-library";
 
 /** Long enough for an import to finish and be saved to its project. */
@@ -70,3 +70,4 @@ serveRpc<EngineApi>(self, {
 
 // Exports are copies, so none should outlive its download. Without storage there are none.
 sweep(exports, { olderThanMs: DOWNLOAD_MS }).catch(() => undefined);
+void sweepLeftovers([audio, voiceFiles]);

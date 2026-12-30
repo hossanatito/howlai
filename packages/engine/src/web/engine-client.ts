@@ -2,6 +2,7 @@ import type { BeatStudy } from "../core/beat/study-beat";
 import type { PitchReference, Singing } from "../core/pitch/singing";
 import type { SungKey } from "../core/pitch/sung-key";
 import type { VoiceTone } from "../core/tone/voice-tone";
+import { newBorrowedId } from "./borrowed";
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
 import { EnginePlayer, type Player } from "./player";
@@ -152,7 +153,7 @@ async function learnVoice(
   file: File,
   { signal, onProgress, onHeavyFile }: ImportOptions = {},
 ): Promise<HeardVoice> {
-  const id = crypto.randomUUID();
+  const id = newBorrowedId();
   try {
     const vocal = await importFile(
       rpc,
@@ -164,7 +165,7 @@ async function learnVoice(
       onProgress: (share) => onProgress?.(IMPORT_SHARE + (1 - IMPORT_SHARE) * share),
     });
   } finally {
-    // It belongs to somebody else. What cannot be deleted now goes with the next sweep.
+    // It belongs to somebody else. What cannot be deleted now goes at the next start.
     await rpc.call("deleteAssets", [id]).catch(() => undefined);
   }
 }

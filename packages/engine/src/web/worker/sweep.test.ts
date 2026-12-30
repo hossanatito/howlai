@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
 import { MemoryAudioStore } from "../../testing/memory-audio-store";
-import { sweep as sweepStore } from "./sweep";
+import { newBorrowedId } from "../borrowed";
+import { sweep as sweepStore, sweepLeftovers } from "./sweep";
 
 const NOW = 10 * 60 * 60 * 1_000;
 
-async function sweep(files: Record<string, number>, keep: string[], busy: string[] = []) {
+/** A folder with files, by the time each was last changed. */
+function folder(files: Record<string, number>, busy: string[] = []) {
   const store = new MemoryAudioStore();
   const removed: string[] = [];
   store.list = () =>
@@ -15,6 +17,11 @@ async function sweep(files: Record<string, number>, keep: string[], busy: string
     removed.push(id);
     return Promise.resolve();
   };
+  return { store, removed };
+}
+
+async function sweep(files: Record<string, number>, keep: string[], busy: string[] = []) {
+  const { store, removed } = folder(files, busy);
   await sweepStore(store, { keep, olderThanMs: 60 * 60 * 1_000 }, NOW);
   return removed;
 }
@@ -29,4 +36,23 @@ it("leaves recent files, which may still be arriving", async () => {
 
 it("carries on past a file that is open elsewhere", async () => {
   expect(await sweep({ open: 0, abandoned: 0 }, [], ["open"])).toEqual(["abandoned"]);
+});
+
+it("removes borrowed recordings that a closed tab left behind, and nothing of anybody's own", async () => {
+  const [left, arriving, open] = [newBorrowedId(), newBorrowedId(), newBorrowedId()];
+  const files = { own: 0, [left]: NOW - 11_000, [arriving]: NOW - 9_000, [open]: 0 };
+  const folders = [folder(files, [open]), folder({ own: 0, [left]: 0 })];
+  await sweepLeftovers(
+    folders.map(({ store }) => store),
+    NOW,
+  );
+  expect(folders.map(({ removed }) => removed)).toEqual([[left], [left]]);
+});
+
+it("does not mind a browser without storage when it looks for leftovers", async () => {
+  const { store } = folder({});
+  store.list = () => Promise.reject(new Error("There is no storage."));
+  const other = folder({ [newBorrowedId()]: 0 });
+  await sweepLeftovers([store, other.store], NOW);
+  expect(other.removed).toHaveLength(1);
 });

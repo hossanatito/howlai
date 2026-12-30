@@ -15,7 +15,7 @@
 1. **The four soft sounds** are Afro Glide, Piano Drift, Worship Harmony and R&B Silk: the ones that take 60 ms or longer to reach a note. The hard ones are meant to sound tuned.
 2. **Breaths are judged in four sounds** that make them loudest or are the most bare: Natural, Trap Upfront, Pop Polish and R&B Silk. What is right for these is used for the others of their pack only if the founder says so.
 3. **A sound with a new setting is a new sound for everybody.** Projects that use it untouched get it. Ones that changed it by hand keep what they have.
-4. **A left recording goes at the next start of the app,** once nothing has written to it for a minute. A tab that is still working on one has it open, and an open file cannot be removed.
+4. **A left recording goes at the next start of the app,** once nothing has written to it for ten seconds. A tab that is still working on one has it open, and an open file cannot be removed.
 
 ## Global Constraints
 
@@ -61,9 +61,9 @@
 **Interfaces:**
 - Produces: `newBorrowedId(): string` and `isBorrowed(id: string): boolean` in `borrowed.ts`; `SweepOptions.only?: (id: string) => boolean`.
 
-- [ ] **Step 1: Write the failing tests:** "removes only what it is asked about" (sweep with `only` leaves other old files); "marks a recording that is only listened to" (the id `learnVoice` imports with satisfies `isBorrowed`, the id of an ordinary import does not); browser: "a recording left behind by a closed tab is gone at the next start" (put a file with a borrowed id, a normal one next to it, both two minutes old by a stubbed clock or by age, reload: the first is gone, the second is there).
+- [ ] **Step 1: Write the failing tests:** "removes only what it is asked about" (sweep with `only` leaves other old files); "marks a recording that is only listened to" (the id `learnVoice` imports with satisfies `isBorrowed`, the id of an ordinary import does not); browser: "a recording left behind by a closed tab is gone at the next start" (put a file with a borrowed id, a normal one next to it, both older than ten seconds, reload: the first is gone, the second is there).
 - [ ] **Step 2: Run them.** Expected: they fail.
-- [ ] **Step 3: Implement.** On start the worker sweeps audio and voice studies with `only: isBorrowed, olderThanMs: 60_000`, next to the sweep of the exports, and ignores failures.
+- [ ] **Step 3: Implement.** On start the worker sweeps audio and voice studies with `only: isBorrowed, olderThanMs: 10_000`, next to the sweep of the exports, and ignores failures.
 - [ ] **Step 4: Run** `npx vitest run src/web` in `packages/engine` and the browser file `tone-match`. Expected: all pass.
 - [ ] **Step 5: Commit** `fix(engine): remove a recording that a closed tab left behind`
 
