@@ -48,6 +48,15 @@ describe("withSwitch", () => {
   });
 });
 
+describe("a voice effect that is newer than the sound", () => {
+  it("does not count as a change while it is off", () => {
+    expect(sameSound(withSwitch(withSwitch(chain, "breaths", true), "breaths", false), chain)).toBe(
+      true,
+    );
+    expect(sameSound(withSwitch(chain, "breaths", true), chain)).toBe(false);
+  });
+});
+
 describe("adding and removing", () => {
   it("adds an effect once, at the end", () => {
     const more = withEffect(chain, "limiter");

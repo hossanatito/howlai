@@ -115,9 +115,10 @@ describe("presets", () => {
     }
   });
 
-  it("make use of every effect", () => {
+  it("make use of every effect but breaths, which only comes on when somebody asks for it", () => {
     const used = new Set(parsed.flatMap(({ modules }) => modules.map(({ type }) => type)));
-    expect([...used].sort()).toEqual([...effects.keys()].sort());
+    const others = [...effects.keys()].filter((type) => type !== "breaths");
+    expect([...used].sort()).toEqual(others.sort());
   });
 });
 

@@ -1,3 +1,4 @@
+import { breathsEffect } from "./breaths/breaths-effect";
 import { cleanupEffect } from "./cleanup/cleanup-effect";
 import { gateEffect } from "./gate/gate-effect";
 import { createRegistry } from "./module";
@@ -16,6 +17,7 @@ import { saturationEffect } from "./sound/saturation-effect";
 export const effects = createRegistry([
   cleanupEffect,
   gateEffect,
+  breathsEffect,
   pitchEffect,
   eqEffect,
   compressorEffect,

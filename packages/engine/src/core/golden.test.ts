@@ -84,6 +84,8 @@ const cases: Record<
     modules: [
       use("cleanup", { amount: 9 }),
       use("gate", { depthDb: 12 }),
+      // At 0 it changes nothing, so the file is still the one from before there were breaths.
+      use("breaths", { turnDownDb: 0 }),
       use("pitch", { speedMs: 20, root: "C", scale: "major", harmony1: "third above" }),
       use("eq", { lowCutHz: 110, bell1Db: -3, highShelfDb: 4 }),
       use("compressor", { ratio: 5 }),
