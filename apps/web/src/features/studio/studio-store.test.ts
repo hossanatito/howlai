@@ -1341,6 +1341,22 @@ describe("matching the tone of a voice", () => {
     );
   });
 
+  it.each([
+    ["could not be measured", () => Promise.reject(new EngineError("internal", "Out of memory"))],
+    ["has hardly any singing in it", () => Promise.resolve(null)],
+  ])("says that an export is without the match when the take %s", async (_, measure) => {
+    vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.measureSound.mockImplementation(measure);
+    await open({ ...natural, toneMatch: match });
+    await settle();
+    await state().exportSong("mix", "wav");
+    const text = "Your WAV is saved without the tone match. Look in your downloads.";
+    expect(state().message).toEqual({ tone: "info", text });
+    state().setToneMatch({ isOn: false });
+    await state().exportSong("mix", "wav");
+    expect(state().message?.text).toBe("Your WAV is saved. Look in your downloads.");
+  });
+
   it("measures a sound that is chosen during an export", async () => {
     const exported = deferred<File>();
     fakes.engine.exportSong.mockReturnValue(exported.promise);

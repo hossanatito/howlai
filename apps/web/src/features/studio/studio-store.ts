@@ -51,6 +51,7 @@ import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
 import { isSameKey } from "../projects/same-key";
 import { pitchReference } from "../projects/song-facts";
+import { isMatched } from "../projects/song-tone";
 import { describeError, describeTakeEnd, noVoiceIn } from "./error-messages";
 import { FORMAT_NAMES, type Formats } from "./export-formats";
 import { formatTime } from "./format";
@@ -935,9 +936,13 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
             },
           });
           deps.saveFile(file, exportName(project.name, mode, format));
-          const isUntuned = voice === "failed" && usesVoiceEffects(project);
-          const saved = isUntuned ? "saved with your original voice" : "saved";
-          inform(`Your ${FORMAT_NAMES[format]} is ${saved}. Look in your downloads.`);
+          const missing =
+            voice === "failed" && usesVoiceEffects(project)
+              ? " with your original voice"
+              : isMatched(project) && !session.mix.vocalTone
+                ? " without the tone match"
+                : "";
+          inform(`Your ${FORMAT_NAMES[format]} is saved${missing}. Look in your downloads.`);
         }),
       dismissMessage: () => {
         set({ message: null });

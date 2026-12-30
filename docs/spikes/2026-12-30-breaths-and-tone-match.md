@@ -18,6 +18,10 @@ noticed, and the studio asks first.
 **One thing cannot be told from sound alone:** a single whispered word with a rest on both sides looks like
 a breath. Up to 1 in 4 is touched. "Breaths" is off in every sound for now, so nobody meets this by surprise.
 
+**Two more limits, found with made-up sounds:** a soft, airy end of a word that lasts 0.2 seconds or more
+can count as a breath, and so can part of the tail in a vocal that already has a long reverb. Among 76 breaths
+found in real songs, 3 begin right after a note and are not marked as breaths. They still have to be listened to.
+
 **Rap and phone recordings were not tested.** No openly licensed rap was at hand.
 
 ## What the code does with real singing
