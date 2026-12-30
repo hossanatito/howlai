@@ -12,8 +12,11 @@
 
 **Four calls the design leaves open:**
 
-1. **The four soft sounds** are Afro Glide, Piano Drift, Worship Harmony and R&B Silk: the ones that take 60 ms or longer to reach a note. The hard ones are meant to sound tuned.
-2. **Breaths are judged in four sounds** that make them loudest or are the most bare: Natural, Trap Upfront, Pop Polish and R&B Silk. What is right for these is used for the others of their pack only if the founder says so.
+1. **Vibrato is judged in Pop Gloss, Melodic Rap and Afro Glide.** The softer ones tune so slowly that they keep
+   nine tenths of it anyway, as measuring showed, and the two Snap sounds are meant to sound tuned.
+2. **Breaths are judged in Melodic Rap, Trap Upfront, Trap Snap and Natural,** where they are heard most. In
+   sounds with a large hall it covers them, and turning them down changes less than 1 dB. What is right for
+   these is used for others only if the founder says so.
 3. **A sound with a new setting is a new sound for everybody.** Projects that use it untouched get it. Ones that changed it by hand keep what they have.
 4. **A left recording goes at the next start of the app,** once nothing has written to it for ten seconds. A tab that is still working on one has it open, and an open file cannot be removed.
 
@@ -74,8 +77,8 @@
 What it has, in this order. Each card has a row of settings; a tap changes over at the same place in the song. "This one" under it keeps the setting that is heard as the verdict, with room for a note. All notes can be copied as text.
 
 1. **Echoes in time:** Afro Clean, Afro Snap, Log Drum Ready, Piano Drift, Trap Upfront and Worship Hall, each over a beat in its style at a slow, a middle and a fast tempo. Settings: "In time" and "As before".
-2. **Keep vibrato:** the four soft sounds with 0, 25, 50, 75 and 100 %, with a singer who has a lot of it.
-3. **Breaths:** the four sounds above with "Off", 6, 12, 18 and 24 dB, with a singer whose breaths are easy to hear. Then the sounds in real songs that may be a breath or the end of a word, each with "Breath" and "Part of a word".
+2. **Keep vibrato:** the three sounds above with 0, 25, 50, 75 and 100 %, with a singer who has a lot of it.
+3. **Breaths:** the four sounds above with "Off", 6, 12 and 24 dB, with singers whose breaths are easy to hear. Then the sounds in real songs that may be a breath or the end of a word, each with "Breath" and "Part of a word".
 4. **Match a voice:** two singers who sound different, each brought to the other, through Natural and Afro Glide, with 0, 40, 70 and 100 %. The other voice can be heard by itself.
 
 A singer's own voice, own beat and own recording to match can be opened. The beat can be switched off.
