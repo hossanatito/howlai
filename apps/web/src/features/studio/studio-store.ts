@@ -395,6 +395,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     function editVoice(change: Partial<Project>): void {
       if (spot) get().pause();
       hearOriginal(false);
+      set({ matchProblem: null });
       edit(change);
       const { phase, voice, isToneComing } = get();
       const isFree = phase === "idle" || phase === "exporting";
@@ -807,7 +808,6 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
         editVoice({ toneMatch: { ...toneMatch, amount: clampAmount(amount), isOn } });
       },
       removeToneMatch: () => {
-        set({ matchProblem: null });
         editVoice({ toneMatch: null });
       },
       cancelTask: () => {

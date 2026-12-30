@@ -8,20 +8,22 @@ import {
   type ModuleDefinition,
   type Modules,
 } from "@howlsai/engine";
-import { ChevronDown, Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { Plus } from "lucide-react";
+import { useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { PanelContent } from "@/components/ui/panel";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "cn";
+import { useScrollIntoView } from "@/lib/use-scroll-into-view";
 import { isChanged, soundOf } from "../projects/chosen-sound";
 import { songTempo } from "../projects/song-facts";
 import { CompareButton } from "./compare-button";
 import { EffectControls } from "./effect-controls";
+import { EffectRow } from "./effect-row";
+import { PanelSection } from "./panel-section";
 import { PlayButton } from "./play-button";
 import { useStudio } from "./studio-context";
+import { ToneMatchSection } from "./tone-match";
 
 /** Every effect of the chosen sound. What is changed here stays with the project. */
 export function AdjustPanel() {
@@ -39,6 +41,7 @@ export function AdjustPanel() {
         </div>
       }
     >
+      <ToneMatchSection />
       <Effects modules={modules} />
     </PanelContent>
   );
@@ -123,17 +126,18 @@ function Effects({ modules }: { modules: Modules }) {
   };
 
   const rowOf = (definition: ModuleDefinition, actions?: ReactNode) => (
-    <EffectRow
-      key={definition.type}
-      id={idOf(definition.type)}
-      definition={definition}
-      modules={modules}
-      isOpen={definition.type === openType}
-      onOpenChange={(isOpen) => {
-        setOpenType(isOpen ? definition.type : null);
-      }}
-      actions={actions}
-    />
+    <li key={definition.type}>
+      <ModuleRow
+        id={idOf(definition.type)}
+        definition={definition}
+        modules={modules}
+        isOpen={definition.type === openType}
+        onOpenChange={(isOpen) => {
+          setOpenType(isOpen ? definition.type : null);
+        }}
+        actions={actions}
+      />
+    </li>
   );
 
   return (
@@ -166,15 +170,13 @@ function Effects({ modules }: { modules: Modules }) {
 
 function EffectList({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="not-first:mt-8">
-      <h3 className="mb-2 text-muted-foreground">{title}</h3>
+    <PanelSection title={title}>
       <ol className="divide-y border-y">{children}</ol>
-    </section>
+    </PanelSection>
   );
 }
 
-interface EffectRowProps {
-  /** Goes to the button that unfolds the controls. */
+interface ModuleRowProps {
   readonly id: string;
   readonly definition: ModuleDefinition;
   readonly modules: Modules;
@@ -183,64 +185,34 @@ interface EffectRowProps {
   readonly actions?: ReactNode;
 }
 
-function EffectRow({ id, definition, modules, isOpen, onOpenChange, actions }: EffectRowProps) {
+function ModuleRow({ definition, modules, actions, ...row }: ModuleRowProps) {
   const isReady = useStudio((state) => state.phase === "idle");
   const editSound = useStudio((state) => state.editSound);
   const tempo = useStudio((state) => songTempo(state.project));
   const { type, name } = definition;
   const setting = modules.find((one) => one.type === type);
-  const isOn = setting !== undefined && !setting.bypass;
-  const rowRef = useScrollIntoView<HTMLLIElement>(isOpen);
 
   return (
-    <li ref={rowRef}>
-      <div className="flex items-center gap-3">
-        <Switch
-          aria-label={name}
-          checked={isOn}
-          disabled={!isReady}
-          onCheckedChange={(checked) => {
-            editSound((current) => withSwitch(current, type, checked));
-          }}
-        />
-        <h4 className="flex-1">
-          <button
-            id={id}
-            type="button"
-            aria-expanded={isOpen}
-            className={cn(
-              "flex h-14 w-full items-center justify-between font-medium -outline-offset-2 transition-colors hover:text-foreground",
-              !isOn && "text-muted-foreground",
-            )}
-            onClick={() => {
-              onOpenChange(!isOpen);
-            }}
-          >
-            {name}
-            <ChevronDown
-              aria-hidden
-              className={cn("size-5 text-muted-foreground transition-transform", {
-                "rotate-180": isOpen,
-              })}
-            />
-          </button>
-        </h4>
-      </div>
-      {isOpen && (
-        <div role="group" aria-labelledby={id} className="pb-5 pl-15">
-          <EffectControls
-            definition={definition}
-            params={setting?.params ?? {}}
-            tempo={tempo}
-            disabled={!isReady}
-            onChange={(param, value) => {
-              editSound((current) => withParam(current, type, param, value));
-            }}
-          />
-          {actions}
-        </div>
-      )}
-    </li>
+    <EffectRow
+      {...row}
+      name={name}
+      isOn={setting !== undefined && !setting.bypass}
+      disabled={!isReady}
+      onSwitch={(isOn) => {
+        editSound((current) => withSwitch(current, type, isOn));
+      }}
+    >
+      <EffectControls
+        definition={definition}
+        params={setting?.params ?? {}}
+        tempo={tempo}
+        disabled={!isReady}
+        onChange={(param, value) => {
+          editSound((current) => withParam(current, type, param, value));
+        }}
+      />
+      {actions}
+    </EffectRow>
   );
 }
 
@@ -329,13 +301,4 @@ function AddEffect({ ref, choices, onAdd }: AddEffectProps) {
       )}
     </div>
   );
-}
-
-/** Brings an element into view as it opens, with everything that unfolds in it. */
-function useScrollIntoView<T extends HTMLElement>(isOpen: boolean) {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    if (isOpen) ref.current?.scrollIntoView({ block: "nearest" });
-  }, [isOpen]);
-  return ref;
 }

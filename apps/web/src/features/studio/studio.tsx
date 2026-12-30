@@ -18,10 +18,13 @@ import { RecordingStage } from "./recording-stage";
 import { SoundControls } from "./sound-controls";
 import { StudioContext, useStudio } from "./studio-context";
 import { StudioHeader } from "./studio-header";
-import { createStudioStore } from "./studio-store";
+import { createStudioStore, type StudioPhase } from "./studio-store";
 import { TakeControls } from "./take-controls";
 import { Transport } from "./transport";
 import { WaveformStage } from "./waveform-stage";
+
+/** In all others, the sound or the audio under it is not there to be adjusted. */
+const PHASES_TO_ADJUST_IN = new Set<StudioPhase>(["idle", "exporting", "saving", "matching"]);
 
 interface StudioProps {
   /** The project to open, or null to start a blank one. */
@@ -75,10 +78,9 @@ function StudioScreen() {
   const hasVocal = useStudio((state) => state.project.vocal !== null);
   const isPitchOpen = useStudio((state) => state.isPitchOpen);
   const canAdjust = useStudio(
-    ({ phase, project }) =>
-      (phase === "idle" || phase === "exporting" || phase === "saving") &&
-      soundOf(project).pack !== null,
+    ({ phase, project }) => PHASES_TO_ADJUST_IN.has(phase) && soundOf(project).pack !== null,
   );
+  const cancelTask = useStudio((state) => state.cancelTask);
   const [isAdjusting, setIsAdjusting] = useState(false);
   // It stays closed when the reason is over.
   if (isAdjusting && !(canAdjust && hasVocal)) setIsAdjusting(false);
@@ -100,11 +102,17 @@ function StudioScreen() {
     );
   }
 
+  const showPanel = (isOpen: boolean) => {
+    setIsAdjusting(isOpen);
+    // How a match goes is only said in the panel.
+    if (!isOpen && phase === "matching") cancelTask();
+  };
+
   const isRecording = phase === "preparing" || phase === "countdown" || phase === "recording";
   // The key keeps it the same when it moves.
   const actions = <TakeControls key="actions" />;
   return (
-    <Panel open={isAdjusting} onOpenChange={setIsAdjusting}>
+    <Panel open={isAdjusting} onOpenChange={showPanel}>
       <div className={cn("flex min-h-dvh flex-col", isAdjusting && panelRoomStyles)}>
         <StudioHeader />
         <main className="flex flex-1 flex-col">

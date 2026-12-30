@@ -1,13 +1,11 @@
 import { cn } from "cn";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog, type Question } from "@/components/confirm-dialog";
-import { Button } from "@/components/ui/button";
 import { ExportDialog } from "./export-dialog";
+import { FileButton } from "./file-button";
 import { RecordButton } from "./record-button";
 import { useStudio } from "./studio-context";
 import { TaskProgress } from "./task-progress";
-
-const AUDIO_FILES = "audio/*,.wav,.mp3,.m4a";
 
 /** Everything that brings audio in or takes it out, or how far that is. */
 export function TakeControls() {
@@ -45,9 +43,10 @@ function TakeButtons() {
   return (
     <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
       <RecordButton label="Record" />
-      <FileButton label="Upload vocal" disabled={!isIdle} onPick={askThenImportVocal} />
+      <FileButton label="Upload vocal" size="lg" disabled={!isIdle} onPick={askThenImportVocal} />
       <FileButton
         label={hasBeat ? "Change beat" : "Add beat"}
+        size="lg"
         disabled={!isIdle}
         onPick={(file) => void importBeat(file)}
       />
@@ -59,42 +58,5 @@ function TakeButtons() {
         }}
       />
     </div>
-  );
-}
-
-interface FileButtonProps {
-  readonly label: string;
-  readonly disabled: boolean;
-  readonly onPick: (file: File) => void;
-}
-
-function FileButton({ label, disabled, onPick }: FileButtonProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="lg"
-        disabled={disabled}
-        onClick={() => {
-          inputRef.current?.click();
-        }}
-      >
-        {label}
-      </Button>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={AUDIO_FILES}
-        aria-label={`${label} file`}
-        className="hidden"
-        onChange={({ target }) => {
-          const file = target.files?.[0];
-          // Cleared so that picking the same file again is noticed.
-          target.value = "";
-          if (file) onPick(file);
-        }}
-      />
-    </>
   );
 }

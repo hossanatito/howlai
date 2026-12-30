@@ -2,15 +2,13 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { FORMAT_NAMES } from "./export-formats";
 import { useStudio } from "./studio-context";
+import type { StudioState } from "./studio-store";
 
-/** Shows how far an import or export is, with a way out. */
+/** Shows how far an import, a match or an export is, with a way out. */
 export function TaskProgress() {
-  const exportingAs = useStudio((state) =>
-    state.phase === "exporting" ? state.exportingAs : null,
-  );
+  const label = useStudio(taskLabel);
   const progress = useStudio((state) => state.progress);
   const cancelTask = useStudio((state) => state.cancelTask);
-  const label = exportingAs ? `Making your ${FORMAT_NAMES[exportingAs]}` : "Loading your file";
 
   return (
     <div className="flex max-w-xl items-center gap-5">
@@ -26,4 +24,10 @@ export function TaskProgress() {
       </Button>
     </div>
   );
+}
+
+function taskLabel({ phase, exportingAs }: StudioState): string {
+  if (phase === "matching") return "Listening to that voice";
+  if (phase === "exporting" && exportingAs) return `Making your ${FORMAT_NAMES[exportingAs]}`;
+  return "Loading your file";
 }

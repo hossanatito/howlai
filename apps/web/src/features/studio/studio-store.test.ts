@@ -1216,6 +1216,15 @@ describe("matching the tone of a voice", () => {
     expect(state()).toMatchObject({ matchProblem: null, project: { toneMatch: { name: "Bo" } } });
   });
 
+  it("forgets what went wrong once the sound is changed", async () => {
+    fakes.engine.learnVoice.mockResolvedValue({ tone: null, isWholeSong: false });
+    await open(measured);
+    await state().matchVoice(file("Bo.wav"));
+    expect(state().matchProblem).not.toBeNull();
+    state().setToneMatch({ amount: 0.5 });
+    expect(state().matchProblem).toBeNull();
+  });
+
   it("asks before it uses a whole song", async () => {
     fakes.engine.learnVoice.mockResolvedValue({ tone: own, isWholeSong: true });
     await open(measured);

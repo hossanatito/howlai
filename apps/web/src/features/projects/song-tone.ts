@@ -29,6 +29,7 @@ export function missingTone(project: Project): MissingTone | null {
   return { vocal, presetId };
 }
 
-function isMatched(project: Project): boolean {
+/** Whether a match counts for the chosen sound. */
+export function isMatched(project: Project): boolean {
   return project.toneMatch?.isOn === true && takesToneMatch(presetOf(project));
 }
