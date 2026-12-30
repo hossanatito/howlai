@@ -1,4 +1,10 @@
-import { toneCurve, type ToneCurve } from "@howlsai/engine";
+import {
+  sameSound,
+  toneCurve,
+  type Modules,
+  type ToneCurve,
+  type VoiceTone,
+} from "@howlsai/engine";
 import type { SoundCard } from "@howlsai/presets";
 import { presetOf } from "./chosen-sound";
 import type { Project, Vocal } from "./project";
@@ -7,6 +13,8 @@ import type { Project, Vocal } from "./project";
 export interface MissingTone {
   readonly vocal: Vocal;
   readonly presetId: string;
+  /** What the voice has to be measured through. */
+  readonly modules: Modules;
 }
 
 /** The original stays as it is, and fun voices are not meant to sound like anybody. */
@@ -16,17 +24,24 @@ export function takesToneMatch({ pack }: SoundCard): boolean {
 
 /** What brings the voice closer to the one it is matched with, or null if there is nothing to do. */
 export function vocalTone(project: Project): ToneCurve | null {
-  const { vocal, toneMatch } = project;
-  const own = vocal?.tones?.[presetOf(project).id];
+  const { toneMatch } = project;
+  const own = ownTone(project);
   if (!own || !toneMatch || !isMatched(project)) return null;
   return toneCurve(own, toneMatch.tone, toneMatch.amount);
 }
 
 export function missingTone(project: Project): MissingTone | null {
   const { vocal } = project;
-  const { id: presetId } = presetOf(project);
-  if (!vocal || !isMatched(project) || vocal.tones?.[presetId] !== undefined) return null;
-  return { vocal, presetId };
+  if (!vocal || !isMatched(project) || ownTone(project) !== undefined) return null;
+  const { id: presetId, modules } = presetOf(project);
+  return { vocal, presetId, modules };
+}
+
+/** Undefined if nobody has measured the voice through the chosen sound as it is now. */
+function ownTone(project: Project): VoiceTone | null | undefined {
+  const { id, modules } = presetOf(project);
+  const heard = project.vocal?.soundTones?.[id];
+  return heard && sameSound(heard.modules, modules) ? heard.tone : undefined;
 }
 
 /** Whether a match counts for the chosen sound. */

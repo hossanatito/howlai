@@ -23,7 +23,7 @@ import { clampTempo } from "../../lib/tempo-text";
 import { isSameKey } from "./same-key";
 import { original, presetOf, soundOf } from "./chosen-sound";
 import { songTempo, songTuning } from "./song-facts";
-import { vocalTone } from "./song-tone";
+import { vocalTone, type MissingTone } from "./song-tone";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
@@ -48,16 +48,21 @@ export interface OffNotes {
   readonly beatId: string | null;
 }
 
+/** What a sound makes of the tone of a voice. */
+export interface SoundTone {
+  /** The effects of the sound at that time. We may improve them, and then the tone no longer counts. */
+  readonly modules: Modules;
+  /** Null when there was hardly any singing. */
+  readonly tone: VoiceTone | null;
+}
+
 export interface Vocal extends AudioAsset {
   /** Missing until somebody has listened for it, and null when that did not make it clear. */
   readonly sungKey?: SungKey | null;
   /** Missing until somebody has looked at the notes. */
   readonly offNotes?: OffNotes;
-  /**
-   * What each preset makes of its tone, by the id of the preset. Missing until somebody has measured
-   * it, and null when there was hardly any singing.
-   */
-  readonly tones?: Readonly<Partial<Record<string, VoiceTone | null>>>;
+  /** By the id of the preset. Missing until somebody has measured it. */
+  readonly soundTones?: Readonly<Partial<Record<string, SoundTone>>>;
 }
 
 /** The voice of a recording that this one should sound like. */
@@ -259,13 +264,13 @@ export function withOffNotes(project: Project, vocalId: string, offNotes: OffNot
 /** Adds the tone that a preset gives to a vocal, or null if there was hardly any singing. */
 export function withVocalTone(
   project: Project,
-  vocalId: string,
-  presetId: string,
+  { vocal: { id }, presetId, modules }: MissingTone,
   tone: VoiceTone | null,
 ): Project {
   const { vocal } = project;
-  if (vocal?.id !== vocalId) return project;
-  return { ...project, vocal: { ...vocal, tones: { ...vocal.tones, [presetId]: tone } } };
+  if (vocal?.id !== id) return project;
+  const soundTones = { ...vocal.soundTones, [presetId]: { modules, tone } };
+  return { ...project, vocal: { ...vocal, soundTones } };
 }
 
 /** Matches another voice from now on, as far as the one before. */

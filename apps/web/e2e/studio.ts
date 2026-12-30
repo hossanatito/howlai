@@ -99,7 +99,7 @@ export class Studio {
     await expect
       .poll(async () => {
         const { presetId, vocal } = await this.stored();
-        return vocal?.tones?.[presetId] != null;
+        return vocal?.soundTones?.[presetId] !== undefined;
       })
       .toBe(true);
   }

@@ -68,10 +68,9 @@ export function createSongListener(deps: SongListenerDeps): SongListener {
   }
 
   function hearTone(missing: MissingTone, signal: AbortSignal): Promise<boolean> {
-    const { vocal, presetId } = missing;
     return attempt(toneId(missing), async () => {
       const tone = await engine.measureSound(untouchedSession(getProject()), { signal });
-      await keep((project) => withVocalTone(project, vocal.id, presetId, tone));
+      await keep((project) => withVocalTone(project, missing, tone));
     });
   }
 

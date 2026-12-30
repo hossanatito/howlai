@@ -10,7 +10,7 @@ import {
 } from "@howlsai/engine";
 import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isChanged } from "../projects/chosen-sound";
+import { isChanged, presetOf } from "../projects/chosen-sound";
 import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
 import { asset, createFakes, deferred, NOTHING_SUNG, toneOf, unmeasured, UNSURE } from "./fakes";
@@ -1128,9 +1128,13 @@ describe("matching the tone of a voice", () => {
   const [own, other] = [toneOf(-2), toneOf(-1)];
   const natural = { vocal: oldVocal, presetId: "natural" };
   const match = { name: "Ada", tone: other, amount: 0.7, isOn: true };
+  const soundTone = (presetId: string, tone: VoiceTone) => ({
+    modules: presetOf({ presetId }).modules,
+    tone,
+  });
   const measured = {
     ...natural,
-    vocal: { ...oldVocal, tones: { natural: own } },
+    vocal: { ...oldVocal, soundTones: { natural: soundTone("natural", own) } },
     toneMatch: match,
   };
   const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -1169,7 +1173,7 @@ describe("matching the tone of a voice", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(fakes.saved.get(id)).toMatchObject({
       toneMatch: match,
-      vocal: { tones: { natural: own } },
+      vocal: { soundTones: { natural: soundTone("natural", own) } },
     });
   });
 
@@ -1295,7 +1299,10 @@ describe("matching the tone of a voice", () => {
     expect(state().isToneComing).toBe(true);
     tones[1].finish(other);
     await settle();
-    expect(state().project.vocal?.tones).toEqual({ natural: own, "afro-snap": other });
+    expect(state().project.vocal?.soundTones).toEqual({
+      natural: soundTone("natural", own),
+      "afro-snap": soundTone("afro-snap", other),
+    });
     expect(state().isToneComing).toBe(false);
   });
 
@@ -1365,7 +1372,7 @@ describe("matching the tone of a voice", () => {
     const exporting = state().exportSong("mix", "wav");
     state().setPreset("afro-snap");
     await settle();
-    expect(state().project.vocal?.tones).toHaveProperty("afro-snap");
+    expect(state().project.vocal?.soundTones).toHaveProperty("afro-snap");
     exported.resolve(new File([], "export"));
     await exporting;
   });
@@ -1388,7 +1395,7 @@ describe("matching the tone of a voice", () => {
     studio = createStudioStore(fakes.deps);
     await state().open(project.id);
     await settle();
-    expect(state().project.vocal?.tones).toHaveProperty("natural");
+    expect(state().project.vocal?.soundTones).toHaveProperty("natural");
   });
 
   it("is not on its way while the voice cannot be studied", async () => {

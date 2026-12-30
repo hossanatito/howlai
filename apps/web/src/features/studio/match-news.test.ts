@@ -1,3 +1,4 @@
+import type { VoiceTone } from "@howlsai/engine";
 import { describe, expect, it } from "vitest";
 import {
   createProject,
@@ -5,6 +6,7 @@ import {
   withUploadedVocal,
   withVocalTone,
 } from "../projects/project";
+import { missingTone } from "../projects/song-tone";
 import { asset, toneOf } from "./fakes";
 import { matchNews } from "./match-news";
 
@@ -16,13 +18,19 @@ const sung = withUploadedVocal(
 const project = withToneMatch(sung, { name: "Ada", tone: toneOf(-1) });
 const waiting = { project, voice: "ready", isToneComing: true, matchProblem: null } as const;
 
+function measuredAs(tone: VoiceTone | null) {
+  const missing = missingTone(project);
+  if (!missing) throw new Error("There is nothing to measure.");
+  return withVocalTone(project, missing, tone);
+}
+
 describe("what is said about a match", () => {
   it("is that it is on its way", () => {
     expect(matchNews(waiting)).toEqual({ text: "Matching your voice…", isProblem: false });
   });
 
   it("is nothing once it is there, or without one", () => {
-    const measured = withVocalTone(project, "vocal", "natural", toneOf(-2));
+    const measured = measuredAs(toneOf(-2));
     expect(matchNews({ ...waiting, project: measured, isToneComing: false })).toBeNull();
     expect(matchNews({ ...waiting, project: sung, isToneComing: false })).toBeNull();
   });
@@ -33,7 +41,7 @@ describe("what is said about a match", () => {
   });
 
   it("is that there is hardly any singing in the take", () => {
-    const silent = withVocalTone(project, "vocal", "natural", null);
+    const silent = measuredAs(null);
     const news = { text: "There isn't enough singing in your take to match.", isProblem: true };
     expect(matchNews({ ...waiting, project: silent, isToneComing: false })).toEqual(news);
     const off = {

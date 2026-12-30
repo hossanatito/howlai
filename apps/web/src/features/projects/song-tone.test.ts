@@ -20,7 +20,12 @@ const blank = { ...createProject(1_000), presetId: "natural" };
 const sung = withUploadedVocal(blank, asset("vocal"), "Song.wav");
 const [own, other] = [toneOf(-2), toneOf(-1)];
 const matched = withToneMatch(sung, { name: "Ada", tone: other });
-const measured = withVocalTone(matched, "vocal", "natural", own);
+const heard = (presetId: string, vocalId = "vocal") => ({
+  vocal: asset(vocalId),
+  presetId,
+  modules: presetOf({ presetId }).modules,
+});
+const measured = withVocalTone(matched, heard("natural"), own);
 const withMatch = (project: Project, change: Partial<NonNullable<Project["toneMatch"]>>) => ({
   ...project,
   toneMatch: project.toneMatch && { ...project.toneMatch, ...change },
@@ -37,7 +42,7 @@ describe("the tone of a song", () => {
   it("is left alone without a match, while it is off, and with hardly any singing", () => {
     expect(vocalTone(sung)).toBeNull();
     expect(vocalTone(withMatch(measured, { isOn: false }))).toBeNull();
-    expect(vocalTone(withVocalTone(matched, "vocal", "natural", null))).toBeNull();
+    expect(vocalTone(withVocalTone(matched, heard("natural"), null))).toBeNull();
   });
 
   it("is left alone while the effects still wait for the voice", () => {
@@ -48,7 +53,7 @@ describe("the tone of a song", () => {
     const takes = (presetId: string) => takesToneMatch(presetOf({ presetId }));
     expect(["natural", "afro-snap"].map(takes)).toEqual([true, true]);
     expect(["clean", "telephone"].map(takes)).toEqual([false, false]);
-    const underTelephone = withVocalTone(matched, "vocal", "telephone", own);
+    const underTelephone = withVocalTone(matched, heard("telephone"), own);
     expect(vocalTone({ ...underTelephone, presetId: "telephone" })).toBeNull();
   });
 
@@ -81,7 +86,7 @@ describe("the tone that is still to be measured", () => {
     expect(missingTone(withMatch(matched, { isOn: false }))).toBeNull();
     expect(missingTone({ ...matched, presetId: "clean" })).toBeNull();
     expect(missingTone({ ...matched, presetId: "telephone" })).toBeNull();
-    expect(missingTone(withVocalTone(matched, "vocal", "natural", null))).toBeNull();
+    expect(missingTone(withVocalTone(matched, heard("natural"), null))).toBeNull();
   });
 
   it("is measured with the sound as we made it", () => {
@@ -92,8 +97,27 @@ describe("the tone that is still to be measured", () => {
     expect(untouchedSession(edited)).toEqual(toRenderSession(matched, true));
   });
 
+  it("is asked for again once the sound itself has changed", () => {
+    const before = withParam(presetOf(matched).modules, "eq", "bell1Db", 9);
+    const outdated = withVocalTone(matched, { ...heard("natural"), modules: before }, own);
+    expect(vocalTone(outdated)).toBeNull();
+    expect(missingTone(outdated)).toMatchObject({ vocal: { id: "vocal" }, presetId: "natural" });
+  });
+
+  it("is known in a project that was stored and opened again", () => {
+    const opened = completeProject(structuredClone(measured));
+    expect(missingTone(opened)).toBeNull();
+    expect(vocalTone(opened)).toEqual(vocalTone(measured));
+  });
+
+  it("is asked for again in a project that did not store which sound it was", () => {
+    const stored = { ...matched, vocal: { ...asset("vocal"), tones: { natural: own } } };
+    expect(missingTone(completeProject(stored))).toMatchObject({ presetId: "natural" });
+    expect(vocalTone(completeProject(stored))).toBeNull();
+  });
+
   it("does not end up with another vocal", () => {
-    expect(withVocalTone(matched, "gone", "natural", own)).toBe(matched);
+    expect(withVocalTone(matched, heard("natural", "gone"), own)).toBe(matched);
   });
 });
 

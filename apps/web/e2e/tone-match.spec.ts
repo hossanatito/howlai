@@ -56,7 +56,7 @@ test("the match stays with the song from card to card, and Fun voices leave it o
   await studio.pickSound("Afro Glide");
   await expect(panel.getByRole("switch", { name: "Tone match" })).toBeChecked();
   await expect
-    .poll(async () => Object.keys((await studio.stored()).vocal?.tones ?? {}))
+    .poll(async () => Object.keys((await studio.stored()).vocal?.soundTones ?? {}))
     .toEqual(["natural", "afro-glide"]);
   await studio.pickSound("Telephone");
   await expect(panel.getByRole("switch", { name: "Tone match" })).toBeHidden();
