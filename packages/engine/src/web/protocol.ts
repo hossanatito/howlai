@@ -3,6 +3,7 @@ import type { PitchReference, Singing } from "../core/pitch/singing";
 import type { SungKey } from "../core/pitch/sung-key";
 import type { PresetModule } from "../core/preset";
 import type { MixSettings, RenderMode } from "../core/renderer";
+import type { VoiceTone } from "../core/tone/voice-tone";
 import type { PcmEndReason } from "./pcm-stream";
 
 export type TrackKind = "vocal" | "beat";
@@ -78,6 +79,14 @@ export interface StartPreviewParams {
 export type PreviewSettings = Pick<RenderSession, "mix" | "modules"> &
   Pick<StartPreviewParams, "hearsOriginal">;
 
+/** What a recording tells about another voice. */
+export interface HeardVoice {
+  /** Null if there is hardly any singing. */
+  readonly tone: VoiceTone | null;
+  /** Whether there seems to be more in it than a voice. */
+  readonly isWholeSong: boolean;
+}
+
 /** What the engine worker does for the page. */
 export interface EngineApi {
   importFile(params: { id: string; kind: TrackKind; file: File }): ImportResult;
@@ -101,6 +110,13 @@ export interface EngineApi {
   hearKey(vocal: AssetRef): SungKey | null;
   /** Finds the notes of a vocal, and where they were missed. Needs what `hearKey` needs. */
   studySinging(params: { vocal: AssetRef; reference: PitchReference }): Singing;
+  /** Listens to a recording of another voice. Fails like `prepareVoice`. */
+  learnVoice(vocal: AssetRef): HeardVoice;
+  /**
+   * The tone of a session's vocal with its effects, but without `vocalTone`. Null if there is hardly any
+   * singing. Fails like `prepareVoice`.
+   */
+  measureSound(session: RenderSession): VoiceTone | null;
   /** Listens to a beat. Takes seconds, and lets other work come in between. */
   studyBeat(beat: AssetRef): BeatStudy;
   /** Resolves once enough is rendered to start playing. */

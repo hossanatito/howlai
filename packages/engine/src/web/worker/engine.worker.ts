@@ -7,6 +7,7 @@ import { captureTake } from "./capture-take";
 import { DOWNLOAD_MS, exportSong } from "./export-song";
 import { importFile, importPcm } from "./import-audio";
 import { measureLoudness } from "./measure-loudness";
+import { hearVoice, measureSound } from "./measure-tone";
 import { OpfsAudioStore } from "./opfs-audio-store";
 import { PreviewHost } from "./preview-stream";
 import { recoverTake } from "./recover-take";
@@ -44,6 +45,8 @@ serveRpc<EngineApi>(self, {
     const { pitch } = await voices.prepare(vocal);
     return runSteps(studySinging(pitch, reference), context);
   },
+  learnVoice: (vocal, context) => hearVoice({ pool, voices }, vocal, context),
+  measureSound: (session, context) => measureSound({ pool, voices }, session, context),
   studyBeat: (beat, context) => studyBeatAsset(pool, beat, context),
   startPreview: (params) => preview.start(params),
   updatePreview: (settings) => Promise.resolve(preview.update(settings)),

@@ -1,4 +1,4 @@
-import type { BeatStudy, Singing } from "@howlsai/engine";
+import type { BeatStudy, Singing, VoiceTone } from "@howlsai/engine";
 import type { AudioAsset, EngineClient, Player, Recorder, Take } from "@howlsai/engine/web";
 import { vi } from "vitest";
 import type { Project } from "../projects/project";
@@ -24,6 +24,12 @@ export const UNSURE: BeatStudy = {
 
 /** What the engine says about a vocal without a note. */
 export const NOTHING_SUNG: Singing = { line: new Float32Array(), notes: [], hasHeldNotes: false };
+
+/** The tone of a voice that gets louder or softer by `slope` dB from band to band. */
+export const toneOf = (slope: number): VoiceTone => ({
+  db: Array.from({ length: 21 }, (_, band) => slope * band - 40),
+  evidence: Array.from({ length: 21 }, () => 1),
+});
 
 /** The same audio as it was stored before loudness was kept with it. */
 export function unmeasured<T extends AudioAsset>(audio: T): T {
@@ -91,6 +97,10 @@ export function createFakes() {
     hearKey: vi.fn<EngineClient["hearKey"]>(() => Promise.resolve(null)),
     studySinging: vi.fn<EngineClient["studySinging"]>(() => Promise.resolve(NOTHING_SUNG)),
     studyBeat: vi.fn<EngineClient["studyBeat"]>(() => Promise.resolve(UNSURE)),
+    learnVoice: vi.fn<EngineClient["learnVoice"]>(() =>
+      Promise.resolve({ tone: toneOf(-1), isWholeSong: false }),
+    ),
+    measureSound: vi.fn<EngineClient["measureSound"]>(() => Promise.resolve(toneOf(-2))),
     measureLoudness: vi.fn<EngineClient["measureLoudness"]>(() => Promise.resolve(-20)),
     prepareVoice: vi.fn<EngineClient["prepareVoice"]>(() => Promise.resolve()),
     recoverTake: vi.fn<EngineClient["recoverTake"]>((id) => Promise.resolve(asset(id))),

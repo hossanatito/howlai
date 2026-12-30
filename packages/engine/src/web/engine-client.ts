@@ -1,6 +1,7 @@
 import type { BeatStudy } from "../core/beat/study-beat";
 import type { PitchReference, Singing } from "../core/pitch/singing";
 import type { SungKey } from "../core/pitch/sung-key";
+import type { VoiceTone } from "../core/tone/voice-tone";
 import { EngineError } from "./errors";
 import { decodeWholeFile, sendPcm } from "./fallback-decoder";
 import { EnginePlayer, type Player } from "./player";
@@ -10,6 +11,7 @@ import type {
   EngineApi,
   ExportFormat,
   ExportMode,
+  HeardVoice,
   RenderSession,
   TrackKind,
 } from "./protocol";
@@ -18,6 +20,8 @@ import { createRpcClient, type CallOptions, type RpcClient } from "./rpc";
 
 /** Songs above this length are heavy to decode in one go: 5 minutes of stereo take 115 MB. */
 const HEAVY_SECONDS = 5 * 60;
+/** The share of the work when another voice is learned. */
+const IMPORT_SHARE = 0.6;
 /** Takes are stored in mono. */
 const BYTES_PER_FRAME = Float32Array.BYTES_PER_ELEMENT;
 
@@ -48,6 +52,16 @@ export interface EngineClient {
     reference: PitchReference,
     options?: Pick<TaskOptions, "signal">,
   ): Promise<Singing>;
+  /**
+   * Learns the tone of the voice in a file, and keeps nothing else of it. It ends the study of any
+   * other vocal, and fails with "cancelled" when another vocal comes first.
+   */
+  learnVoice(file: File, options?: ImportOptions): Promise<HeardVoice>;
+  /**
+   * The tone of a session's vocal with its effects, whatever tone it is given after them. Null if there
+   * is hardly any singing. Fails like `prepareVoice`.
+   */
+  measureSound(session: RenderSession, options?: TaskOptions): Promise<VoiceTone | null>;
   /** Listens to a beat. Takes seconds, and can be called off. */
   studyBeat(beat: AssetRef, options?: TaskOptions): Promise<BeatStudy>;
   createPlayer(): Player;
@@ -77,11 +91,14 @@ export interface EngineClient {
 export function createEngineClient(): EngineClient {
   const rpc = startWorker();
   return {
-    importFile: (file, kind, options) => importFile(rpc, file, kind, options),
+    importFile: (file, kind, options) =>
+      importFile(rpc, { id: crypto.randomUUID(), kind, file }, options),
     prepareVoice: (vocal, options) => rpc.call("prepareVoice", vocal, options),
     hearKey: (vocal, options) => rpc.call("hearKey", vocal, options),
     studySinging: (vocal, reference, options) =>
       rpc.call("studySinging", { vocal, reference }, options),
+    learnVoice: (file, options) => learnVoice(rpc, file, options),
+    measureSound: (session, options) => rpc.call("measureSound", session, options),
     studyBeat: (beat, options) => rpc.call("studyBeat", beat, options),
     createPlayer: () => new EnginePlayer(rpc),
     createRecorder: () => new EngineRecorder(rpc),
@@ -111,11 +128,9 @@ function startWorker(): RpcClient<EngineApi> {
 
 async function importFile(
   rpc: RpcClient<EngineApi>,
-  file: File,
-  kind: TrackKind,
+  { id, kind, file }: { id: string; kind: TrackKind; file: File },
   options?: ImportOptions,
 ): Promise<AudioAsset> {
-  const id = crypto.randomUUID();
   const result = await rpc.call("importFile", { id, kind, file }, options);
   if (result.status === "imported") return result.asset;
 
@@ -130,4 +145,26 @@ async function importFile(
     sendPcm(buffer, port1, signal),
   ]);
   return asset;
+}
+
+async function learnVoice(
+  rpc: RpcClient<EngineApi>,
+  file: File,
+  { signal, onProgress, onHeavyFile }: ImportOptions = {},
+): Promise<HeardVoice> {
+  const id = crypto.randomUUID();
+  try {
+    const vocal = await importFile(
+      rpc,
+      { id, kind: "vocal", file },
+      { signal, onHeavyFile, onProgress: (share) => onProgress?.(IMPORT_SHARE * share) },
+    );
+    return await rpc.call("learnVoice", vocal, {
+      signal,
+      onProgress: (share) => onProgress?.(IMPORT_SHARE + (1 - IMPORT_SHARE) * share),
+    });
+  } finally {
+    // It belongs to somebody else. What cannot be deleted now goes with the next sweep.
+    await rpc.call("deleteAssets", [id]).catch(() => undefined);
+  }
 }

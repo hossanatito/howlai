@@ -12,6 +12,7 @@ export type {
   AudioAsset,
   ExportFormat,
   ExportMode,
+  HeardVoice,
   RenderSession,
   TakeEndReason,
   TrackKind,
