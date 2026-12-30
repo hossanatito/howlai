@@ -29,6 +29,10 @@ export function describeError(code: EngineErrorCode): string | null {
   return ERROR_MESSAGES[code];
 }
 
+export function noVoiceIn(name: string): string {
+  return `We couldn't hear a voice in “${name}”. Try a recording of one person singing.`;
+}
+
 const TAKE_END_MESSAGES: Readonly<Record<TakeEndReason, string | null>> = {
   stopped: null,
   limit: "Takes can be up to 10 minutes long, so we stopped there. Your take is saved.",

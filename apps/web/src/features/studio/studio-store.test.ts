@@ -1,17 +1,19 @@
 import {
+  toneCurve,
   withoutEffect,
   withParam,
   type BeatStudy,
   type Modules,
   type Singing,
   type SungNote,
+  type VoiceTone,
 } from "@howlsai/engine";
 import { EngineError, type EngineErrorCode, type RenderSession } from "@howlsai/engine/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isChanged } from "../projects/chosen-sound";
 import { createProject, withBeat, type Project } from "../projects/project";
 import { describeError } from "./error-messages";
-import { asset, createFakes, deferred, NOTHING_SUNG, unmeasured, UNSURE } from "./fakes";
+import { asset, createFakes, deferred, NOTHING_SUNG, toneOf, unmeasured, UNSURE } from "./fakes";
 import { createStudioStore } from "./studio-store";
 
 const file = (name = "song.wav") => new File(["audio"], name);
@@ -1119,6 +1121,261 @@ describe("listening", () => {
     state().setKey("nearest");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(fakes.saved.get(id)).toMatchObject({ pickedKey: "nearest", pickedTempo: 120 });
+  });
+});
+
+describe("matching the tone of a voice", () => {
+  const [own, other] = [toneOf(-2), toneOf(-1)];
+  const natural = { vocal: oldVocal, presetId: "natural" };
+  const match = { name: "Ada", tone: other, amount: 0.7, isOn: true };
+  const measured = {
+    ...natural,
+    vocal: { ...oldVocal, tones: { natural: own } },
+    toneMatch: match,
+  };
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const playedTone = () => fakes.player.update.mock.lastCall?.[0].mix.vocalTone;
+  const measuredWith = () =>
+    fakes.engine.measureSound.mock.calls.map(([session]) =>
+      session.modules.map(({ type }) => type),
+    );
+
+  /** Keeps every measurement waiting until the test says what comes of it. */
+  function holdTones() {
+    const tones: { finish(tone: VoiceTone | null): void; fail(reason: unknown): void }[] = [];
+    fakes.engine.measureSound.mockImplementation((_, options) => {
+      const { promise, resolve, reject } = deferred<VoiceTone | null>();
+      options?.signal?.addEventListener("abort", () => {
+        reject(new EngineError("cancelled"));
+      });
+      tones.push({ finish: resolve, fail: reject });
+      return promise;
+    });
+    return tones;
+  }
+
+  it("learns the voice, measures the song, and is heard and saved", async () => {
+    const tones = holdTones();
+    const { id } = await open(natural);
+    await settle();
+    await state().matchVoice(file("Ada.wav"));
+    expect(state()).toMatchObject({ phase: "idle", isToneComing: true, matchProblem: null });
+    expect(state().project.toneMatch).toEqual(match);
+    expect(playedTone()).toBeNull();
+    tones[0].finish(own);
+    await settle();
+    expect(state().isToneComing).toBe(false);
+    expect(playedTone()).toEqual(toneCurve(own, other, 0.7));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fakes.saved.get(id)).toMatchObject({
+      toneMatch: match,
+      vocal: { tones: { natural: own } },
+    });
+  });
+
+  it("shows how far it is, and can be called off", async () => {
+    fakes.engine.learnVoice.mockImplementation((_, options) => {
+      options?.onProgress?.(0.4);
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          reject(new EngineError("cancelled"));
+        });
+      });
+    });
+    await open(measured);
+    await settle();
+    const matching = state().matchVoice(file("Bo.wav"));
+    await settle();
+    expect(state()).toMatchObject({ phase: "matching", progress: 0.4 });
+    state().cancelTask();
+    await matching;
+    expect(state()).toMatchObject({ phase: "idle", matchProblem: null, message: null });
+    expect(state().project.toneMatch).toEqual(match);
+  });
+
+  it.each([
+    [
+      "has no voice in it",
+      () => Promise.resolve({ tone: null, isWholeSong: true }),
+      "We couldn't hear a voice in “Bo”. Try a recording of one person singing.",
+    ],
+    [
+      "cannot be read",
+      () => Promise.reject(new EngineError("unsupported-file")),
+      describeError("unsupported-file"),
+    ],
+  ])("keeps the old match when the recording %s, and says so", async (_, learn, problem) => {
+    fakes.engine.learnVoice.mockImplementationOnce(learn);
+    await open(measured);
+    await settle();
+    await state().matchVoice(file("Bo.wav"));
+    expect(state()).toMatchObject({ phase: "idle", matchProblem: problem, message: null });
+    expect(state().wholeSong).toBeNull();
+    expect(state().project.toneMatch).toEqual(match);
+    await state().matchVoice(file("Bo.wav"));
+    expect(state()).toMatchObject({ matchProblem: null, project: { toneMatch: { name: "Bo" } } });
+  });
+
+  it("asks before it uses a whole song", async () => {
+    fakes.engine.learnVoice.mockResolvedValue({ tone: own, isWholeSong: true });
+    await open(measured);
+    await settle();
+    await state().matchVoice(file("Album.wav"));
+    expect(state().wholeSong).toEqual({ name: "Album", tone: own });
+    expect(state().project.toneMatch).toEqual(match);
+    state().answerWholeSong(false);
+    expect(state()).toMatchObject({ wholeSong: null, project: { toneMatch: match } });
+    await state().matchVoice(file("Album.wav"));
+    state().answerWholeSong(true);
+    expect(state().wholeSong).toBeNull();
+    expect(state().project.toneMatch).toEqual({ ...match, name: "Album", tone: own });
+  });
+
+  it("measures the first match right after the answer about a whole song", async () => {
+    fakes.engine.learnVoice.mockResolvedValue({ tone: other, isWholeSong: true });
+    await open(natural);
+    await settle();
+    await state().matchVoice(file("Album.wav"));
+    await settle();
+    expect(fakes.engine.measureSound).not.toHaveBeenCalled();
+    state().answerWholeSong(true);
+    await settle();
+    expect(playedTone()).toEqual(toneCurve(own, other, 0.7));
+  });
+
+  it("changes and goes at once", async () => {
+    await open(measured);
+    await settle();
+    state().setToneMatch({ amount: 0.25 });
+    expect(playedTone()).toEqual(toneCurve(own, other, 0.25));
+    state().setToneMatch({ amount: 7 });
+    expect(state().project.toneMatch?.amount).toBe(1);
+    state().setToneMatch({ isOn: false });
+    expect(playedTone()).toBeNull();
+    state().removeToneMatch();
+    expect(state().project.toneMatch).toBeNull();
+    await settle();
+    expect(fakes.engine.measureSound).not.toHaveBeenCalled();
+  });
+
+  it("measures each sound once, and a new take afresh", async () => {
+    await open(measured);
+    await settle();
+    expect(fakes.engine.measureSound).not.toHaveBeenCalled();
+    for (const presetId of ["afro-snap", "natural", "afro-snap"]) {
+      state().setPreset(presetId);
+      await settle();
+    }
+    expect(measuredWith()).toEqual([expect.arrayContaining(["pitch"])]);
+    await state().importVocal(file());
+    await settle();
+    expect(fakes.engine.measureSound).toHaveBeenCalledTimes(2);
+    expect(fakes.engine.measureSound.mock.lastCall?.[0].vocal).toMatchObject({ id: "vocal-1" });
+  });
+
+  it("measures the next sound when it is chosen while another is measured", async () => {
+    const tones = holdTones();
+    await open({ ...natural, toneMatch: match });
+    await settle();
+    state().setPreset("afro-snap");
+    await settle();
+    expect(tones).toHaveLength(1);
+    tones[0].finish(own);
+    await settle();
+    expect(tones).toHaveLength(2);
+    expect(state().isToneComing).toBe(true);
+    tones[1].finish(other);
+    await settle();
+    expect(state().project.vocal?.tones).toEqual({ natural: own, "afro-snap": other });
+    expect(state().isToneComing).toBe(false);
+  });
+
+  it("measures nothing where the match does not count", async () => {
+    await open({ ...natural, presetId: "clean", toneMatch: match });
+    await settle();
+    state().setPreset("telephone");
+    state().setToneMatch({ isOn: false });
+    state().setPreset("natural");
+    await settle();
+    expect(fakes.engine.measureSound).not.toHaveBeenCalled();
+    expect(state().isToneComing).toBe(false);
+    state().setToneMatch({ isOn: true });
+    await settle();
+    expect(fakes.engine.measureSound).toHaveBeenCalledOnce();
+  });
+
+  it("lets a new match go first, and measures after it", async () => {
+    const tones = holdTones();
+    await open({ ...natural, toneMatch: match });
+    await settle();
+    await state().matchVoice(file("Bo.wav"));
+    await settle();
+    expect(tones).toHaveLength(2);
+    // Learning the other voice has ended the study of this one.
+    expect(fakes.engine.prepareVoice).toHaveBeenCalledTimes(2);
+    tones[1].finish(own);
+    await settle();
+    expect(playedTone()).toEqual(toneCurve(own, other, 0.7));
+  });
+
+  it("waits for the tone before an export", async () => {
+    const tones = holdTones();
+    await open({ ...natural, toneMatch: match });
+    await settle();
+    const exporting = state().exportSong("mix", "wav");
+    await settle();
+    expect(fakes.engine.exportSong).not.toHaveBeenCalled();
+    tones[0].finish(own);
+    await exporting;
+    expect(fakes.engine.exportSong.mock.lastCall?.[0].mix.vocalTone).toEqual(
+      toneCurve(own, other, 0.7),
+    );
+  });
+
+  it("measures a sound that is chosen during an export", async () => {
+    const exported = deferred<File>();
+    fakes.engine.exportSong.mockReturnValue(exported.promise);
+    await open(measured);
+    await settle();
+    const exporting = state().exportSong("mix", "wav");
+    state().setPreset("afro-snap");
+    await settle();
+    expect(state().project.vocal?.tones).toHaveProperty("afro-snap");
+    exported.resolve(new File([], "export"));
+    await exporting;
+  });
+
+  it("goes on without a tone that could not be measured, until the next visit", async () => {
+    const complaint = vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.measureSound.mockRejectedValueOnce(new EngineError("internal", "Out of memory"));
+    const project = await open({ ...natural, toneMatch: match });
+    await settle();
+    expect(complaint).toHaveBeenCalledOnce();
+    expect(state()).toMatchObject({ isToneComing: false, message: null });
+    state().setPreset("afro-snap");
+    await settle();
+    state().setPreset("natural");
+    await settle();
+    expect(playedTone()).toBeNull();
+    expect(fakes.engine.measureSound).toHaveBeenCalledTimes(2);
+
+    await state().close();
+    studio = createStudioStore(fakes.deps);
+    await state().open(project.id);
+    await settle();
+    expect(state().project.vocal?.tones).toHaveProperty("natural");
+  });
+
+  it("is not on its way while the voice cannot be studied", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    fakes.engine.prepareVoice.mockRejectedValueOnce(new EngineError("internal", "Out of memory"));
+    await open({ ...natural, toneMatch: match });
+    await settle();
+    expect(state()).toMatchObject({ voice: "failed", isToneComing: false });
+    expect(fakes.engine.measureSound).not.toHaveBeenCalled();
+    await state().studyVoice();
+    await settle();
+    expect(playedTone()).toEqual(toneCurve(own, other, 0.7));
   });
 });
 

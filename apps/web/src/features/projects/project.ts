@@ -15,6 +15,7 @@ import {
   type PresetModule,
   type SongKey,
   type SungKey,
+  type VoiceTone,
 } from "@howlsai/engine";
 import type { AudioAsset, RenderSession } from "@howlsai/engine/web";
 import { presets } from "@howlsai/presets";
@@ -22,6 +23,7 @@ import { clampTempo } from "../../lib/tempo-text";
 import { isSameKey } from "./same-key";
 import { original, presetOf, soundOf } from "./chosen-sound";
 import { songTempo, songTuning } from "./song-facts";
+import { vocalTone } from "./song-tone";
 
 export const MIN_BEAT_GAIN_DB = -30;
 export const MAX_BEAT_GAIN_DB = 6;
@@ -29,6 +31,8 @@ export const MAX_DUCK_DB = 12;
 
 const DEFAULT_NAME = "Untitled take";
 const DEFAULT_DUCK_DB = 3;
+/** Two voices are never quite alike, so all the way often goes too far. */
+const DEFAULT_MATCH_AMOUNT = 0.7;
 const FRAMES_PER_MS = SAMPLE_RATE / 1_000;
 
 export interface Beat extends AudioAsset {
@@ -49,6 +53,20 @@ export interface Vocal extends AudioAsset {
   readonly sungKey?: SungKey | null;
   /** Missing until somebody has looked at the notes. */
   readonly offNotes?: OffNotes;
+  /**
+   * What each preset makes of its tone, by the id of the preset. Missing until somebody has measured
+   * it, and null when there was hardly any singing.
+   */
+  readonly tones?: Readonly<Partial<Record<string, VoiceTone | null>>>;
+}
+
+/** The voice of a recording that this one should sound like. */
+export interface ToneMatch {
+  readonly name: string;
+  readonly tone: VoiceTone;
+  /** How far to go, up to 1. */
+  readonly amount: number;
+  readonly isOn: boolean;
 }
 
 /** A recording that has been started. It stays on the project until the take is safely saved. */
@@ -78,6 +96,7 @@ export interface Project {
   readonly presetId: string;
   /** The effects of each preset that was changed by hand, by the id of the preset. */
   readonly edits: Readonly<Partial<Record<string, Modules>>>;
+  readonly toneMatch: ToneMatch | null;
   /** The key somebody chose, which can also be none: then each note goes to the nearest one. */
   readonly pickedKey: SongKey | "nearest" | null;
   /** The tempo somebody typed, in beats a minute. */
@@ -113,6 +132,7 @@ export function createProject(now = Date.now()): Project {
     duckDb: DEFAULT_DUCK_DB,
     presetId: original.id,
     edits: {},
+    toneMatch: null,
     pickedKey: null,
     pickedTempo: null,
     offeredKey: null,
@@ -125,13 +145,14 @@ export function createProject(now = Date.now()): Project {
 /** Fills in what a project from an older version does not have, and drops what is no longer valid. */
 export function completeProject(stored: StoredProject): Project {
   const { key, ...project } = stored;
-  const { duckDb, edits, lastOffNotes } = project as Partial<Project>;
+  const { duckDb, edits, toneMatch, lastOffNotes } = project as Partial<Project>;
   return {
     ...(isFromBeforeListening(project)
       ? { ...project, pickedKey: key ?? null, pickedTempo: null, offeredKey: null, isHeard: false }
       : project),
     duckDb: duckDb ?? DEFAULT_DUCK_DB,
     edits: validEdits(edits ?? {}),
+    toneMatch: toneMatch ?? null,
     lastOffNotes: lastOffNotes ?? null,
   };
 }
@@ -235,6 +256,27 @@ export function withOffNotes(project: Project, vocalId: string, offNotes: OffNot
   return vocal?.id === vocalId ? { ...project, vocal: { ...vocal, offNotes } } : project;
 }
 
+/** Adds the tone that a preset gives to a vocal, or null if there was hardly any singing. */
+export function withVocalTone(
+  project: Project,
+  vocalId: string,
+  presetId: string,
+  tone: VoiceTone | null,
+): Project {
+  const { vocal } = project;
+  if (vocal?.id !== vocalId) return project;
+  return { ...project, vocal: { ...vocal, tones: { ...vocal.tones, [presetId]: tone } } };
+}
+
+/** Matches another voice from now on, as far as the one before. */
+export function withToneMatch(
+  project: Project,
+  { name, tone }: Pick<ToneMatch, "name" | "tone">,
+): Project {
+  const amount = project.toneMatch?.amount ?? DEFAULT_MATCH_AMOUNT;
+  return { ...project, toneMatch: { name, tone, amount, isOn: true } };
+}
+
 /** How many notes were off in the take before, if that was compared with the same key and beat. */
 export function lastCount({ beat, lastOffNotes }: Project, key: SongKey | null): number | null {
   if (!lastOffNotes) return null;
@@ -289,10 +331,15 @@ export function toRenderSession(project: Project, isVoiceKnown: boolean): Render
       beatMuted,
       duckDb,
       vocalTrimDb: sound.trimDb,
-      vocalTone: null,
+      vocalTone: isVoiceKnown ? vocalTone(project) : null,
     },
     modules: isVoiceKnown ? modules : modules.filter((module) => !isVoiceEffect(module)),
   };
+}
+
+/** The song with its preset as we made it, for whatever should not change with every edit. */
+export function untouchedSession(project: Project): RenderSession {
+  return toRenderSession(withoutEdit(project), true);
 }
 
 export function usesVoiceEffects(project: Project): boolean {
@@ -345,6 +392,10 @@ export function clampNudge(milliseconds: number): number {
 
 export function clampBeatGain(decibels: number): number {
   return clamp(decibels, MIN_BEAT_GAIN_DB, MAX_BEAT_GAIN_DB);
+}
+
+export function clampAmount(amount: number): number {
+  return clamp(amount, 0, 1);
 }
 
 export function clampDuck(decibels: number): number {

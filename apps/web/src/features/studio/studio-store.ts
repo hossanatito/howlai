@@ -21,6 +21,7 @@ import {
 } from "@howlsai/engine/web";
 import { createStore, type StoreApi } from "zustand";
 import {
+  clampAmount,
   clampBeatGain,
   clampDuck,
   clampNudge,
@@ -40,15 +41,17 @@ import {
   withPickedKey,
   withPickedTempo,
   withTake,
+  withToneMatch,
   withUploadedVocal,
   type PendingTake,
   type Project,
+  type ToneMatch,
 } from "../projects/project";
 import type { LockProject } from "../projects/project-lock";
 import type { ProjectRepository } from "../projects/project-repository";
 import { isSameKey } from "../projects/same-key";
 import { pitchReference } from "../projects/song-facts";
-import { describeError, describeTakeEnd } from "./error-messages";
+import { describeError, describeTakeEnd, noVoiceIn } from "./error-messages";
 import { FORMAT_NAMES, type Formats } from "./export-formats";
 import { formatTime } from "./format";
 import { createSingingWatcher, type SingingQuestion } from "./singing-watcher";
@@ -88,6 +91,8 @@ export type StudioPhase =
   | "countdown"
   | "recording"
   | "saving"
+  /** Learning the tone of another voice. */
+  | "matching"
   | "exporting";
 
 /** Whether the voice in the vocal is known, which voice effects need. */
@@ -103,7 +108,7 @@ export interface StudioMessage {
 /** A take that is on the device but not in the project yet. */
 export type NewTake = Pick<Take, "asset" | "vocalOffsetFrames">;
 
-/** What goes on in the background: first the voice, then the beat, then the key of the voice. */
+/** What goes on in the background: first the voice, then the beat, then the key and the tone. */
 interface Listening {
   readonly control: AbortController;
   /** The part that can be called off. It has let go of the audio once this resolves. */
@@ -126,7 +131,7 @@ export interface StudioState {
   readonly isStored: boolean;
   /** Whether the stored project has every change. */
   readonly isSaved: boolean;
-  /** How far an import or export is, from 0 to 1. */
+  /** How far an import, a match or an export is, from 0 to 1. */
   readonly progress: number | null;
   /** What this browser can make. */
   readonly exportFormats: readonly ExportFormat[];
@@ -141,6 +146,12 @@ export interface StudioState {
   readonly voiceProgress: number;
   /** Whether the key and the tempo of the beat are still to come. */
   readonly isListening: boolean;
+  /** Whether the tone of the voice is still to come, which a match needs. */
+  readonly isToneComing: boolean;
+  /** A recording that sounds like more than a voice. The user has to decide. */
+  readonly wholeSong: Pick<ToneMatch, "name" | "tone"> | null;
+  /** Why the last recording could not be matched. */
+  readonly matchProblem: string | null;
   readonly message: StudioMessage | null;
   /** A take that was cut off while another one exists. The user has to choose. */
   readonly recoveredTake: NewTake | null;
@@ -162,7 +173,12 @@ export interface StudioState {
   readonly importVocal: (file: File) => Promise<void>;
   readonly importBeat: (file: File) => Promise<void>;
   readonly removeBeat: () => Promise<void>;
-  /** Calls off the import or export that is under way. */
+  /** Learns the tone of the voice in a file, and gives it to this one. */
+  readonly matchVoice: (file: File) => Promise<void>;
+  readonly answerWholeSong: (isWanted: boolean) => void;
+  readonly setToneMatch: (change: Partial<Pick<ToneMatch, "amount" | "isOn">>) => void;
+  readonly removeToneMatch: () => void;
+  /** Calls off the import, match or export that is under way. */
   readonly cancelTask: () => void;
   /** Resolves once the take is saved, or recording was given up. */
   readonly record: () => Promise<void>;
@@ -284,6 +300,12 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       log,
     });
     store.subscribe(watchSinging);
+    store.subscribe(watchTone);
+
+    function watchTone(): void {
+      const isToneComing = listener.newTone() !== null && get().voice !== "failed";
+      if (isToneComing !== get().isToneComing) set({ isToneComing });
+    }
 
     /** Remembers how many notes were off, for the next take to compare with. */
     function keepCount({ vocal, beatId, reference }: SingingQuestion, { notes }: Singing): void {
@@ -369,11 +391,14 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       autosaveTimer = setTimeout(() => void save(), AUTOSAVE_MS);
     }
 
-    /** What someone changes about the sound, they want to hear. */
+    /** What someone changes about the sound, they want to hear. It can need a tone that is missing. */
     function editVoice(change: Partial<Project>): void {
       if (spot) get().pause();
       hearOriginal(false);
       edit(change);
+      const { phase, voice, isToneComing } = get();
+      const isFree = phase === "idle" || phase === "exporting";
+      if (isFree && voice === "ready" && isToneComing) void resumeListening();
     }
 
     function hearOriginal(isOn: boolean): void {
@@ -479,6 +504,7 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       if (listening === mine) listening = null;
       // What could not be heard leaves no other trace.
       watchSinging();
+      watchTone();
     }
 
     async function listen(mine: Listening, isVoiceNext: boolean): Promise<void> {
@@ -492,7 +518,9 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
     async function hearSong(signal: AbortSignal): Promise<void> {
       await listener.hearBeat(signal);
       set({ isListening: false });
-      if (!signal.aborted && get().voice === "ready") await listener.hearVocal(signal);
+      if (signal.aborted || get().voice !== "ready") return;
+      await listener.hearVocal(signal);
+      await listener.hearTones(signal);
     }
 
     /** Resolves once nothing reads the audio any more. */
@@ -504,10 +532,14 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       await stopped?.hearing;
     }
 
+    function isAnythingNew(): boolean {
+      return (listener.newBeat() ?? listener.newVocal() ?? listener.newTone()) !== null;
+    }
+
     /** Waits until the song is known as well as it can be, or fails once the task is called off. */
     async function knowSong(signal: AbortSignal): Promise<void> {
       const done = listening?.done;
-      if (!done || !(listener.newBeat() ?? listener.newVocal())) return;
+      if (!done || !isAnythingNew()) return;
       const calledOff = new Promise<never>((_, reject) => {
         const fail = () => {
           reject(new EngineError("cancelled"));
@@ -562,6 +594,26 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       set({ message: null });
       if (kind === "vocal") get().closePitch();
       await discard(replaced);
+    }
+
+    /** Whatever goes wrong is said where the match is made. */
+    async function learnVoice(file: File): Promise<void> {
+      const { signal } = taskControl;
+      const name = titleOf(file.name) || "Voice";
+      try {
+        const { tone, isWholeSong } = await engine.learnVoice(file, {
+          signal,
+          onProgress: (progress) => {
+            set({ progress });
+          },
+        });
+        signal.throwIfAborted();
+        if (!tone) set({ matchProblem: noVoiceIn(name) });
+        else if (isWholeSong) set({ wholeSong: { name, tone } });
+        else editVoice(withToneMatch(get().project, { name, tone }));
+      } catch (reason) {
+        set({ matchProblem: describeError(log(reason)) });
+      }
     }
 
     /** Puts a take in place of the current vocal. */
@@ -702,6 +754,9 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
       voice: "none",
       voiceProgress: 0,
       isListening: false,
+      isToneComing: false,
+      wholeSong: null,
+      matchProblem: null,
       message: null,
       recoveredTake: null,
       playing: false,
@@ -735,6 +790,26 @@ export function createStudioStore(deps: StudioDeps): StudioStore {
           await commit(withoutBeat);
           await discard(beat);
         }),
+      matchVoice: (file) =>
+        runWhenSettled("matching", async () => {
+          set({ wholeSong: null, matchProblem: null });
+          await learnVoice(file);
+        }),
+      answerWholeSong: (isWanted) => {
+        const { wholeSong, project } = get();
+        set({ wholeSong: null });
+        if (wholeSong && isWanted) editVoice(withToneMatch(project, wholeSong));
+      },
+      setToneMatch: (change) => {
+        const { toneMatch } = get().project;
+        if (!toneMatch) return;
+        const { amount, isOn } = { ...toneMatch, ...change };
+        editVoice({ toneMatch: { ...toneMatch, amount: clampAmount(amount), isOn } });
+      },
+      removeToneMatch: () => {
+        set({ matchProblem: null });
+        editVoice({ toneMatch: null });
+      },
       cancelTask: () => {
         taskControl.abort();
       },
