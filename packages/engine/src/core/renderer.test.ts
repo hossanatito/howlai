@@ -422,6 +422,7 @@ describe("voice effects", () => {
       pulses: Float64Array.of(-240, 0, 240),
       level: Float32Array.of(-20),
       noise: Float32Array.of(0.5),
+      breaths: Uint32Array.of(0, 1),
     };
     const seen: unknown[] = [];
     const spy = (stage: "voice" | "sound"): ModuleDefinition => ({

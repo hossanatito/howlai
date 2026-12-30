@@ -6,6 +6,7 @@ const voice: VoiceAnalysis = {
   pulses: Float64Array.of(-240, 0, 218.25, 960),
   level: Float32Array.of(-60.5, -20, -21),
   noise: Float32Array.of(0.5, 0.25),
+  breaths: Uint32Array.of(1, 3),
 };
 
 it("can be stored and read back", () => {
@@ -15,6 +16,11 @@ it("can be stored and read back", () => {
 it("can be stored without a known noise", () => {
   const quiet = { ...voice, noise: new Float32Array(0) };
   expect(decodeVoice(encodeVoice(quiet))).toEqual(quiet);
+});
+
+it("can be stored without a breath", () => {
+  const breathless = { ...voice, breaths: new Uint32Array(0) };
+  expect(decodeVoice(encodeVoice(breathless))).toEqual(breathless);
 });
 
 it("knows the noise at another level", () => {

@@ -1,5 +1,6 @@
 import { createBlock, type AudioBlock, type FrameSource } from "../audio";
 import { STUDY_STEP_FRAMES, type VoiceAnalysis } from "./analysis";
+import { findBreaths } from "./breaths";
 import { HopLevels } from "./hop-levels";
 import { PitchListener } from "./pitch-listener";
 import { findPitch } from "./pitch-path";
@@ -10,6 +11,8 @@ import { learnRoomNoise } from "./room-noise";
 const LISTENING_SHARE = 0.7;
 const PATH_SHARE = 0.1;
 const NOISE_SHARE = 0.05;
+const BREATHS_SHARE = 0.05;
+const PULSES_END = 1 - NOISE_SHARE - BREATHS_SHARE;
 
 /** Gets to know a vocal, as it comes in. */
 export class VoiceStudy {
@@ -25,11 +28,14 @@ export class VoiceStudy {
   /** Does the part that needs the whole vocal. Yields progress from 0 to 1. */
   *finish(source: FrameSource): Generator<number, VoiceAnalysis, void> {
     const pitch = yield* within(0, PATH_SHARE, findPitch(this.listener.finish()));
-    const pulses = yield* within(PATH_SHARE, 1 - NOISE_SHARE, findPulses(source, pitch));
+    const pulses = yield* within(PATH_SHARE, PULSES_END, findPulses(source, pitch));
     const level = this.levels.finish();
-    const noise = yield* within(1 - NOISE_SHARE, 1, learnRoomNoise(source, { pitch, level }));
+    const known = { pitch, level };
+    const noiseEnd = 1 - BREATHS_SHARE;
+    const noise = yield* within(PULSES_END, noiseEnd, learnRoomNoise(source, known));
+    const breaths = yield* within(noiseEnd, 1, findBreaths(source, known));
     yield 1;
-    return { pitch, pulses, level, noise };
+    return { pitch, pulses, level, noise, breaths };
   }
 }
 

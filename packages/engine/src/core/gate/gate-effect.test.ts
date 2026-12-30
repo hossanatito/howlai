@@ -4,7 +4,7 @@ import { createBlock } from "../audio";
 import { effects } from "../effects";
 import type { ParamValues } from "../params";
 import { createRenderer, type Renderer } from "../renderer";
-import type { VoiceAnalysis } from "../voice/analysis";
+import { NO_VOICE, type VoiceAnalysis } from "../voice/analysis";
 import { studyVoice } from "../voice/study";
 import { gateEffect } from "./gate-effect";
 
@@ -93,10 +93,10 @@ it("moves to new settings without a click", async () => {
   const hum = Float32Array.from({ length: 96_000 }, (_, i) => 0.1 * Math.sin(i / 50));
   const level = new Float32Array(400).fill(-60);
   const voice = {
+    ...NO_VOICE,
     pitch: new Float32Array(400).fill(200, 300),
     pulses: Float64Array.of(-240),
     level,
-    noise: new Float32Array(0),
   };
   const renderer = await open(hum, { voice });
   play(renderer, 24_000);

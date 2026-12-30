@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { VoiceAnalysis } from "../voice/analysis";
+import { NO_VOICE } from "../voice/analysis";
 import { gateCurve } from "./gate-curve";
 
 const NORMAL = { sensitivityDb: 12, depthDb: 18 };
@@ -10,11 +10,10 @@ function voiceOf(...parts: readonly [hops: number, level: number, pitch?: number
   const spread = (value: (part: (typeof parts)[number]) => number) =>
     Float32Array.from(parts.flatMap((part) => new Array<number>(part[0]).fill(value(part))));
   return {
+    ...NO_VOICE,
     pitch: spread(([, , pitch]) => pitch ?? 0),
     level: spread(([, level]) => level),
-    noise: new Float32Array(0),
-    pulses: new Float64Array(0),
-  } satisfies VoiceAnalysis;
+  };
 }
 
 it("closes in a rest and opens in time for the next note", () => {
